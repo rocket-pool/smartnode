@@ -308,7 +308,7 @@ if [ "$CLIENT" = "nethermind" ]; then
     fi
 
     if [ "$EC_PRUNING_MODE" = "rollingHistoryExpiry" ]; then
-        CMD="$CMD --History.Pruning=Rolling --History.RetentionEpochs 82125"
+        CMD="$CMD --History.Pruning=Rolling"
     fi
     
     # Add optional supplemental primary JSON-RPC modules
