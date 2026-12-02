@@ -339,7 +339,6 @@ func TestExecuteDepositBatchMidLoopFailures(t *testing.T) {
 		configure            func(deps *depositBatchDeps)
 		wantErrSubstr        string
 		expectedSavedAccount uint
-		preservedIndices     map[int]bool
 	}{
 		{
 			name: "bond_requirement_fails_on_second_validator",
@@ -399,9 +398,6 @@ func TestExecuteDepositBatchMidLoopFailures(t *testing.T) {
 			},
 			wantErrSubstr:        "validator pubkey is already in use on the Beacon chain",
 			expectedSavedAccount: 2,
-			// Validator 2 (index 1) already exists on the Beacon chain so its keystores must be kept,
-			// while earlier new validator 1 (index 0) is cleaned up.
-			preservedIndices: map[int]bool{1: true},
 		},
 		{
 			name: "deposit_signature_validation_fails_on_second_validator",
@@ -437,12 +433,8 @@ func TestExecuteDepositBatchMidLoopFailures(t *testing.T) {
 				t.Fatalf("expected error containing %q, got %v", tc.wantErrSubstr, err)
 			}
 
-			for idx, vk := range preview {
-				if tc.preservedIndices[idx] {
-					f.assertPubkeyPresentEverywhere(t, vk.PublicKey)
-				} else {
-					f.assertPubkeyAbsentEverywhere(t, vk.PublicKey)
-				}
+			for _, vk := range preview {
+				f.assertPubkeyAbsentEverywhere(t, vk.PublicKey)
 			}
 
 			reloaded := f.reloadWalletFromDisk(t)
@@ -617,4 +609,41 @@ func TestExecuteDepositBatchZeroCount(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "count must be greater than 0") {
 		t.Fatalf("expected zero-count error, got %v", err)
 	}
+}
+
+// Key already on disk (this node runs it) and on the Beacon chain: must be kept.
+func TestExecuteDepositBatchKeepsPreExistingKeyOnBeaconExists(t *testing.T) {
+	f := newDepositTestFixture(t, true)
+	preview, err := f.wallet.GetValidatorKeys(0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.wallet.StoreValidatorKey(preview[0].PrivateKey, preview[0].DerivationPath); err != nil {
+		t.Fatal(err)
+	}
+	deps := f.defaultDeps()
+	deps.getValidatorStatus = func(_ rptypes.ValidatorPubkey) (beacon.ValidatorStatus, error) {
+		return beacon.ValidatorStatus{Exists: true}, nil
+	}
+	if _, _, err = executeDepositBatch(deps, 1, 0, true, &bind.TransactOpts{}); err == nil {
+		t.Fatal("expected beacon-chain alert error")
+	}
+	f.assertPubkeyPresentEverywhere(t, preview[0].PublicKey)
+}
+
+// Key not on disk but on the Beacon chain (validator running elsewhere, #379): must be deleted.
+func TestExecuteDepositBatchDeletesNewKeyOnBeaconExists(t *testing.T) {
+	f := newDepositTestFixture(t, true)
+	preview, err := f.wallet.GetValidatorKeys(0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := f.defaultDeps()
+	deps.getValidatorStatus = func(_ rptypes.ValidatorPubkey) (beacon.ValidatorStatus, error) {
+		return beacon.ValidatorStatus{Exists: true}, nil
+	}
+	if _, _, err = executeDepositBatch(deps, 1, 0, true, &bind.TransactOpts{}); err == nil {
+		t.Fatal("expected beacon-chain alert error")
+	}
+	f.assertPubkeyAbsentEverywhere(t, preview[0].PublicKey)
 }
