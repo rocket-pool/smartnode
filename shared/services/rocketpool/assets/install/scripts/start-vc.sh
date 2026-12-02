@@ -213,6 +213,10 @@ if [ "$CC_CLIENT" = "nimbus" ]; then
         --block-monitor-type=event \
         $VC_ADDITIONAL_FLAGS"
 
+    if [ ! -z "$VC_SUGGESTED_BLOCK_GAS_LIMIT" ]; then
+        CMD="$CMD --suggested-gas-limit=$VC_SUGGESTED_BLOCK_GAS_LIMIT"
+    fi
+
     if [ "$ENABLE_PBS" = "true" ] || [ ! -z "$EPBS_BUILDER_URLS" ]; then
         CMD="$CMD --payload-builder"
     fi
