@@ -328,7 +328,6 @@ if [ "$CLIENT" = "nethermind" ]; then
     fi
 
     if [ ! -z "$EC_CACHE_SIZE" ]; then
-        # 2.3.0 ignores Init.MemoryHint. This sets the database block cache.
         CMD="$CMD --Db.SharedBlockCacheSize ${EC_CACHE_SIZE}000000"
     fi
 

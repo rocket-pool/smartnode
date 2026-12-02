@@ -80,7 +80,7 @@ func NewNethermindConfig(cfg *RocketPoolConfig) *NethermindConfig {
 		CacheSize: config.Parameter{
 			ID:                 "cache",
 			Name:               "Database Block Cache",
-			Description:        "The database block cache, in MB. Nethermind 2.3 no longer accepts a memory hint, so this sets the shared block cache directly. It is not a hard memory limit. Lower values are preferred for machines with less RAM.\n\nThe default is calculated from your system's RAM, and you can adjust it.",
+			Description:        "The database block cache, in MB. Lower values are preferred for machines with less RAM.\n\nThe default is calculated from your system's RAM, and you can adjust it.",
 			Type:               config.ParameterType_Uint,
 			Default:            map[config.Network]interface{}{config.Network_All: calculateNethermindCache()},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Eth1},
