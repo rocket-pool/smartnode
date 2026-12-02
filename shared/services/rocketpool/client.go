@@ -427,8 +427,8 @@ func (c *Client) InstallUpdateTracker(verbose bool) error {
 	return c.runScript(assets.InstallUpdateTrackerScript(), verbose, nil)
 }
 
-// Start the Rocket Pool service
-func (c *Client) StartService(composeFiles []string) error {
+// Start the Rocket Pool service, or only the given services if any are provided
+func (c *Client) StartService(composeFiles []string, serviceNames ...string) error {
 	cfg, isNew, err := c.LoadConfig()
 	if err != nil {
 		return err
@@ -439,21 +439,30 @@ func (c *Client) StartService(composeFiles []string) error {
 		}
 	}
 
-	// Start all of the containers
-	cmd, err := c.compose(composeFiles, "up -d --remove-orphans --quiet-pull")
+	// Start the containers
+	cmd, err := c.compose(composeFiles, composeArgs("up -d --remove-orphans --quiet-pull", serviceNames))
 	if err != nil {
 		return err
 	}
 	return c.printOutput(cmd)
 }
 
-// Pause the Rocket Pool service
-func (c *Client) PauseService(composeFiles []string) error {
-	cmd, err := c.compose(composeFiles, "stop")
+// Pause the Rocket Pool service, or only the given services if any are provided
+func (c *Client) PauseService(composeFiles []string, serviceNames ...string) error {
+	cmd, err := c.compose(composeFiles, composeArgs("stop", serviceNames))
 	if err != nil {
 		return err
 	}
 	return c.printOutput(cmd)
+}
+
+// Append the given service names to a docker compose subcommand
+func composeArgs(command string, serviceNames []string) string {
+	parts := []string{command}
+	for _, serviceName := range serviceNames {
+		parts = append(parts, shellescape.Quote(serviceName))
+	}
+	return strings.Join(parts, " ")
 }
 
 // Stop the Rocket Pool service

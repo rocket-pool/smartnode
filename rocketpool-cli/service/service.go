@@ -658,6 +658,7 @@ type startServiceParams struct {
 	ignoreSlashTimer       bool     // Whether to ignore the slash timer
 	ignoreConfigSuggestion bool     // Whether to skip suggesting the user run config first
 	composeFiles           []string // The compose files to start the service with
+	serviceNames           []string // The services to start; all of them if empty
 }
 
 // Start the Rocket Pool service
@@ -811,7 +812,7 @@ func startService(params startServiceParams) error {
 	fmt.Println()
 
 	// Start service
-	err = rp.StartService(params.composeFiles)
+	err = rp.StartService(params.composeFiles, params.serviceNames...)
 	if err != nil {
 		return err
 	}
@@ -1353,8 +1354,8 @@ func pruneDocker(deleteAllImages bool, composeFiles []string) error {
 	return nil
 }
 
-// Pause the Rocket Pool service. Returns whether the action proceeded (was confirmed by user and no error occurred before starting it)
-func pauseService(yes bool, composeFiles []string) (bool, error) {
+// Pause the Rocket Pool service, or only the given services if any are provided. Returns whether the action proceeded (was confirmed by user and no error occurred before starting it)
+func pauseService(yes bool, composeFiles []string, serviceNames ...string) (bool, error) {
 
 	// Get RP client
 	rp := rocketpool.NewClient()
@@ -1380,13 +1381,17 @@ func pauseService(yes bool, composeFiles []string) (bool, error) {
 	fmt.Println()
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to pause the Rocket Pool service? Any staking minipools and megapool validators will be penalized!") {
+	confirmText := "Are you sure you want to pause the Rocket Pool service? Any staking minipools and megapool validators will be penalized!"
+	if len(serviceNames) > 0 {
+		confirmText = fmt.Sprintf("Are you sure you want to pause %s? If this stops your Execution client, Consensus client or Validator client, any staking minipools and megapool validators will be penalized!", strings.Join(serviceNames, ", "))
+	}
+	if prompt.Declined(yes, "%s", confirmText) {
 		fmt.Println("Cancelled.")
 		return false, nil
 	}
 
 	// Pause service
-	err = rp.PauseService(composeFiles)
+	err = rp.PauseService(composeFiles, serviceNames...)
 	return true, err
 
 }
@@ -1413,6 +1418,19 @@ func terminateService(yes bool, composeFiles []string, configPath string) error 
 func serviceLogs(tail, since, until string, composeFiles []string, aliasedNames ...string) error {
 
 	// Handle name aliasing
+	serviceNames := resolveServiceNames(aliasedNames)
+
+	// Get RP client
+	rp := rocketpool.NewClient()
+	defer rp.Close()
+
+	// Print service logs
+	return rp.PrintServiceLogs(composeFiles, tail, since, until, serviceNames...)
+
+}
+
+// Map the service name aliases accepted by the CLI (e.g. "ec", "cc", "vc") to their compose service names
+func resolveServiceNames(aliasedNames []string) []string {
 	serviceNames := []string{}
 	for _, name := range aliasedNames {
 		trueName := name
@@ -1426,14 +1444,7 @@ func serviceLogs(tail, since, until string, composeFiles []string, aliasedNames 
 		}
 		serviceNames = append(serviceNames, trueName)
 	}
-
-	// Get RP client
-	rp := rocketpool.NewClient()
-	defer rp.Close()
-
-	// Print service logs
-	return rp.PrintServiceLogs(composeFiles, tail, since, until, serviceNames...)
-
+	return serviceNames
 }
 
 // View the Rocket Pool service compose config
