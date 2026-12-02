@@ -308,7 +308,7 @@ if [ "$CLIENT" = "nethermind" ]; then
     fi
 
     if [ "$EC_PRUNING_MODE" = "rollingHistoryExpiry" ]; then
-        CMD="$CMD --History.Pruning=Rolling"
+        CMD="$CMD --History.Pruning=Rolling --History.RetentionEpochs 82125"
     fi
     
     # Add optional supplemental primary JSON-RPC modules
@@ -328,7 +328,8 @@ if [ "$CLIENT" = "nethermind" ]; then
     fi
 
     if [ ! -z "$EC_CACHE_SIZE" ]; then
-        CMD="$CMD --Init.MemoryHint ${EC_CACHE_SIZE}000000"
+        # 2.3.0 ignores Init.MemoryHint. This sets the database block cache.
+        CMD="$CMD --Db.SharedBlockCacheSize ${EC_CACHE_SIZE}000000"
     fi
 
     if [ ! -z "$EC_MAX_PEERS" ]; then
