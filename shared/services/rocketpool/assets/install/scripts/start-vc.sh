@@ -227,9 +227,6 @@ if [ "$CC_CLIENT" = "nimbus" ]; then
         for BUILDER_URL in $BUILDER_URLS; do
             CMD="$CMD --payload-builder-url=$BUILDER_URL"
         done
-        case "$EPBS_BUILDER_URLS" in
-            *,*) echo "WARNING: Nimbus v26.10.1 uses only the last --payload-builder-url when multiple builders are configured." ;;
-        esac
     fi
     if [ ! -z "$EPBS_MIN_BID_GWEI" ]; then
         CMD="$CMD --builder-min-bid=$EPBS_MIN_BID_GWEI"
