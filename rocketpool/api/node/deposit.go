@@ -552,9 +552,6 @@ func executeDepositBatch(
 			return nil, nil, fmt.Errorf("Error checking for existing validator status for deposit %d/%d: %w\nYour funds have not been deposited for your own safety.", i+1, count, err)
 		}
 		if status.Exists {
-			// Don't remove this key from createdPubkeys: if it was on disk before this run it was never
-			// added, and if it wasn't, this run just wrote it for a validator that exists elsewhere (and may
-			// be running there, see #379), so it must be deleted to restore the disk to its prior state.
 			return nil, nil, fmt.Errorf("**** ALERT ****\n"+
 				"The following validator pubkey is already in use on the Beacon chain:\n\t%s\n"+
 				"Rocket Pool will not allow you to deposit this validator for your own safety so you do not get slashed.\n"+
