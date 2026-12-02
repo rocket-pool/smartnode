@@ -27,7 +27,7 @@ type NethermindConfig struct {
 	// The max number of events to query in a single event log query
 	EventLogInterval int `yaml:"-"`
 
-	// Nethermind's cache memory hint
+	// Nethermind's database block cache
 	CacheSize config.Parameter `yaml:"cacheSize,omitempty"`
 
 	// Max number of P2P peers to connect to
@@ -79,8 +79,8 @@ func NewNethermindConfig(cfg *RocketPoolConfig) *NethermindConfig {
 
 		CacheSize: config.Parameter{
 			ID:                 "cache",
-			Name:               "Cache (Memory Hint) Size",
-			Description:        "The amount of RAM (in MB) you want to suggest for Nethermind's cache. While there is no guarantee that Nethermind will stay under this limit, lower values are preferred for machines with less RAM.\n\nThe default value for this will be calculated dynamically based on your system's available RAM, but you can adjust it manually.",
+			Name:               "Database Block Cache",
+			Description:        "The database block cache, in MB. Lower values are preferred for machines with less RAM.\n\nThe default is calculated from your system's RAM, and you can adjust it.",
 			Type:               config.ParameterType_Uint,
 			Default:            map[config.Network]interface{}{config.Network_All: calculateNethermindCache()},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Eth1},
