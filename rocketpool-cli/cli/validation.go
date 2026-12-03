@@ -23,6 +23,10 @@ import (
 // Config
 const (
 	MinDAOMemberIDLength = 3
+
+	// Matches IANA tz database names such as Etc/UTC, America/Argentina/Buenos_Aires,
+	// America/Port-au-Prince and Etc/GMT+5
+	TimezoneLocationPattern = `^([a-zA-Z_-]{2,}\/)+[a-zA-Z0-9_+-]{2,}$`
 )
 
 //
@@ -294,7 +298,7 @@ func ValidateWalletMnemonic(name, value string) (string, error) {
 
 // Validate a timezone location
 func ValidateTimezoneLocation(name, value string) (string, error) {
-	if !regexp.MustCompile(`^([a-zA-Z_]{2,}\/)+[a-zA-Z_]{2,}$`).MatchString(value) {
+	if !regexp.MustCompile(TimezoneLocationPattern).MatchString(value) {
 		return "", fmt.Errorf("Invalid %s '%s' - must be in the format 'Country/City'", name, value)
 	}
 	return value, nil
