@@ -315,7 +315,7 @@ func (c *Client) NodeDeposits(count uint64, amountWei *big.Int, minFee float64, 
 // Check whether the node can send tokens
 func (c *Client) CanNodeSend(amountRaw float64, token string, toAddress common.Address) (api.CanNodeSendResponse, error) {
 	return c.callAPI[api.CanNodeSendResponse]("GET", "/api/node/can-send", url.Values{
-		"amountRaw": {strconv.FormatFloat(amountRaw, 'f', 10, 64)},
+		"amountRaw": {strconv.FormatFloat(amountRaw, 'f', -1, 64)},
 		"token":     {token},
 		"to":        {toAddress.Hex()},
 	}, "Could not get can node send status")
@@ -324,7 +324,7 @@ func (c *Client) CanNodeSend(amountRaw float64, token string, toAddress common.A
 // Send tokens from the node to an address
 func (c *Client) NodeSend(amountRaw float64, token string, toAddress common.Address) (api.NodeSendResponse, error) {
 	return c.callAPI[api.NodeSendResponse]("POST", "/api/node/send", url.Values{
-		"amountRaw": {strconv.FormatFloat(amountRaw, 'f', 10, 64)},
+		"amountRaw": {strconv.FormatFloat(amountRaw, 'f', -1, 64)},
 		"token":     {token},
 		"to":        {toAddress.Hex()},
 	}, "Could not send tokens from node")
