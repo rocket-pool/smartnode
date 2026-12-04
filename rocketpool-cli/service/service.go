@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -658,6 +659,7 @@ type startServiceParams struct {
 	ignoreSlashTimer       bool     // Whether to ignore the slash timer
 	ignoreConfigSuggestion bool     // Whether to skip suggesting the user run config first
 	composeFiles           []string // The compose files to start the service with
+	serviceNames           []string // The services to start; all of them if empty
 }
 
 // Start the Rocket Pool service
@@ -666,6 +668,11 @@ func startService(params startServiceParams) error {
 	// Get RP client
 	rp := rocketpool.NewClient()
 	defer rp.Close()
+
+	// A partial start (service names given) must only touch the named services, so it skips
+	// the steps below that act on the whole stack
+	partialStart := len(params.serviceNames) > 0
+	includesValidator := startsValidator(params.serviceNames)
 
 	// Update the Prometheus template with the assigned ports
 	cfg, isNew, err := rp.LoadConfig()
@@ -700,7 +707,11 @@ func startService(params startServiceParams) error {
 	if err != nil {
 		return fmt.Errorf("error checking for first-run status: %w", err)
 	}
-	if isUpdate && !params.ignoreConfigSuggestion {
+	if isUpdate && partialStart {
+		// Applying the new defaults (and clearing the upgrade flag) is left to a full start, so it still gets the upgrade prompt
+		color.YellowPrintln("Smart Node upgrade detected. The latest defaults (such as container versions) are only applied by a full `rocketpool service start`; starting the selected services with your current settings.")
+		fmt.Println()
+	} else if isUpdate && !params.ignoreConfigSuggestion {
 		if params.yes || prompt.Confirm("Smart Node upgrade detected - starting will overwrite certain settings with the latest defaults (such as container versions).\nYou may want to run `service config` first to see what's changed.\n\nWould you like to continue starting the service?") {
 			err = cfg.UpdateDefaults()
 			if err != nil {
@@ -747,10 +758,24 @@ func startService(params startServiceParams) error {
 		return nil
 	}
 
+	// Detect drift between the saved IPv6 setting and the live Docker network.
+	// Fixing it recreates every container, so a partial start bails out before anything is stopped.
+	prefix := cfg.Smartnode.ProjectName.Value.(string)
+	networkName := fmt.Sprintf("%s_net", prefix)
+	networkDrift, err := hasIPv6NetworkDrift(rp, networkName, cfg.IsIPv6Enabled())
+	if err != nil {
+		return err
+	}
+	if networkDrift && partialStart {
+		return fmt.Errorf("The IPv6 setting in your configuration does not match the live Docker network.\nApplying it means recreating the network, which stops and recreates every Rocket Pool container, so it can't be done while starting only %s.\nPlease run `rocketpool service start` without service names to apply it.", strings.Join(params.serviceNames, ", "))
+	}
+
 	if !cfg.HasRocketPoolContracts() {
 		fmt.Println("Rocket Pool contracts are not configured. Starting configured services; validator and watchtower services are disabled.")
-	} else if !params.ignoreSlashTimer {
-		// Do the client swap check
+	} else if params.ignoreSlashTimer {
+		color.YellowPrintln("Ignoring anti-slashing safety delay.")
+	} else if includesValidator {
+		// Do the client swap check. It can stop the running validator, so it only runs when the validator is being started.
 		err := checkForValidatorChange(rp, cfg)
 		if err != nil {
 			color.YellowPrintln("WARNING: couldn't verify that the validator container can be safely restarted:")
@@ -766,59 +791,72 @@ func startService(params startServiceParams) error {
 				return nil
 			}
 		}
-	} else {
-		color.YellowPrintln("Ignoring anti-slashing safety delay.")
 	}
 
-	// Detect drift between the saved IPv6 setting and the live Docker network.
-	prefix := cfg.Smartnode.ProjectName.Value.(string)
-	networkName := fmt.Sprintf("%s_net", prefix)
-	netExists, err := rp.NetworkExists(networkName)
-	if err != nil {
-		return fmt.Errorf("error checking if network %s exists: %w", networkName, err)
-	}
-	if netExists {
-		liveIPv6, err := rp.GetNetworkIPv6Enabled(networkName)
-		if err != nil {
-			return fmt.Errorf("error reading IPv6 setting from network %s: %w", networkName, err)
+	// Apply a changed IPv6 setting by recreating the Docker network (full starts only, see above)
+	if networkDrift {
+		color.YellowPrintln("The IPv6 setting in your configuration does not match the live Docker network.")
+		fmt.Println("Recreating the Docker network to apply the change. All Rocket Pool containers will be stopped, removed, and recreated.")
+		fmt.Println("Chain data and wallet/validator keys live on named Docker volumes and will not be touched.")
+		if !params.yes && !prompt.Confirm("Proceed?") {
+			fmt.Println("Cancelled. The service cannot be started until the Docker network is recreated.")
+			return nil
 		}
-		if liveIPv6 != cfg.IsIPv6Enabled() {
-			color.YellowPrintln("The IPv6 setting in your configuration does not match the live Docker network.")
-			fmt.Println("Recreating the Docker network to apply the change. All Rocket Pool containers will be stopped, removed, and recreated.")
-			fmt.Println("Chain data and wallet/validator keys live on named Docker volumes and will not be touched.")
-			if !params.yes && !prompt.Confirm("Proceed?") {
-				fmt.Println("Cancelled. The service cannot be started until the Docker network is recreated.")
-				return nil
-			}
-			if err := recreateDockerNetwork(rp, prefix); err != nil {
-				return fmt.Errorf("error recreating Docker network for IPv6 change: %w", err)
-			}
-			fmt.Println()
+		if err := recreateDockerNetwork(rp, prefix); err != nil {
+			return fmt.Errorf("error recreating Docker network for IPv6 change: %w", err)
 		}
+		fmt.Println()
 	}
 
 	// Write a note on doppelganger protection
-	doppelgangerEnabled, err := cfg.IsDoppelgangerEnabled()
-	if err != nil {
-		color.YellowPrintf("Couldn't check if you have Doppelganger Protection enabled: %s\n", err.Error())
-		color.YellowPrintln("If you do, your validator will miss up to 3 attestations when it starts.")
-		color.YellowPrintln("This is *intentional* and does not indicate a problem with your node.")
-	} else if cfg.HasRocketPoolContracts() && doppelgangerEnabled {
-		color.YellowPrintln("NOTE: You currently have Doppelganger Protection enabled.")
-		color.YellowPrintln("Your validator will miss up to 3 attestations when it starts.")
-		color.YellowPrintln("This is *intentional* and does not indicate a problem with your node.")
+	if includesValidator {
+		doppelgangerEnabled, err := cfg.IsDoppelgangerEnabled()
+		if err != nil {
+			color.YellowPrintf("Couldn't check if you have Doppelganger Protection enabled: %s\n", err.Error())
+			color.YellowPrintln("If you do, your validator will miss up to 3 attestations when it starts.")
+			color.YellowPrintln("This is *intentional* and does not indicate a problem with your node.")
+		} else if cfg.HasRocketPoolContracts() && doppelgangerEnabled {
+			color.YellowPrintln("NOTE: You currently have Doppelganger Protection enabled.")
+			color.YellowPrintln("Your validator will miss up to 3 attestations when it starts.")
+			color.YellowPrintln("This is *intentional* and does not indicate a problem with your node.")
+		}
+		fmt.Println()
 	}
-	fmt.Println()
 
 	// Start service
-	err = rp.StartService(params.composeFiles)
+	err = rp.StartService(params.composeFiles, params.serviceNames...)
 	if err != nil {
 		return err
 	}
 
-	// Remove the upgrade flag if it's there
+	// Remove the upgrade flag if it's there; a partial start leaves it so the next full start still offers the upgrade prompt
+	if partialStart {
+		return nil
+	}
 	return rp.RemoveUpgradeFlagFile()
 
+}
+
+// Whether a start of the given services (all of them if none are given) starts the validator client
+func startsValidator(serviceNames []string) bool {
+	return len(serviceNames) == 0 || slices.Contains(serviceNames, "validator")
+}
+
+// Check whether the IPv6 setting of the live Docker network differs from the configured one.
+// Returns false if the network doesn't exist yet.
+func hasIPv6NetworkDrift(rp *rocketpool.Client, networkName string, configIPv6 bool) (bool, error) {
+	netExists, err := rp.NetworkExists(networkName)
+	if err != nil {
+		return false, fmt.Errorf("error checking if network %s exists: %w", networkName, err)
+	}
+	if !netExists {
+		return false, nil
+	}
+	liveIPv6, err := rp.GetNetworkIPv6Enabled(networkName)
+	if err != nil {
+		return false, fmt.Errorf("error reading IPv6 setting from network %s: %w", networkName, err)
+	}
+	return liveIPv6 != configIPv6, nil
 }
 
 func checkForValidatorChange(rp *rocketpool.Client, cfg *config.RocketPoolConfig) error {
@@ -1353,8 +1391,8 @@ func pruneDocker(deleteAllImages bool, composeFiles []string) error {
 	return nil
 }
 
-// Pause the Rocket Pool service. Returns whether the action proceeded (was confirmed by user and no error occurred before starting it)
-func pauseService(yes bool, composeFiles []string) (bool, error) {
+// Pause the Rocket Pool service, or only the given services if any are provided. Returns whether the action proceeded (was confirmed by user and no error occurred before starting it)
+func pauseService(yes bool, composeFiles []string, serviceNames ...string) (bool, error) {
 
 	// Get RP client
 	rp := rocketpool.NewClient()
@@ -1380,13 +1418,17 @@ func pauseService(yes bool, composeFiles []string) (bool, error) {
 	fmt.Println()
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to pause the Rocket Pool service? Any staking minipools and megapool validators will be penalized!") {
+	confirmText := "Are you sure you want to pause the Rocket Pool service? Any staking minipools and megapool validators will be penalized!"
+	if len(serviceNames) > 0 {
+		confirmText = fmt.Sprintf("Are you sure you want to pause %s? If this stops your Execution client, Consensus client or Validator client, any staking minipools and megapool validators will be penalized!", strings.Join(serviceNames, ", "))
+	}
+	if prompt.Declined(yes, "%s", confirmText) {
 		fmt.Println("Cancelled.")
 		return false, nil
 	}
 
 	// Pause service
-	err = rp.PauseService(composeFiles)
+	err = rp.PauseService(composeFiles, serviceNames...)
 	return true, err
 
 }
@@ -1413,6 +1455,19 @@ func terminateService(yes bool, composeFiles []string, configPath string) error 
 func serviceLogs(tail, since, until string, composeFiles []string, aliasedNames ...string) error {
 
 	// Handle name aliasing
+	serviceNames := resolveServiceNames(aliasedNames)
+
+	// Get RP client
+	rp := rocketpool.NewClient()
+	defer rp.Close()
+
+	// Print service logs
+	return rp.PrintServiceLogs(composeFiles, tail, since, until, serviceNames...)
+
+}
+
+// Map the service name aliases accepted by the CLI (e.g. "ec", "cc", "vc") to their compose service names
+func resolveServiceNames(aliasedNames []string) []string {
 	serviceNames := []string{}
 	for _, name := range aliasedNames {
 		trueName := name
@@ -1426,14 +1481,7 @@ func serviceLogs(tail, since, until string, composeFiles []string, aliasedNames 
 		}
 		serviceNames = append(serviceNames, trueName)
 	}
-
-	// Get RP client
-	rp := rocketpool.NewClient()
-	defer rp.Close()
-
-	// Print service logs
-	return rp.PrintServiceLogs(composeFiles, tail, since, until, serviceNames...)
-
+	return serviceNames
 }
 
 // View the Rocket Pool service compose config
