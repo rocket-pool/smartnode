@@ -25,3 +25,24 @@ func TestResolveServiceNames(t *testing.T) {
 		})
 	}
 }
+
+func TestStartsValidator(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   []string
+		want bool
+	}{
+		{"full start", nil, true},
+		{"full start, empty list", []string{}, true},
+		{"grafana only", []string{"grafana"}, false},
+		{"clients without validator", []string{"eth1", "eth2"}, false},
+		{"validator", []string{"grafana", "validator"}, true},
+		{"vc alias", resolveServiceNames([]string{"vc"}), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := startsValidator(tc.in); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

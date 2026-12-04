@@ -440,11 +440,20 @@ func (c *Client) StartService(composeFiles []string, serviceNames ...string) err
 	}
 
 	// Start the containers
-	cmd, err := c.compose(composeFiles, composeArgs("up -d --remove-orphans --quiet-pull", serviceNames))
+	cmd, err := c.compose(composeFiles, startArgs(serviceNames))
 	if err != nil {
 		return err
 	}
 	return c.printOutput(cmd)
+}
+
+// Build the docker compose arguments for starting the given services (all of them if none are given).
+// Removing orphaned containers acts on the whole project, so only a full start does it.
+func startArgs(serviceNames []string) string {
+	if len(serviceNames) == 0 {
+		return "up -d --remove-orphans --quiet-pull"
+	}
+	return composeArgs("up -d --quiet-pull", serviceNames)
 }
 
 // Pause the Rocket Pool service, or only the given services if any are provided
