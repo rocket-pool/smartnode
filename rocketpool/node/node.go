@@ -121,6 +121,12 @@ func run(c *cli.Command) error {
 	// the daemon waits for the wallet and services to become ready.
 	startHTTP(ctx, c, cfg)
 
+	if apiOnlyMode(c) {
+		fmt.Println("API-only mode: the HTTP API is running and node background tasks will not run.")
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
 	if !cfg.HasRocketPoolContracts() {
 		fmt.Println("Rocket Pool contracts are not configured; running the HTTP API without node background tasks.")
 		<-ctx.Done()
@@ -542,6 +548,13 @@ func run(c *cli.Command) error {
 	// Wait for both threads to stop
 	wg.Wait()
 	return nil
+}
+
+// apiOnlyMode reports whether the daemon was started with --api-only.
+// The flag is defined on the rocketpoold root command and is persistent, so
+// both "rocketpoold --api-only node" and "rocketpoold node --api-only" set it.
+func apiOnlyMode(c *cli.Command) bool {
+	return c.Bool("api-only")
 }
 
 // sleepWithContext sleeps for d or until ctx is cancelled, returning false if cancelled.

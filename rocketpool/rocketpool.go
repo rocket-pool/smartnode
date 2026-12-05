@@ -78,6 +78,10 @@ func main() {
 			Name:  "network-state",
 			Usage: "Absolute path to a saved NetworkState JSON (optionally gzipped) snapshot. When set, the daemon answers requests from the snapshot instead of dialling the execution / consensus clients. Intended for offline inspection and tests.",
 		},
+		&cli.BoolFlag{
+			Name:  "api-only",
+			Usage: "Start the node HTTP API and do not run node background tasks. Does not apply to the watchtower.",
+		},
 	}
 
 	// Register commands
