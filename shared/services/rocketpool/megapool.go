@@ -230,12 +230,16 @@ func (c *Client) CanNotifyFinalBalance(validatorId uint64, slot uint64) (api.Can
 	}, "Could not get can notify final balance status")
 }
 
-// Notify the megapool of a validator's final balance
-func (c *Client) NotifyFinalBalance(validatorId uint64, slot uint64) (api.NotifyFinalBalanceResponse, error) {
-	return c.callAPI[api.NotifyFinalBalanceResponse]("POST", "/api/megapool/notify-final-balance", url.Values{
+// Notify the megapool of a validator's final balance.
+func (c *Client) NotifyFinalBalance(validatorId uint64, slot uint64, noSend bool) (api.NotifyFinalBalanceResponse, error) {
+	params := url.Values{
 		"validatorId": {fmt.Sprintf("%d", validatorId)},
 		"slot":        {fmt.Sprintf("%d", slot)},
-	}, "Could not notify final balance")
+	}
+	if noSend {
+		params.Set("noSend", "true")
+	}
+	return c.callAPI[api.NotifyFinalBalanceResponse]("POST", "/api/megapool/notify-final-balance", params, "Could not notify final balance")
 }
 
 // Check whether the node can exit the validator queue

@@ -174,7 +174,7 @@ func epochTimingSuffix(targetEpoch, currentEpoch, secondsPerEpoch uint64) string
 	return fmt.Sprintf(" (in %d epochs, ~%s)", remaining, wait)
 }
 
-func notifyFinalBalance(validatorId, validatorIndex, slot uint64, yes bool) error {
+func notifyFinalBalance(validatorId, validatorIndex, slot uint64, yes bool, noSend bool) error {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
@@ -227,15 +227,28 @@ func notifyFinalBalance(validatorId, validatorIndex, slot uint64, yes bool) erro
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to notify the final balance for validator id %d exit?", validatorId) {
+	confirm := "Are you sure you want to notify the final balance for validator id %d exit?"
+	if noSend {
+		confirm = "Are you sure you want to sign the final balance notification for validator id %d without submitting it?"
+	}
+	if prompt.Declined(yes, confirm, validatorId) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
 
 	// Exit the validator
-	resp, err := rp.NotifyFinalBalance(validatorId, slot)
+	resp, err := rp.NotifyFinalBalance(validatorId, slot, noSend)
 	if err != nil {
 		return err
+	}
+
+	if noSend {
+		if resp.SignedTx == "" {
+			return fmt.Errorf("The node did not return a signed transaction.")
+		}
+		fmt.Println("Signed transaction (not submitted):")
+		fmt.Println(resp.SignedTx)
+		return nil
 	}
 
 	fmt.Printf("Notifying validator final balance...\n")

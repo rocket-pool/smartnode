@@ -405,6 +405,10 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						Name:  "yes",
 						Usage: "Automatically confirm the action",
 					},
+					&cli.BoolFlag{
+						Name:  "no-send, n",
+						Usage: "Sign the transaction and print it without submitting",
+					},
 					&cli.Uint64Flag{
 						Name:  "validator-id",
 						Usage: "The validator id for which the final balance is being notified",
@@ -430,7 +434,7 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 					}
 
 					// Run
-					return notifyFinalBalance(validatorId, validatorIndex, c.Uint64("slot"), c.Bool("yes"))
+					return notifyFinalBalance(validatorId, validatorIndex, c.Uint64("slot"), c.Bool("yes"), c.Bool("no-send"))
 				},
 			},
 			{

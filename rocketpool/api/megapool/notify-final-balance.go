@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
@@ -98,8 +100,9 @@ func canNotifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot ui
 
 }
 
-func notifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot uint64, t *snroute.TransactOpts) (*api.NotifyValidatorExitResponse, error) {
+func notifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot uint64, noSend bool, t *snroute.TransactOpts) (*api.NotifyFinalBalanceResponse, error) {
 	opts := t.Opts()
+	opts.NoSend = noSend
 
 	// Get services
 	if err := services.RequireNodeRegistered(c); err != nil {
@@ -128,7 +131,7 @@ func notifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot uint6
 	}
 
 	// Response
-	response := api.NotifyValidatorExitResponse{}
+	response := api.NotifyFinalBalanceResponse{}
 
 	// Get the megapool address
 	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(rp, nodeAccount.Address, nil)
@@ -175,10 +178,25 @@ func notifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot uint6
 		return nil, err
 	}
 	response.TxHash = tx.Hash()
+	if noSend {
+		signedTx, err := signedTransactionHex(tx)
+		if err != nil {
+			return nil, err
+		}
+		response.SignedTx = signedTx
+	}
 
 	// Return response
 	return &response, nil
 
+}
+
+func signedTransactionHex(tx *ethtypes.Transaction) (string, error) {
+	raw, err := tx.MarshalBinary()
+	if err != nil {
+		return "", fmt.Errorf("error encoding signed transaction: %w", err)
+	}
+	return hexutil.Encode(raw), nil
 }
 
 func canNotifyFinalBalanceHandler(ctx snroute.Context) {
@@ -212,6 +230,7 @@ func notifyFinalBalanceHandler(ctx snroute.WriteContext) {
 		response.WriteErrorResponse(ctx.Writer, err)
 		return
 	}
-	resp, err := notifyFinalBalance(ctx.Command(), validatorId, slot, opts)
+	noSend := ctx.Request.FormValue("noSend") == "true"
+	resp, err := notifyFinalBalance(ctx.Command(), validatorId, slot, noSend, opts)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
