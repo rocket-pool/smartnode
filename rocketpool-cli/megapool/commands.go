@@ -316,16 +316,16 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 			{
 				Name:      "exit-validator",
 				Aliases:   []string{"t"},
-				Usage:     "Request to exit a megapool validator",
+				Usage:     "Request to exit one or more megapool validators",
 				UsageText: "rocketpool megapool exit-validator",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:  "yes",
 						Usage: "Automatically confirm the action",
 					},
-					&cli.Uint64Flag{
+					&cli.StringFlag{
 						Name:  "validator-id",
-						Usage: "The validator id to exit",
+						Usage: "A validator id, or a comma-separated list of validator ids, to exit",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -335,11 +335,11 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						return err
 					}
 
-					var validatorId uint64
+					var validatorIds []uint64
 					if !c.IsSet("validator-id") {
-						var err error
 						var found bool
-						validatorId, found, err = getExitableValidator()
+						var err error
+						validatorIds, found, err = getExitableValidators()
 						if err != nil {
 							return err
 						}
@@ -347,11 +347,15 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 							return nil
 						}
 					} else {
-						validatorId = c.Uint64("validator-id")
+						var err error
+						validatorIds, err = parseValidatorIDList(c.String("validator-id"))
+						if err != nil {
+							return err
+						}
 					}
 
 					// Run
-					return exitValidator(validatorId, c.Bool("yes"))
+					return exitValidator(validatorIds, c.Bool("yes"))
 				},
 			},
 			{
