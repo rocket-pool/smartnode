@@ -361,16 +361,16 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 			{
 				Name:      "notify-validator-exit",
 				Aliases:   []string{"n"},
-				Usage:     "Notify that a validator exit is in progress",
+				Usage:     "Notify that one or more validator exits are in progress",
 				UsageText: "rocketpool megapool notify-validator-exit",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:  "yes",
 						Usage: "Automatically confirm the action",
 					},
-					&cli.Uint64Flag{
+					&cli.StringFlag{
 						Name:  "validator-id",
-						Usage: "The validator id for which the exit is being notified",
+						Usage: "A validator id, or a comma-separated list of validator ids, to notify",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -380,11 +380,11 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						return err
 					}
 
-					var validatorId uint64
+					var validatorIds []uint64
 					if !c.IsSet("validator-id") {
-						var err error
 						var found bool
-						validatorId, found, err = getExitedValidator()
+						var err error
+						validatorIds, found, err = getExitedValidators()
 						if err != nil {
 							return err
 						}
@@ -392,11 +392,15 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 							return nil
 						}
 					} else {
-						validatorId = c.Uint64("validator-id")
+						var err error
+						validatorIds, err = parseValidatorIDList(c.String("validator-id"))
+						if err != nil {
+							return err
+						}
 					}
 
 					// Run
-					return notifyValidatorExit(validatorId, c.Bool("yes"))
+					return notifyValidatorExit(validatorIds, c.Bool("yes"))
 				},
 			},
 			{

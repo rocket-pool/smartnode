@@ -92,9 +92,13 @@ func getExitableValidators() ([]uint64, bool, error) {
 	}
 }
 
-// selectExitableValidatorIDs parses a comma-separated id list and rejects any
-// id that is not eligible to exit.
 func selectExitableValidatorIDs(active []api.MegapoolValidatorDetails, input string) ([]uint64, error) {
+	return selectListedValidatorIDs(active, input, "exited")
+}
+
+// selectListedValidatorIDs parses a comma-separated id list and rejects any id
+// that is not in active. action is the past-tense verb used in the error.
+func selectListedValidatorIDs(active []api.MegapoolValidatorDetails, input string, action string) ([]uint64, error) {
 	ids, err := parseValidatorIDList(input)
 	if err != nil {
 		return nil, err
@@ -116,7 +120,7 @@ func selectExitableValidatorIDs(active []api.MegapoolValidatorDetails, input str
 	if len(missing) != 1 {
 		label = "Validator ids"
 	}
-	return nil, fmt.Errorf("%s %s cannot be exited. Choose from the ids listed above.", label, formatValidatorIDs(missing))
+	return nil, fmt.Errorf("%s %s cannot be %s. Choose from the ids listed above.", label, formatValidatorIDs(missing), action)
 }
 
 // parseValidatorIDList parses a single validator id or a comma-separated list.
