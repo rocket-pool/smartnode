@@ -14,6 +14,7 @@ import (
 
 	"github.com/goccy/go-json"
 
+	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
 )
 
@@ -156,7 +157,7 @@ func promptTimezone() string {
 	// Handle situations where we couldn't parse any timezone info from the OS
 	if len(countryNames) == 0 {
 		for timezone == "" {
-			timezone = prompt.Prompt("Please enter a timezone to register with in the format 'Country/City' (use Etc/UTC if you prefer not to answer):", "^([a-zA-Z_]{2,}\\/)+[a-zA-Z_]{2,}$", "Please enter a timezone in the format 'Country/City' (use Etc/UTC if you prefer not to answer)")
+			timezone = prompt.Prompt("Please enter a timezone to register with in the format 'Country/City' (use Etc/UTC if you prefer not to answer):", cliutils.TimezoneLocationPattern, "Please enter a timezone in the format 'Country/City' (use Etc/UTC if you prefer not to answer)")
 			if !prompt.Confirm("You have chosen to register with the timezone '%s', is this correct?", timezone) {
 				timezone = ""
 			}
