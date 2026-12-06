@@ -406,7 +406,7 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 			{
 				Name:      "notify-final-balance",
 				Aliases:   []string{"f"},
-				Usage:     "Notify that a validator exit has completed and the final balance has been withdrawn",
+				Usage:     "Notify that one or more validator exits have completed and the final balances have been withdrawn",
 				UsageText: "rocketpool megapool notify-final-balance",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
@@ -415,15 +415,15 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 					},
 					&cli.BoolFlag{
 						Name:  "no-send, n",
-						Usage: "Sign the transaction and print it without submitting",
+						Usage: "Sign the transactions and print them without submitting",
 					},
-					&cli.Uint64Flag{
+					&cli.StringFlag{
 						Name:  "validator-id",
-						Usage: "The validator id for which the final balance is being notified",
+						Usage: "A validator id, or a comma-separated list of validator ids, to notify",
 					},
 					&cli.Uint64Flag{
 						Name:  "slot",
-						Usage: "The withdrawal slot",
+						Usage: "The withdrawal slot to use for every validator in the list",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -433,16 +433,30 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						return err
 					}
 
-					validatorId, validatorIndex, found, err := getNotifiableValidator()
-					if err != nil {
-						return err
-					}
-					if !found {
-						return nil
+					var targets []finalBalanceTarget
+					if !c.IsSet("validator-id") {
+						var found bool
+						var err error
+						targets, found, err = getNotifiableValidators()
+						if err != nil {
+							return err
+						}
+						if !found {
+							return nil
+						}
+					} else {
+						ids, err := parseValidatorIDList(c.String("validator-id"))
+						if err != nil {
+							return err
+						}
+						targets = make([]finalBalanceTarget, len(ids))
+						for i, id := range ids {
+							targets[i] = finalBalanceTarget{id: id}
+						}
 					}
 
 					// Run
-					return notifyFinalBalance(validatorId, validatorIndex, c.Uint64("slot"), c.Bool("yes"), c.Bool("no-send"))
+					return notifyFinalBalance(targets, c.Uint64("slot"), c.Bool("yes"), c.Bool("no-send"))
 				},
 			},
 			{
