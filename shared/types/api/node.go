@@ -770,7 +770,8 @@ type CanNotifyFinalBalanceResponse struct {
 }
 type NotifyFinalBalanceResponse struct {
 	APIResponse
-	TxHash common.Hash `json:"txHash"`
+	TxHash   common.Hash `json:"txHash"`
+	SignedTx string      `json:"signedTx,omitempty"`
 }
 
 type CanStakeResponse struct {

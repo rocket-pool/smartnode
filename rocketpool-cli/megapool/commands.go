@@ -316,16 +316,16 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 			{
 				Name:      "exit-validator",
 				Aliases:   []string{"t"},
-				Usage:     "Request to exit a megapool validator",
+				Usage:     "Request to exit one or more megapool validators",
 				UsageText: "rocketpool megapool exit-validator",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:  "yes",
 						Usage: "Automatically confirm the action",
 					},
-					&cli.Uint64Flag{
+					&cli.StringFlag{
 						Name:  "validator-id",
-						Usage: "The validator id to exit",
+						Usage: "A validator id, or a comma-separated list of validator ids, to exit",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -335,11 +335,11 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						return err
 					}
 
-					var validatorId uint64
+					var validatorIds []uint64
 					if !c.IsSet("validator-id") {
-						var err error
 						var found bool
-						validatorId, found, err = getExitableValidator()
+						var err error
+						validatorIds, found, err = getExitableValidators()
 						if err != nil {
 							return err
 						}
@@ -347,26 +347,30 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 							return nil
 						}
 					} else {
-						validatorId = c.Uint64("validator-id")
+						var err error
+						validatorIds, err = parseValidatorIDList(c.String("validator-id"))
+						if err != nil {
+							return err
+						}
 					}
 
 					// Run
-					return exitValidator(validatorId, c.Bool("yes"))
+					return exitValidator(validatorIds, c.Bool("yes"))
 				},
 			},
 			{
 				Name:      "notify-validator-exit",
 				Aliases:   []string{"n"},
-				Usage:     "Notify that a validator exit is in progress",
+				Usage:     "Notify that one or more validator exits are in progress",
 				UsageText: "rocketpool megapool notify-validator-exit",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:  "yes",
 						Usage: "Automatically confirm the action",
 					},
-					&cli.Uint64Flag{
+					&cli.StringFlag{
 						Name:  "validator-id",
-						Usage: "The validator id for which the exit is being notified",
+						Usage: "A validator id, or a comma-separated list of validator ids, to notify",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -376,11 +380,11 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						return err
 					}
 
-					var validatorId uint64
+					var validatorIds []uint64
 					if !c.IsSet("validator-id") {
-						var err error
 						var found bool
-						validatorId, found, err = getExitedValidator()
+						var err error
+						validatorIds, found, err = getExitedValidators()
 						if err != nil {
 							return err
 						}
@@ -388,30 +392,38 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 							return nil
 						}
 					} else {
-						validatorId = c.Uint64("validator-id")
+						var err error
+						validatorIds, err = parseValidatorIDList(c.String("validator-id"))
+						if err != nil {
+							return err
+						}
 					}
 
 					// Run
-					return notifyValidatorExit(validatorId, c.Bool("yes"))
+					return notifyValidatorExit(validatorIds, c.Bool("yes"))
 				},
 			},
 			{
 				Name:      "notify-final-balance",
 				Aliases:   []string{"f"},
-				Usage:     "Notify that a validator exit has completed and the final balance has been withdrawn",
+				Usage:     "Notify that one or more validator exits have completed and the final balances have been withdrawn",
 				UsageText: "rocketpool megapool notify-final-balance",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:  "yes",
 						Usage: "Automatically confirm the action",
 					},
-					&cli.Uint64Flag{
+					&cli.BoolFlag{
+						Name:  "no-send, n",
+						Usage: "Sign the transactions and print them without submitting",
+					},
+					&cli.StringFlag{
 						Name:  "validator-id",
-						Usage: "The validator id for which the final balance is being notified",
+						Usage: "A validator id, or a comma-separated list of validator ids, to notify",
 					},
 					&cli.Uint64Flag{
 						Name:  "slot",
-						Usage: "The withdrawal slot",
+						Usage: "The withdrawal slot to use for every validator in the list",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -421,16 +433,30 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						return err
 					}
 
-					validatorId, validatorIndex, found, err := getNotifiableValidator()
-					if err != nil {
-						return err
-					}
-					if !found {
-						return nil
+					var targets []finalBalanceTarget
+					if !c.IsSet("validator-id") {
+						var found bool
+						var err error
+						targets, found, err = getNotifiableValidators()
+						if err != nil {
+							return err
+						}
+						if !found {
+							return nil
+						}
+					} else {
+						ids, err := parseValidatorIDList(c.String("validator-id"))
+						if err != nil {
+							return err
+						}
+						targets = make([]finalBalanceTarget, len(ids))
+						for i, id := range ids {
+							targets[i] = finalBalanceTarget{id: id}
+						}
 					}
 
 					// Run
-					return notifyFinalBalance(validatorId, validatorIndex, c.Uint64("slot"), c.Bool("yes"))
+					return notifyFinalBalance(targets, c.Uint64("slot"), c.Bool("yes"), c.Bool("no-send"))
 				},
 			},
 			{

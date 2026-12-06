@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
@@ -16,19 +17,27 @@ import (
 	"github.com/rocket-pool/smartnode/shared/types/api"
 )
 
-func getNotifiableValidator() (uint64, uint64, bool, error) {
+// finalBalanceTarget is one megapool validator selected for a final balance proof.
+// index is the beacon validator index when it is known; slot is the withdrawal slot, or 0 to let the node find it.
+type finalBalanceTarget struct {
+	id    uint64
+	index uint64
+	slot  uint64
+}
+
+func getNotifiableValidators() ([]finalBalanceTarget, bool, error) {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
 	if err != nil {
-		return 0, 0, false, err
+		return nil, false, err
 	}
 	defer rp.Close()
 	// Get megapool status at the beacon head
 	fmt.Println("Loading megapool validators at the beacon head...")
 	status, err := rp.MegapoolStatus(false)
 	if err != nil {
-		return 0, 0, false, err
+		return nil, false, err
 	}
 
 	readyValidators := []api.MegapoolValidatorDetails{}
@@ -56,22 +65,45 @@ func getNotifiableValidator() (uint64, uint64, bool, error) {
 			needsExitNotify = append(needsExitNotify, validator)
 		}
 	}
-	if len(readyValidators) > 0 {
-		sort.Sort(ByIndex(readyValidators))
-		options := make([]string, len(readyValidators))
-		for vi, v := range readyValidators {
-			options[vi] = fmt.Sprintf("ID: %d - Index: %d - Pubkey: 0x%s", v.ValidatorId, v.ValidatorIndex, v.PubKey.String())
-		}
-		selected, _ := prompt.Select("Please select a validator to notify the final balance:", options)
-
-		// Get validators
-		return uint64(readyValidators[selected].ValidatorId), uint64(readyValidators[selected].ValidatorIndex), true, nil
-
+	if len(readyValidators) == 0 {
+		fmt.Println("No validators at the state where the full withdrawal can be proved.")
+		printPendingFinalBalanceValidators(pendingValidators, needsExitNotify, status)
+		return nil, false, nil
 	}
 
-	fmt.Println("No validators at the state where the full withdrawal can be proved.")
-	printPendingFinalBalanceValidators(pendingValidators, needsExitNotify, status)
-	return 0, 0, false, nil
+	sort.Sort(ByIndex(readyValidators))
+	fmt.Println("The following validators can have their final balance notified:")
+	for _, v := range readyValidators {
+		fmt.Printf("ID: %d - Index: %d - Pubkey: 0x%s\n", v.ValidatorId, v.ValidatorIndex, v.PubKey.String())
+	}
+	fmt.Println()
+
+	for {
+		response := prompt.Prompt(
+			"Enter the validator ids to notify (comma-separated):",
+			`^\s*\d+\s*(,\s*\d+\s*)*$`,
+			"Please enter one or more validator ids, separated by commas",
+		)
+		ids, err := selectListedValidatorIDs(readyValidators, response, "notified")
+		if err != nil {
+			fmt.Println(err.Error())
+			fmt.Println()
+			continue
+		}
+		return finalBalanceTargets(readyValidators, ids), true, nil
+	}
+}
+
+func finalBalanceTargets(ready []api.MegapoolValidatorDetails, ids []uint64) []finalBalanceTarget {
+	byID := make(map[uint64]api.MegapoolValidatorDetails, len(ready))
+	for _, validator := range ready {
+		byID[uint64(validator.ValidatorId)] = validator
+	}
+	targets := make([]finalBalanceTarget, len(ids))
+	for i, id := range ids {
+		targets[i] = finalBalanceTarget{id: id, index: byID[id].ValidatorIndex}
+	}
+	return targets
 }
 
 func printPendingFinalBalanceValidators(pending, needsExitNotify []api.MegapoolValidatorDetails, status api.MegapoolStatusResponse) {
@@ -174,7 +206,7 @@ func epochTimingSuffix(targetEpoch, currentEpoch, secondsPerEpoch uint64) string
 	return fmt.Sprintf(" (in %d epochs, ~%s)", remaining, wait)
 }
 
-func notifyFinalBalance(validatorId, validatorIndex, slot uint64, yes bool) error {
+func notifyFinalBalance(targets []finalBalanceTarget, slot uint64, yes bool, noSend bool) error {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
@@ -189,65 +221,132 @@ func notifyFinalBalance(validatorId, validatorIndex, slot uint64, yes bool) erro
 		return fmt.Errorf("Error loading configuration: %w", err)
 	}
 
-	if slot == 0 {
-		fmt.Println("The Smart Node needs to find the slot containing the validator withdrawal. This may take a while. You can speed up the final balance proof generation by submitting the withdrawal slot for your validator.")
-		fmt.Println()
-
-		if validatorIndex != 0 {
-			beaconChainUrl := getBeaconChainURL(validatorIndex, cfg)
-			fmt.Printf("The withdrawal slot for validator ID: %d can be found under the 'Consensus Layer' tab on this page: %s\n", validatorId, beaconChainUrl)
-			fmt.Println()
-		}
-
-		if prompt.Confirm("Would you like to manually input the withdrawal slot?") {
-			slotString := prompt.Prompt("Please enter the withdrawal slot:", "^\\d+$", "Invalid slot. Please provide a slot number.")
-			slot, err = strconv.ParseUint(slotString, 0, 64)
-			if err != nil {
-				return fmt.Errorf("'%s' is not a valid slot: %w.\n", slotString, err)
-			}
-		}
+	targets, err = assignWithdrawalSlots(targets, slot, cfg)
+	if err != nil {
+		return err
 	}
 
 	color.YellowPrintln("Fetching the beacon state to craft a final balance proof. This process can take several minutes and is CPU and memory intensive.")
 	fmt.Println()
 
-	response, err := rp.CanNotifyFinalBalance(validatorId, slot)
+	var gasLimits gaslimit.Limits
+	for _, target := range targets {
+		fmt.Printf("Checking whether validator id %d can have its final balance notified...\n", target.id)
+		response, err := rp.CanNotifyFinalBalance(target.id, target.slot)
+		if err != nil {
+			return fmt.Errorf("could not check notify-final-balance for id %d: %w", target.id, err)
+		}
+		if !response.CanExit {
+			return fmt.Errorf("cannot notify the final balance of validator id %d", target.id)
+		}
+		gasLimits = gasLimits.Add(response.GasLimits)
+	}
+
+	// Assign max fees once for the whole list. Each submission estimates its own gas.
+	err = gas.AssignMaxFeeAndLimit(gasLimits, rp, yes)
 	if err != nil {
 		return err
 	}
 
-	if !response.CanExit {
-		return nil
+	ids := make([]uint64, len(targets))
+	for i, target := range targets {
+		ids[i] = target.id
 	}
-
-	// Assign max fees
-	err = gas.AssignMaxFeeAndLimit(response.GasLimits, rp, yes)
-	if err != nil {
-		return err
-	}
-
-	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to notify the final balance for validator id %d exit?", validatorId) {
+	if !confirmFinalBalance(ids, yes, noSend) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
 
-	// Exit the validator
-	resp, err := rp.NotifyFinalBalance(validatorId, slot)
-	if err != nil {
-		return err
-	}
+	for _, target := range targets {
+		fmt.Printf("Submitting final balance notification for validator id %d...\n", target.id)
+		resp, err := rp.NotifyFinalBalance(target.id, target.slot, noSend)
+		if err != nil {
+			return fmt.Errorf("notify-final-balance failed for id %d: %w", target.id, err)
+		}
+		if noSend {
+			if resp.SignedTx == "" {
+				return fmt.Errorf("The node did not return a signed transaction for validator id %d.", target.id)
+			}
+			fmt.Printf("Signed transaction for validator id %d (not submitted):\n", target.id)
+			fmt.Println(resp.SignedTx)
+			continue
+		}
 
-	fmt.Printf("Notifying validator final balance...\n")
-	cliutils.PrintTransactionHash(rp, resp.TxHash)
-	if _, err = rp.WaitForTransaction(resp.TxHash); err != nil {
-		return err
+		fmt.Printf("Notifying validator final balance...\n")
+		cliutils.PrintTransactionHash(rp, resp.TxHash)
+		if _, err = rp.WaitForTransaction(resp.TxHash); err != nil {
+			return err
+		}
+		fmt.Printf("Successfully notified final balance for validator id %d.\n", target.id)
 	}
-
-	// Log & return
-	fmt.Printf("Successfully notified final balance for validator id %d.\n", validatorId)
 	return nil
 
+}
+
+// assignWithdrawalSlots copies an explicit slot onto every target. When slot is 0,
+// the caller may enter one slot per validator; otherwise each proof search finds its own slot.
+func assignWithdrawalSlots(targets []finalBalanceTarget, slot uint64, cfg *config.RocketPoolConfig) ([]finalBalanceTarget, error) {
+	if slot != 0 {
+		for i := range targets {
+			targets[i].slot = slot
+		}
+		return targets, nil
+	}
+
+	if len(targets) == 1 {
+		fmt.Println("The Smart Node needs to find the slot containing the validator withdrawal. This may take a while. You can speed up the final balance proof generation by submitting the withdrawal slot for your validator.")
+	} else {
+		fmt.Println("The Smart Node needs to find the slot containing each validator withdrawal. This may take a while. You can speed up the final balance proof generation by submitting the withdrawal slot for each validator.")
+	}
+	fmt.Println()
+
+	for _, target := range targets {
+		if target.index == 0 {
+			continue
+		}
+		beaconChainUrl := getBeaconChainURL(target.index, cfg)
+		if beaconChainUrl == "" {
+			continue
+		}
+		fmt.Printf("The withdrawal slot for validator ID: %d can be found under the 'Consensus Layer' tab on this page: %s\n", target.id, beaconChainUrl)
+		fmt.Println()
+	}
+
+	if len(targets) == 1 {
+		if !prompt.Confirm("Would you like to manually input the withdrawal slot?") {
+			return targets, nil
+		}
+	} else if !prompt.Confirm("Would you like to manually input the withdrawal slot for each validator?") {
+		return targets, nil
+	}
+
+	for i, target := range targets {
+		promptText := "Please enter the withdrawal slot:"
+		if len(targets) != 1 {
+			promptText = fmt.Sprintf("Please enter the withdrawal slot for validator id %d:", target.id)
+		}
+		slotString := prompt.Prompt(promptText, "^\\d+$", "Invalid slot. Please provide a slot number.")
+		parsed, err := strconv.ParseUint(slotString, 0, 64)
+		if err != nil {
+			return nil, fmt.Errorf("'%s' is not a valid slot: %w.\n", slotString, err)
+		}
+		targets[i].slot = parsed
+	}
+	return targets, nil
+}
+
+func confirmFinalBalance(ids []uint64, yes bool, noSend bool) bool {
+	if len(ids) == 1 {
+		if noSend {
+			return !prompt.Declined(yes, "Are you sure you want to sign the final balance notification for validator id %d without submitting it?", ids[0])
+		}
+		return !prompt.Declined(yes, "Are you sure you want to notify the final balance for validator id %d exit?", ids[0])
+	}
+	idList := formatValidatorIDs(ids)
+	if noSend {
+		return !prompt.Declined(yes, "Are you sure you want to sign the final balance notifications for validator ids %s without submitting them?", idList)
+	}
+	return !prompt.Declined(yes, "Are you sure you want to notify the final balance for validator ids %s?", idList)
 }
 
 // returns the Beaconcha.in withdrawals URL for a validator index.

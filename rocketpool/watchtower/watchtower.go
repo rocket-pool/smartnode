@@ -71,6 +71,10 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 
 // Run daemon
 func run(c *cli.Command) error {
+	if c.Bool("api-only") {
+		return fmt.Errorf("--api-only starts the node HTTP API without background tasks and does not apply to the watchtower")
+	}
+
 	cfg, err := services.GetConfig(c)
 	if err != nil {
 		return err
