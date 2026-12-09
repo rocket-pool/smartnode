@@ -189,8 +189,12 @@ func run(c *cli.Command) error {
 				}
 			}
 
-			// The network state is only built for Oracle DAO members; the
-			// tasks every node runs get nil otherwise.
+			// Run the tasks that don't use the network state first, so they
+			// aren't held up by building it, or skipped if that fails
+			d.runTasks(false, isOnOdao, nil, &errorLog)
+
+			// The network state is only built for Oracle DAO members; tasks that
+			// every node runs get nil otherwise.
 			var networkState *state.NetworkStateIndex
 			if isOnOdao {
 				networkState, err = updateNetworkState(m, &updateLog, latestBlock)
@@ -200,24 +204,7 @@ func run(c *cli.Command) error {
 					continue
 				}
 			}
-
-			// Run the tasks every node runs
-			for _, t := range d.tasks {
-				if err := t.Run(networkState); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(t.GetCooldown())
-			}
-
-			// Run the Oracle DAO duties
-			if isOnOdao {
-				for _, t := range d.odaoTasks {
-					if err := t.Run(networkState); err != nil {
-						errorLog.Println(err)
-					}
-					time.Sleep(t.GetCooldown())
-				}
-			}
+			d.runTasks(true, isOnOdao, networkState, &errorLog)
 
 			time.Sleep(interval)
 		}
@@ -260,10 +247,32 @@ type watchtowerDaemon struct {
 	isObserveMode   bool
 	stateManager    *state.NetworkStateManager
 
-	// Run on every pass; the state is nil when the node is not on the Oracle DAO
-	tasks []task.Task
-	// Run only while the node is on the Oracle DAO
-	odaoTasks []task.Task
+	tasks []watchtowerTask
+}
+
+// watchtowerTask is a task plus the conditions the watchtower runs it under.
+type watchtowerTask struct {
+	task.Task
+
+	// Only run while the node is on the Oracle DAO
+	odaoOnly bool
+
+	// Run after the network state is built. The state is nil when the node
+	// is not on the Oracle DAO; tasks that don't need it run first.
+	needsState bool
+}
+
+// runTasks runs, in order, the tasks in one phase of a pass.
+func (d *watchtowerDaemon) runTasks(needsState bool, isOnOdao bool, networkState *state.NetworkStateIndex, errorLog *log.ColorLogger) {
+	for _, t := range d.tasks {
+		if t.needsState != needsState || (t.odaoOnly && !isOnOdao) {
+			continue
+		}
+		if err := t.Run(networkState); err != nil {
+			errorLog.Println(err)
+		}
+		time.Sleep(t.GetCooldown())
+	}
 }
 
 // newWatchtowerDaemon waits for the clients, wallet and node registration,
@@ -327,26 +336,24 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 		isObserveMode:   isObserveMode,
 		stateManager:    state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog),
 
-		tasks: []task.Task{
-			&generaterewardstreetask.Task{},
-			&submitrewardstreetask.Task{},
-		},
-		odaoTasks: []task.Task{
-			&respondchallengestask.Task{},
-			&challengevalidatorsexitingtask.Task{},
-			&dissolvetimedoutmegapoolvalidatorstask.Task{},
-			&dissolveinvalidcredentialstask.Task{},
-			&submitnetworkbalancestask.Task{},
-			&submitrplpricetask.Task{},
-			&dissolvetimedoutminipoolstask.Task{},
-			&finalizepdaoproposalstask.Task{},
-			&submitscrubminipoolstask.Task{Collector: scrubCollector},
-			&checksolomigrationstask.Task{Collector: soloMigrationCollector},
+		tasks: []watchtowerTask{
+			{Task: &generaterewardstreetask.Task{}},
+			{Task: &respondchallengestask.Task{}, odaoOnly: true},
+			{Task: &challengevalidatorsexitingtask.Task{}, odaoOnly: true, needsState: true},
+			{Task: &dissolvetimedoutmegapoolvalidatorstask.Task{}, odaoOnly: true, needsState: true},
+			{Task: &dissolveinvalidcredentialstask.Task{}, odaoOnly: true, needsState: true},
+			{Task: &submitnetworkbalancestask.Task{}, odaoOnly: true, needsState: true},
+			{Task: &submitrewardstreetask.Task{}, needsState: true},
+			{Task: &submitrplpricetask.Task{}, odaoOnly: true, needsState: true},
+			{Task: &dissolvetimedoutminipoolstask.Task{}, odaoOnly: true, needsState: true},
+			{Task: &finalizepdaoproposalstask.Task{}, odaoOnly: true, needsState: true},
+			{Task: &submitscrubminipoolstask.Task{Collector: scrubCollector}, odaoOnly: true, needsState: true},
+			{Task: &checksolomigrationstask.Task{Collector: soloMigrationCollector}, odaoOnly: true, needsState: true},
 		},
 	}
 
 	// Initialize tasks
-	for _, t := range append(d.tasks, d.odaoTasks...) {
+	for _, t := range d.tasks {
 		if err := t.Init(c); err != nil {
 			return nil, err
 		}
