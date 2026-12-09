@@ -235,7 +235,7 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				Name:      "start",
 				Aliases:   []string{"s"},
 				Usage:     "Start the Rocket Pool service",
-				UsageText: "rocketpool service start",
+				UsageText: "rocketpool service start [options] [services...]",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:  "ignore-slash-timer",
@@ -249,17 +249,13 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 
-					// Validate args
-					if err := cliutils.ValidateArgCount(c, 0); err != nil {
-						return err
-					}
-
 					// Run command
 					return startService(startServiceParams{
 						yes:                    c.Bool("yes"),
 						ignoreSlashTimer:       c.Bool("ignore-slash-timer"),
 						ignoreConfigSuggestion: false,
 						composeFiles:           getComposeFiles(c),
+						serviceNames:           resolveServiceNames(c.Args().Slice()),
 					})
 
 				},
@@ -269,7 +265,7 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				Name:      "stop",
 				Aliases:   []string{"pause", "p", "o"},
 				Usage:     "Pause the Rocket Pool service",
-				UsageText: "rocketpool service stop [options]",
+				UsageText: "rocketpool service stop [options] [services...]",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:    "yes",
@@ -279,13 +275,8 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 
-					// Validate args
-					if err := cliutils.ValidateArgCount(c, 0); err != nil {
-						return err
-					}
-
 					// Run command
-					_, err := pauseService(c.Bool("yes"), getComposeFiles(c))
+					_, err := pauseService(c.Bool("yes"), getComposeFiles(c), resolveServiceNames(c.Args().Slice())...)
 					return err
 
 				},
