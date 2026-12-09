@@ -350,7 +350,7 @@ func newRocketPoolConfig(rpDir string, isNativeMode bool, networks *NetworksConf
 				Value:       config.ExecutionClient_Erigon,
 			}, {
 				Name:        "Ethrex",
-				Description: getAugmentedEcDescription(config.ExecutionClient_Ethrex, "Ethrex is a minimalist, fast, and modular Ethereum execution client written in Rust by LambdaClass. Currently available on Hoodi testnet (linux/amd64 requires x86-64-v3 / AVX2; linux/arm64 is also supported)."),
+				Description: getAugmentedEcDescription(config.ExecutionClient_Ethrex, "Ethrex is a minimalist, fast, and modular Ethereum execution client written in Rust by LambdaClass (linux/amd64 requires x86-64-v3 / AVX2; linux/arm64 is also supported)."),
 				Value:       config.ExecutionClient_Ethrex,
 			}},
 		},

@@ -19,25 +19,27 @@ func TestEthrexNetworkScoping(t *testing.T) {
 	cfg.ConsensusClientMode.Value = cfgtypes.Mode_Local
 	cfg.ConsensusClient.Value = cfgtypes.ConsensusClient_Lighthouse
 
-	// Allowed on Hoodi (testnet)
-	cfg.ChangeNetwork(cfgtypes.Network("testnet"))
-	found := false
-	for _, opt := range cfg.ExecutionClient.Options {
-		if opt.Value == cfgtypes.ExecutionClient_Ethrex {
-			found = true
-			break
+	// Allowed on Mainnet and Hoodi (testnet)
+	for _, net := range []cfgtypes.Network{"mainnet", "testnet"} {
+		cfg.ChangeNetwork(net)
+		found := false
+		for _, opt := range cfg.ExecutionClient.Options {
+			if opt.Value == cfgtypes.ExecutionClient_Ethrex {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("expected Ethrex to be available on %s", net)
+		}
+		cfg.ExecutionClient.Value = cfgtypes.ExecutionClient_Ethrex
+		if err := cfg.ValidateNetworkClients(); err != nil {
+			t.Fatalf("expected Ethrex to validate on %s, got: %v", net, err)
 		}
 	}
-	if !found {
-		t.Fatal("expected Ethrex to be available on testnet (Hoodi)")
-	}
-	cfg.ExecutionClient.Value = cfgtypes.ExecutionClient_Ethrex
-	if err := cfg.ValidateNetworkClients(); err != nil {
-		t.Fatalf("expected Ethrex to validate on testnet (Hoodi), got: %v", err)
-	}
 
-	// Restricted on mainnet, devnet, and plataberget during Hoodi rollout
-	for _, net := range []cfgtypes.Network{"mainnet", "devnet", "plataberget"} {
+	// Restricted on devnet and plataberget
+	for _, net := range []cfgtypes.Network{"devnet", "plataberget"} {
 		cfg.ChangeNetwork(net)
 		for _, opt := range cfg.ExecutionClient.Options {
 			if opt.Value == cfgtypes.ExecutionClient_Ethrex {

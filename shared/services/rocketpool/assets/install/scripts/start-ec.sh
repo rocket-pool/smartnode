@@ -748,8 +748,17 @@ if [ "$CLIENT" = "ethrex" ]; then
     elif [ "$EC_PRUNING_MODE" = "historyExpiry" ]; then
         CMD="$CMD --history.chain postmerge"
     elif [ "$EC_PRUNING_MODE" = "rollingHistoryExpiry" ]; then
-        echo "Ethrex does not yet support rolling history expiry; using post-merge history backfill (--history.chain postmerge)"
-        CMD="$CMD --history.chain postmerge"
+        # Ethrex does not yet support dynamic rolling history expiry; backfill down to a
+        # fixed ~1-year cutoff block (2025-12-08/09) and bump periodically until rolling
+        # expiry lands upstream.
+        if [ "$BEACON_NETWORK" = "mainnet" ]; then
+            ETHREX_HISTORY_CUTOFF="23965000"
+        elif [ "$BEACON_NETWORK" = "hoodi" ]; then
+            ETHREX_HISTORY_CUTOFF="1790000"
+        else
+            ETHREX_HISTORY_CUTOFF="postmerge"
+        fi
+        CMD="$CMD --history.chain $ETHREX_HISTORY_CUTOFF"
     fi
 
     if [ -n "$EC_MAX_PEERS" ]; then

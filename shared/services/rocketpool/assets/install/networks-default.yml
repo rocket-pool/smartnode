@@ -25,7 +25,6 @@ networks:
     beaconNetwork: mainnet
     commitBoostChainName: Mainnet
     clientTagSet: production
-    executionClients: [geth, nethermind, besu, reth, erigon]
     supportsMevBoost: true
     allowNonBlsWithdrawalCredentials: false
     isProduction: true
