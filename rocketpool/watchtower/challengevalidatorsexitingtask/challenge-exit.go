@@ -1,9 +1,13 @@
-package watchtower
+package challengevalidatorsexitingtask
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
@@ -25,7 +29,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
-type challengeValidatorsExiting struct {
+type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
 	cfg *config.RocketPoolConfig
@@ -33,46 +37,63 @@ type challengeValidatorsExiting struct {
 	ec  rocketpool.ExecutionClient
 	rp  *rocketpool.RocketPool
 	bc  *services.BeaconClientManager
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
 }
 
-func newChallengeValidatorsExiting(c *cli.Command, logger log.ColorLogger) (*challengeValidatorsExiting, error) {
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
+}
+
+const challengeValidatorsExitingColor = color.FgHiBlue
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(challengeValidatorsExitingColor)
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// Get the beacon client
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	return &challengeValidatorsExiting{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		ec:  ec,
-		rp:  rp,
-		bc:  bc,
-	}, nil
+	*t = Task{
+		cooldown: new(5 * time.Second),
+		c:        c,
+		log:      logger,
+		cfg:      cfg,
+		w:        w,
+		ec:       ec,
+		rp:       rp,
+		bc:       bc,
+	}
+	return nil
 }
 
 // Flag validators exiting that didn't notify the exit
-func (t *challengeValidatorsExiting) run(state *state.NetworkStateIndex) error {
+func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Wait for eth client to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
 		return err
@@ -90,7 +111,7 @@ func (t *challengeValidatorsExiting) run(state *state.NetworkStateIndex) error {
 }
 
 // Get megapool validators that can be challenged for exiting without a notification
-func (t *challengeValidatorsExiting) challengeValidatorsExiting(state *state.NetworkStateIndex) error {
+func (t *Task) challengeValidatorsExiting(state *state.NetworkStateIndex) error {
 
 	// Calculate the current epoch based on state.BeaconSlotNumber
 	currentSlot := state.BeaconSlotNumber
@@ -181,7 +202,7 @@ func (t *challengeValidatorsExiting) challengeValidatorsExiting(state *state.Net
 // submitExitChallenges signs locally and submits a one-transaction bundle.
 // The second result is true once the bundle has been included. A missing relay
 // or DNS failure during submission permits a local public fallback.
-func (t *challengeValidatorsExiting) submitExitChallenges(exitChallenges []megapool.ExitChallenge, opts *bind.TransactOpts) (*gethtypes.Transaction, bool, error) {
+func (t *Task) submitExitChallenges(exitChallenges []megapool.ExitChallenge, opts *bind.TransactOpts) (*gethtypes.Transaction, bool, error) {
 	if opts.NoSend {
 		return nil, false, fmt.Errorf("cannot submit exit challenges with transaction submission disabled")
 	}

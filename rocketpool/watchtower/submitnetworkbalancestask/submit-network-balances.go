@@ -1,4 +1,4 @@
-package watchtower
+package submitnetworkbalancestask
 
 import (
 	"fmt"
@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
@@ -58,7 +61,7 @@ type withdrawalFinder interface {
 }
 
 // Submit network balances task
-type submitNetworkBalances struct {
+type Task struct {
 	c         *cli.Command
 	log       *log.ColorLogger
 	errLog    *log.ColorLogger
@@ -70,6 +73,19 @@ type submitNetworkBalances struct {
 	storage   storageGetter
 	lock      *sync.Mutex
 	isRunning bool
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // liveRewardSplitCalculator calls the on-chain megapool contract.
@@ -156,33 +172,38 @@ type megapoolBalanceDetail struct {
 }
 
 // Create submit network balances task
-func newSubmitNetworkBalances(c *cli.Command, logger log.ColorLogger, errorLogger log.ColorLogger) (*submitNetworkBalances, error) {
+const submitNetworkBalancesColor = color.FgYellow
+const errorColor = color.FgRed
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(submitNetworkBalancesColor)
+	errorLogger := log.NewColorLogger(errorColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
 	lock := &sync.Mutex{}
-	return &submitNetworkBalances{
+	*t = Task{
+		cooldown:  new(5 * time.Second),
 		c:         c,
 		log:       &logger,
 		errLog:    &errorLogger,
@@ -194,12 +215,12 @@ func newSubmitNetworkBalances(c *cli.Command, logger log.ColorLogger, errorLogge
 		storage:   rp.RocketStorage,
 		lock:      lock,
 		isRunning: false,
-	}, nil
-
+	}
+	return nil
 }
 
 // Submit network balances
-func (t *submitNetworkBalances) run(state *state.NetworkStateIndex) error {
+func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Wait for eth clients to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
@@ -380,7 +401,7 @@ func (b *networkBalances) applyMaxRethDelta(maxRethDelta *big.Int, lastSubmissio
 
 }
 
-func (t *submitNetworkBalances) handleError(err error) {
+func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Balance report failed. ***")
 	t.lock.Lock()
@@ -414,26 +435,26 @@ func specificBlockBalancesKey(nodeAddress common.Address, blockNumber uint64, ba
 }
 
 // Check whether balances for a block has already been submitted by the node
-func (t *submitNetworkBalances) hasSubmittedBlockBalances(nodeAddress common.Address, blockNumber uint64) (bool, error) {
+func (t *Task) hasSubmittedBlockBalances(nodeAddress common.Address, blockNumber uint64) (bool, error) {
 
 	return t.storage.GetBool(nil, blockBalancesKey(nodeAddress, blockNumber))
 
 }
 
 // Check whether specific balances for a block has already been submitted by the node
-func (t *submitNetworkBalances) hasSubmittedSpecificBlockBalances(nodeAddress common.Address, blockNumber uint64, balances networkBalances) (bool, error) {
+func (t *Task) hasSubmittedSpecificBlockBalances(nodeAddress common.Address, blockNumber uint64, balances networkBalances) (bool, error) {
 
 	return t.storage.GetBool(nil, specificBlockBalancesKey(nodeAddress, blockNumber, balances))
 
 }
 
 // Prints a message to the log
-func (t *submitNetworkBalances) printMessage(message string) {
+func (t *Task) printMessage(message string) {
 	t.log.Println(message)
 }
 
 // Get the network balances at a specific block
-func (t *submitNetworkBalances) getNetworkBalances(elBlockHeader *types.Header, elBlock *big.Int, beaconBlock uint64, slotTime time.Time) (networkBalances, error) {
+func (t *Task) getNetworkBalances(elBlockHeader *types.Header, elBlock *big.Int, beaconBlock uint64, slotTime time.Time) (networkBalances, error) {
 
 	// Get a client with the block number available
 	client, err := utils.GetBestApiClient(t.rp, t.cfg, t.printMessage, elBlock)
@@ -462,7 +483,7 @@ func (t *submitNetworkBalances) getNetworkBalances(elBlockHeader *types.Header, 
 }
 
 // getNetworkBalancesFromState computes the network balances from an already-loaded NetworkState.
-func (t *submitNetworkBalances) getNetworkBalancesFromState(
+func (t *Task) getNetworkBalancesFromState(
 	state *state.NetworkStateIndex,
 	elBlockHeader *types.Header,
 	slotTime time.Time,
@@ -579,7 +600,7 @@ func (t *submitNetworkBalances) getNetworkBalancesFromState(
 
 }
 
-func (t *submitNetworkBalances) getMegapoolBalanceDetails(megapoolAddress common.Address, state *state.NetworkStateIndex, megapoolDetails rpstate.NativeMegapoolDetails, rewardCalc rewardSplitCalculator, wFinder withdrawalFinder) (megapoolBalanceDetail, error) {
+func (t *Task) getMegapoolBalanceDetails(megapoolAddress common.Address, state *state.NetworkStateIndex, megapoolDetails rpstate.NativeMegapoolDetails, rewardCalc rewardSplitCalculator, wFinder withdrawalFinder) (megapoolBalanceDetail, error) {
 	megapoolBalanceDetails := megapoolBalanceDetail{}
 	megapoolValidators := state.MegapoolToPubkeysMap[megapoolAddress]
 	// iterate the megapoolValidators array
@@ -637,7 +658,7 @@ func (t *submitNetworkBalances) getMegapoolBalanceDetails(megapoolAddress common
 
 		// Staked
 		if megapoolValidatorInfo.ValidatorInfo.Staked {
-			if megapoolValidatorDetails.ActivationEpoch == FarFutureEpoch || megapoolValidatorDetails.ActivationEpoch > blockEpoch {
+			if megapoolValidatorDetails.ActivationEpoch == beacon.FarFutureEpoch || megapoolValidatorDetails.ActivationEpoch > blockEpoch {
 				megapoolBeaconBalanceTotal.Add(megapoolBeaconBalanceTotal, math.MilliEthToWei(float64(megapoolValidatorInfo.ValidatorInfo.DepositValue)))
 			} else {
 				megapoolBeaconBalanceTotal.Add(megapoolBeaconBalanceTotal, math.GweiToWei(float64(megapoolValidatorDetails.Balance)))
@@ -679,7 +700,7 @@ func (t *submitNetworkBalances) getMegapoolBalanceDetails(megapoolAddress common
 }
 
 // Get minipool balance details
-func (t *submitNetworkBalances) getMinipoolBalanceDetails(mpd *rpstate.NativeMinipoolDetails, state *state.NetworkStateIndex, cfg *config.RocketPoolConfig) validatorBalanceDetails {
+func (t *Task) getMinipoolBalanceDetails(mpd *rpstate.NativeMinipoolDetails, state *state.NetworkStateIndex, cfg *config.RocketPoolConfig) validatorBalanceDetails {
 
 	status := mpd.Status
 	userDepositBalance := mpd.UserDepositBalance
@@ -768,7 +789,7 @@ func (b *networkBalances) calculateTotalEthAndRethRate(maxRethDelta *big.Int, la
 }
 
 // Submit network balances
-func (t *submitNetworkBalances) submitBalances(balances networkBalances) error {
+func (t *Task) submitBalances(balances networkBalances) error {
 
 	// Log
 	t.log.Printlnf("Submitting network balances for block %d...", balances.Block)

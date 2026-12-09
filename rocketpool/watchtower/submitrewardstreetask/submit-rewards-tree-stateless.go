@@ -1,4 +1,4 @@
-package watchtower
+package submitrewardstreetask
 
 import (
 	"context"
@@ -8,6 +8,9 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -35,7 +38,7 @@ import (
 )
 
 // Submit rewards Merkle Tree task
-type submitRewardsTree_Stateless struct {
+type Task struct {
 	c                *cli.Command
 	log              *log.ColorLogger
 	errLog           *log.ColorLogger
@@ -48,35 +51,54 @@ type submitRewardsTree_Stateless struct {
 	isRunning        bool
 	generationPrefix string
 	m                *state.NetworkStateManager
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // Create submit rewards Merkle Tree task
-func newSubmitRewardsTree_Stateless(c *cli.Command, logger log.ColorLogger, errorLogger log.ColorLogger, m *state.NetworkStateManager) (*submitRewardsTree_Stateless, error) {
+const submitRewardsTreeColor = color.FgHiCyan
+const errorColor = color.FgRed
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(submitRewardsTreeColor)
+	errorLogger := log.NewColorLogger(errorColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	lock := &sync.Mutex{}
-	generator := &submitRewardsTree_Stateless{
+	*t = Task{
+		cooldown:         new(5 * time.Second),
 		c:                c,
 		log:              &logger,
 		errLog:           &errorLogger,
@@ -88,14 +110,16 @@ func newSubmitRewardsTree_Stateless(c *cli.Command, logger log.ColorLogger, erro
 		lock:             lock,
 		isRunning:        false,
 		generationPrefix: "[Merkle Tree]",
-		m:                m,
+		m:                state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &logger),
 	}
 
-	return generator, nil
+	return nil
 }
 
-// Submit rewards Merkle Tree
-func (t *submitRewardsTree_Stateless) Run(nodeTrusted bool, state *state.NetworkStateIndex, beaconSlot uint64) error {
+// Run checks for a rewards interval to submit. state is nil when the node is
+// not on the Oracle DAO; the tree is then only built in Generate mode.
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	nodeTrusted := state != nil
 
 	// Wait for clients to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
@@ -117,9 +141,13 @@ func (t *submitRewardsTree_Stateless) Run(nodeTrusted bool, state *state.Network
 			return nil
 		}
 		// Create the state, since it's not done except for manual generators
-		ns, err := t.m.GetStateForSlot(beaconSlot)
+		latestBlock, err := t.m.GetLatestBeaconBlock()
 		if err != nil {
-			return fmt.Errorf("error getting state for beacon slot %d: %w", beaconSlot, err)
+			return fmt.Errorf("error getting latest Beacon block: %w", err)
+		}
+		ns, err := t.m.GetStateForSlot(latestBlock.Slot)
+		if err != nil {
+			return fmt.Errorf("error getting state for beacon slot %d: %w", latestBlock.Slot, err)
 		}
 		state = ns.ToIndexedNetworkState()
 	}
@@ -237,7 +265,7 @@ func (t *submitRewardsTree_Stateless) Run(nodeTrusted bool, state *state.Network
 
 }
 
-func (t *submitRewardsTree_Stateless) handleError(err error) {
+func (t *Task) handleError(err error) {
 	t.errLog.Println(fmt.Errorf("%s %w", t.generationPrefix, err))
 	t.errLog.Println("*** Rewards tree generation failed. ***")
 	t.lock.Lock()
@@ -246,12 +274,12 @@ func (t *submitRewardsTree_Stateless) handleError(err error) {
 }
 
 // Print a message from the tree generation goroutine
-func (t *submitRewardsTree_Stateless) printMessage(message string) {
+func (t *Task) printMessage(message string) {
 	t.log.Printlnf("%s %s", t.generationPrefix, message)
 }
 
 // Checks to see if an existing rewards file is still valid
-func (t *submitRewardsTree_Stateless) isExistingRewardsFileValid(rewardsTreePath string, intervalsPassed uint64) bool {
+func (t *Task) isExistingRewardsFileValid(rewardsTreePath string, intervalsPassed uint64) bool {
 
 	_, err := os.Stat(rewardsTreePath)
 	if os.IsNotExist(err) {
@@ -282,7 +310,7 @@ func (t *submitRewardsTree_Stateless) isExistingRewardsFileValid(rewardsTreePath
 }
 
 // Kick off the tree generation goroutine
-func (t *submitRewardsTree_Stateless) generateTree(intervalsPassed time.Duration, nodeTrusted bool, currentIndex uint64, snapshotEnd *rprewards.SnapshotEnd, elBlockIndex uint64, startTime time.Time, endTime time.Time, snapshotElBlockHeader *types.Header) {
+func (t *Task) generateTree(intervalsPassed time.Duration, nodeTrusted bool, currentIndex uint64, snapshotEnd *rprewards.SnapshotEnd, elBlockIndex uint64, startTime time.Time, endTime time.Time, snapshotElBlockHeader *types.Header) {
 
 	go func() {
 		t.lock.Lock()
@@ -310,7 +338,7 @@ func (t *submitRewardsTree_Stateless) generateTree(intervalsPassed time.Duration
 }
 
 // Implementation for rewards tree generation using a viable EC
-func (t *submitRewardsTree_Stateless) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.Duration, nodeTrusted bool, currentIndex uint64, snapshotEnd *rprewards.SnapshotEnd, elBlockIndex uint64, startTime time.Time, endTime time.Time, snapshotElBlockHeader *types.Header) error {
+func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.Duration, nodeTrusted bool, currentIndex uint64, snapshotEnd *rprewards.SnapshotEnd, elBlockIndex uint64, startTime time.Time, endTime time.Time, snapshotElBlockHeader *types.Header) error {
 	snapshotBeaconBlock := snapshotEnd.ConsensusBlock
 
 	// Log
@@ -367,7 +395,7 @@ func (t *submitRewardsTree_Stateless) generateTreeImpl(rp *rocketpool.RocketPool
 }
 
 // Submit rewards info to the contracts
-func (t *submitRewardsTree_Stateless) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, executionBlock uint64, rewardsFile rprewards.IRewardsFile, cid string, intervalsPassed *big.Int) (bool, error) {
+func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, executionBlock uint64, rewardsFile rprewards.IRewardsFile, cid string, intervalsPassed *big.Int) (bool, error) {
 
 	treeRootBytes, err := hex.DecodeString(hexutil.RemovePrefix(rewardsFile.GetMerkleRoot()))
 	if err != nil {
@@ -461,7 +489,7 @@ func zeroIfNil(v *big.Int) *big.Int {
 }
 
 // Get the first finalized, successful consensus block that occurred after the given target time
-func (t *submitRewardsTree_Stateless) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex) (*rprewards.SnapshotEnd, error) {
+func (t *Task) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex) (*rprewards.SnapshotEnd, error) {
 
 	// Get the beacon head
 	beaconHead, err := t.bc.GetBeaconHead()
@@ -523,7 +551,7 @@ func (t *submitRewardsTree_Stateless) getSnapshotEnd(endTime time.Time, state *s
 }
 
 // Check whether the rewards tree for the current interval been submitted by the node
-func (t *submitRewardsTree_Stateless) hasSubmittedTree(nodeAddress common.Address, index *big.Int) (bool, error) {
+func (t *Task) hasSubmittedTree(nodeAddress common.Address, index *big.Int) (bool, error) {
 	stringArgument, err := abi.NewType("string", "string", nil)
 	if err != nil {
 		return false, err

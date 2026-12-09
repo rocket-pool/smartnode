@@ -1,4 +1,4 @@
-package watchtower
+package submitnetworkbalancestask
 
 import (
 	"context"
@@ -266,7 +266,7 @@ func newMpd(status rptypes.MinipoolStatus, depositType rptypes.MinipoolDeposit) 
 }
 
 func TestGetMinipoolBalanceDetails_VacantMinipool(t *testing.T) {
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Staking, rptypes.Full)
 	mpd.IsVacant = true
 	s := newMinipoolState(100)
@@ -279,7 +279,7 @@ func TestGetMinipoolBalanceDetails_VacantMinipool(t *testing.T) {
 }
 
 func TestGetMinipoolBalanceDetails_DissolvedMinipool(t *testing.T) {
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Dissolved, rptypes.Full)
 	s := newMinipoolState(100)
 
@@ -291,7 +291,7 @@ func TestGetMinipoolBalanceDetails_DissolvedMinipool(t *testing.T) {
 }
 
 func TestGetMinipoolBalanceDetails_InitializedMinipool(t *testing.T) {
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Initialized, rptypes.Half)
 	mpd.UserDepositBalance = ethToWei(8)
 	s := newMinipoolState(100)
@@ -307,7 +307,7 @@ func TestGetMinipoolBalanceDetails_InitializedMinipool(t *testing.T) {
 }
 
 func TestGetMinipoolBalanceDetails_PrelaunchMinipool(t *testing.T) {
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Prelaunch, rptypes.Half)
 	mpd.UserDepositBalance = ethToWei(8)
 	s := newMinipoolState(100)
@@ -320,7 +320,7 @@ func TestGetMinipoolBalanceDetails_PrelaunchMinipool(t *testing.T) {
 }
 
 func TestGetMinipoolBalanceDetails_ValidatorNotYetActive(t *testing.T) {
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Staking, rptypes.Half)
 	mpd.UserDepositBalance = ethToWei(8)
 
@@ -332,7 +332,7 @@ func TestGetMinipoolBalanceDetails_ValidatorNotYetActive(t *testing.T) {
 	s.MinipoolValidatorDetails[pubkey] = beacon.ValidatorStatus{
 		Exists:          true,
 		ActivationEpoch: 150, // future epoch — not yet active
-		ExitEpoch:       FarFutureEpoch,
+		ExitEpoch:       beacon.FarFutureEpoch,
 		Balance:         8000,
 	}
 
@@ -344,7 +344,7 @@ func TestGetMinipoolBalanceDetails_ValidatorNotYetActive(t *testing.T) {
 }
 
 func TestGetMinipoolBalanceDetails_ValidatorDoesNotExist(t *testing.T) {
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Staking, rptypes.Half)
 	mpd.UserDepositBalance = ethToWei(8)
 	mpd.Pubkey = rptypes.ValidatorPubkey{0x03}
@@ -361,7 +361,7 @@ func TestGetMinipoolBalanceDetails_ValidatorDoesNotExist(t *testing.T) {
 
 func TestGetMinipoolBalanceDetails_FullMinipoolInRefundQueue(t *testing.T) {
 	// Full minipool with zero userDepositBalance → subtract 16 ETH from user share
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Staking, rptypes.Full)
 	mpd.UserDepositBalance = big.NewInt(0)
 	mpd.UserShareOfBalanceIncludingBeacon = ethToWei(32)
@@ -374,7 +374,7 @@ func TestGetMinipoolBalanceDetails_FullMinipoolInRefundQueue(t *testing.T) {
 	s.MinipoolValidatorDetails[pubkey] = beacon.ValidatorStatus{
 		Exists:          true,
 		ActivationEpoch: 50,
-		ExitEpoch:       FarFutureEpoch,
+		ExitEpoch:       beacon.FarFutureEpoch,
 		Balance:         32000,
 	}
 
@@ -389,7 +389,7 @@ func TestGetMinipoolBalanceDetails_FullMinipoolInRefundQueue(t *testing.T) {
 
 func TestGetMinipoolBalanceDetails_IsStakingFlag_ExitedValidator(t *testing.T) {
 	// Validator whose ExitEpoch <= blockEpoch should NOT be staking
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Staking, rptypes.Half)
 	mpd.UserDepositBalance = ethToWei(8)
 	mpd.UserShareOfBalanceIncludingBeacon = ethToWei(8)
@@ -414,7 +414,7 @@ func TestGetMinipoolBalanceDetails_IsStakingFlag_ExitedValidator(t *testing.T) {
 }
 
 func TestGetMinipoolBalanceDetails_IsStakingFlag_ActiveValidator(t *testing.T) {
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	mpd := newMpd(rptypes.Staking, rptypes.Half)
 	mpd.UserDepositBalance = ethToWei(8)
 	mpd.UserShareOfBalanceIncludingBeacon = ethToWei(8)
@@ -427,7 +427,7 @@ func TestGetMinipoolBalanceDetails_IsStakingFlag_ActiveValidator(t *testing.T) {
 	s.MinipoolValidatorDetails[pubkey] = beacon.ValidatorStatus{
 		Exists:          true,
 		ActivationEpoch: 50,
-		ExitEpoch:       FarFutureEpoch,
+		ExitEpoch:       beacon.FarFutureEpoch,
 		Balance:         8000,
 	}
 
@@ -788,7 +788,7 @@ func (s *stubStorage) GetBool(_ *bind.CallOpts, key [32]byte) (bool, error) {
 
 func TestHasSubmittedBlockBalances_NotSubmitted(t *testing.T) {
 	storage := &stubStorage{values: map[[32]byte]bool{}}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	got, err := task.hasSubmittedBlockBalances(common.HexToAddress("0x1234"), 12345)
 	if err != nil {
@@ -805,7 +805,7 @@ func TestHasSubmittedBlockBalances_Submitted(t *testing.T) {
 	key := blockBalancesKey(nodeAddr, blockNumber)
 
 	storage := &stubStorage{values: map[[32]byte]bool{key: true}}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	got, err := task.hasSubmittedBlockBalances(nodeAddr, blockNumber)
 	if err != nil {
@@ -822,7 +822,7 @@ func TestHasSubmittedBlockBalances_DifferentNodeOrBlock(t *testing.T) {
 	key := blockBalancesKey(nodeAddr, blockNumber)
 
 	storage := &stubStorage{values: map[[32]byte]bool{key: true}}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	// Same block, different node → should not match
 	gotOtherNode, err := task.hasSubmittedBlockBalances(common.HexToAddress("0xBBBB"), blockNumber)
@@ -845,7 +845,7 @@ func TestHasSubmittedBlockBalances_DifferentNodeOrBlock(t *testing.T) {
 
 func TestHasSubmittedBlockBalances_PropagatesError(t *testing.T) {
 	storage := &stubStorage{err: fmt.Errorf("storage unavailable")}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	_, err := task.hasSubmittedBlockBalances(common.HexToAddress("0x1"), 1)
 	if err == nil {
@@ -855,7 +855,7 @@ func TestHasSubmittedBlockBalances_PropagatesError(t *testing.T) {
 
 func TestHasSubmittedSpecificBlockBalances_NotSubmitted(t *testing.T) {
 	storage := &stubStorage{values: map[[32]byte]bool{}}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	b := newNetworkBalances()
 	b.ClampedTotalBalanceWei = ethToWei(500)
@@ -882,7 +882,7 @@ func TestHasSubmittedSpecificBlockBalances_Submitted(t *testing.T) {
 
 	key := specificBlockBalancesKey(nodeAddr, blockNumber, b)
 	storage := &stubStorage{values: map[[32]byte]bool{key: true}}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	got, err := task.hasSubmittedSpecificBlockBalances(nodeAddr, blockNumber, b)
 	if err != nil {
@@ -906,7 +906,7 @@ func TestHasSubmittedSpecificBlockBalances_DifferentValues(t *testing.T) {
 	// Store the specific key for the original submitted values.
 	submittedKey := specificBlockBalancesKey(nodeAddr, blockNumber, submitted)
 	storage := &stubStorage{values: map[[32]byte]bool{submittedKey: true}}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	// Confirm the original values return true (sanity check).
 	gotOriginal, err := task.hasSubmittedSpecificBlockBalances(nodeAddr, blockNumber, submitted)
@@ -944,7 +944,7 @@ func TestHasSubmittedSpecificVsBlock(t *testing.T) {
 	// Only set the block-level key.
 	blockKey := blockBalancesKey(nodeAddr, blockNumber)
 	storage := &stubStorage{values: map[[32]byte]bool{blockKey: true}}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	hasBlock, err := task.hasSubmittedBlockBalances(nodeAddr, blockNumber)
 	if err != nil {
@@ -965,7 +965,7 @@ func TestHasSubmittedSpecificVsBlock(t *testing.T) {
 
 func TestHasSubmittedSpecificBlockBalances_PropagatesError(t *testing.T) {
 	storage := &stubStorage{err: fmt.Errorf("storage unavailable")}
-	task := &submitNetworkBalances{storage: storage}
+	task := &Task{storage: storage}
 
 	b := newNetworkBalances()
 	b.ClampedTotalBalanceWei = big.NewInt(1)

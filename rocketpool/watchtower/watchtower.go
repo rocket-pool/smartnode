@@ -11,6 +11,23 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts"
+	"github.com/hashicorp/go-version"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/challengevalidatorsexitingtask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/checksolomigrationstask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/dissolveinvalidcredentialstask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/dissolvetimedoutmegapoolvalidatorstask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/dissolvetimedoutminipoolstask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/finalizepdaoproposalstask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/generaterewardstreetask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/respondchallengestask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/submitnetworkbalancestask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/submitrewardstreetask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/submitrplpricetask"
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/submitscrubminipoolstask"
+	"github.com/rocket-pool/smartnode/shared/services/config"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/fatih/color"
@@ -36,25 +53,10 @@ var taskCooldown, _ = time.ParseDuration("5s")
 const (
 	MaxConcurrentEth1Requests = 200
 
-	RespondChallengesColor          = color.FgWhite
-	ClaimRplRewardsColor            = color.FgGreen
-	SubmitRplPriceColor             = color.FgYellow
-	SubmitNetworkBalancesColor      = color.FgYellow
-	DissolveTimedOutMinipoolsColor  = color.FgMagenta
-	DissolveTimedOutMegapoolsColor  = color.FgCyan
-	DissolveInvalidCredentialsColor = color.FgHiRed
-	ChallengeValidatorsExitingColor = color.FgHiBlue
-	SubmitScrubMinipoolsColor       = color.FgHiGreen
-	ErrorColor                      = color.FgRed
-	MetricsColor                    = color.FgHiYellow
-	SubmitRewardsTreeColor          = color.FgHiCyan
-	WarningColor                    = color.FgYellow
-	ObserveWarningColor             = color.FgHiRed
-	ProcessPenaltiesColor           = color.FgHiMagenta
-	CancelBondsColor                = color.FgGreen
-	CheckSoloMigrationsColor        = color.FgCyan
-	FinalizeProposalsColor          = color.FgMagenta
-	UpdateColor                     = color.FgHiWhite
+	ErrorColor          = color.FgRed
+	MetricsColor        = color.FgHiYellow
+	ObserveWarningColor = color.FgHiRed
+	UpdateColor         = color.FgHiWhite
 )
 
 // Register watchtower command
@@ -75,89 +77,27 @@ func run(c *cli.Command) error {
 		return fmt.Errorf("--api-only starts the node HTTP API without background tasks and does not apply to the watchtower")
 	}
 
-	cfg, err := services.GetConfig(c)
-	if err != nil {
-		return err
-	}
-	if err := cfg.ValidateNetworkForStart(); err != nil {
-		return err
-	}
-	if err := cfg.RequireRocketPoolContracts(); err != nil {
-		return err
-	}
-
-	// Configure
-	configureHTTP()
-
 	// Create a context that is cancelled on SIGINT/SIGTERM so the HTTP server
 	// and other background goroutines can shut down gracefully.
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	for {
-		// Exit if the process received SIGINT/SIGTERM
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
+	// Initialize loggers
+	errorLog := log.NewColorLogger(ErrorColor)
+	updateLog := log.NewColorLogger(UpdateColor)
+	observeLog := log.NewColorLogger(ObserveWarningColor)
 
-		// Check the EC status
-		err := services.WaitEthClientSynced(c, false) // Force refresh the primary / fallback EC status
-		if err != nil {
-			if !sleepWithContext(ctx, taskCooldown) {
-				return err
-			}
-			continue
-		}
-
-		// Check the BC status
-		err = services.WaitBeaconClientSynced(c, false) // Force refresh the primary / fallback BC status
-		if err != nil {
-			if !sleepWithContext(ctx, taskCooldown) {
-				return err
-			}
-			continue
-		}
-
-		break
-	}
-
-	// Wait for the real wallet before selecting the daemon's effective identity.
-	if err := services.WaitNodeHdWallet(ctx, c, true); err != nil {
-		return err
-	}
-
-	// Get services
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	isObserveMode := wallet.CheckObserveMode(cfg.Smartnode.GetNodeAddressPath())
-	var w wallet.Wallet
-	if isObserveMode {
-		w, err = services.GetWallet(c)
-	} else {
-		w, err = services.GetHdWallet(c)
-	}
-	if err != nil {
-		return err
-	}
-	// In observe mode, registration applies to the observed node, not the real wallet.
-	if err := services.WaitNodeRegisteredWithWallet(ctx, c, w, true); err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
+	// Startup problems are logged and retried rather than returned: exiting
+	// would only put the container into a restart loop.
+	cfg, err := services.RetryUntilReady(ctx, &errorLog, "loading the watchtower configuration", func() (*config.RocketPoolConfig, error) {
+		return loadConfig(c)
+	})
 	if err != nil {
 		return err
 	}
 
-	protocolVersion, err := utils.GetCurrentVersion(rp, nil)
-	if err != nil {
-		return fmt.Errorf("error getting protocol version: %w", err)
-	}
-
-	fmt.Printf("Protocol version: %s\n", protocolVersion)
+	// Configure
+	configureHTTP()
 
 	// Print the current mode
 	if cfg.IsNativeMode {
@@ -171,74 +111,17 @@ func run(c *cli.Command) error {
 	bondReductionCollector := collectors.NewBondReductionCollector()
 	soloMigrationCollector := collectors.NewSoloMigrationCollector()
 
-	// Initialize error logger
-	errorLog := log.NewColorLogger(ErrorColor)
-	updateLog := log.NewColorLogger(UpdateColor)
-	observeLog := log.NewColorLogger(ObserveWarningColor)
-
-	// Create the state manager
-	m := state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &updateLog)
-
-	// Get the node address
-	nodeAccount, err := w.GetNodeAccount()
+	d, err := services.RetryUntilReady(ctx, &errorLog, "starting the watchtower daemon", func() (*watchtowerDaemon, error) {
+		return newWatchtowerDaemon(ctx, c, cfg, &updateLog, scrubCollector, soloMigrationCollector)
+	})
 	if err != nil {
-		return fmt.Errorf("error getting node account: %w", err)
+		return err
 	}
-
-	// Initialize tasks
-	respondChallenges, err := newRespondChallenges(c, log.NewColorLogger(RespondChallengesColor), m)
-	if err != nil {
-		return fmt.Errorf("error during respond-to-challenges check: %w", err)
-	}
-	submitRplPrice, err := newSubmitRplPrice(c, log.NewColorLogger(SubmitRplPriceColor), errorLog)
-	if err != nil {
-		return fmt.Errorf("error during rpl price check: %w", err)
-	}
-	submitNetworkBalances, err := newSubmitNetworkBalances(c, log.NewColorLogger(SubmitNetworkBalancesColor), errorLog)
-	if err != nil {
-		return fmt.Errorf("error during network balances check: %w", err)
-	}
-	dissolveTimedOutMinipools, err := newDissolveTimedOutMinipools(c, log.NewColorLogger(DissolveTimedOutMinipoolsColor))
-	if err != nil {
-		return fmt.Errorf("error during timed-out minipools check: %w", err)
-	}
-	dissolveTimedOutMegapoolValidators, err := newDissolveTimedOutMegapoolValidators(c, log.NewColorLogger(DissolveTimedOutMinipoolsColor))
-	if err != nil {
-		return fmt.Errorf("error during timed-out minipools check: %w", err)
-	}
-	challengeValidatorsExiting, err := newChallengeValidatorsExiting(c, log.NewColorLogger(ChallengeValidatorsExitingColor))
-	if err != nil {
-		return fmt.Errorf("error during flag validators exiting: %w", err)
-	}
-	dissolveInvalidCredentials, err := newDissolveInvalidCredentials(c, log.NewColorLogger(DissolveInvalidCredentialsColor))
-	if err != nil {
-		return fmt.Errorf("error during invalid credentials check: %w", err)
-	}
-	submitScrubMinipools, err := newSubmitScrubMinipools(c, log.NewColorLogger(SubmitScrubMinipoolsColor), errorLog, scrubCollector)
-	if err != nil {
-		return fmt.Errorf("error during scrub check: %w", err)
-	}
-	var submitRewardsTree_Stateless *submitRewardsTree_Stateless
-	submitRewardsTree_Stateless, err = newSubmitRewardsTree_Stateless(c, log.NewColorLogger(SubmitRewardsTreeColor), errorLog, m)
-	if err != nil {
-		return fmt.Errorf("error during stateless rewards tree check: %w", err)
-	}
-	/*processPenalties, err := newProcessPenalties(c, log.NewColorLogger(ProcessPenaltiesColor), errorLog)
-	if err != nil {
-		return fmt.Errorf("error during penalties check: %w", err)
-	}*/
-	generateRewardsTree, err := newGenerateRewardsTree(c, log.NewColorLogger(SubmitRewardsTreeColor), errorLog)
-	if err != nil {
-		return fmt.Errorf("error during manual tree generation check: %w", err)
-	}
-	checkSoloMigrations, err := newCheckSoloMigrations(c, log.NewColorLogger(CheckSoloMigrationsColor), errorLog, soloMigrationCollector)
-	if err != nil {
-		return fmt.Errorf("error during solo migration check: %w", err)
-	}
-	finalizePdaoProposals, err := newFinalizePdaoProposals(c, log.NewColorLogger(FinalizeProposalsColor))
-	if err != nil {
-		return fmt.Errorf("error creating finalize-pdao-proposals task: %w", err)
-	}
+	rp := d.rp
+	nodeAccount := d.nodeAccount
+	protocolVersion := d.protocolVersion
+	isObserveMode := d.isObserveMode
+	m := d.stateManager
 
 	intervalDelta := maxTasksInterval - minTasksInterval
 	secondsDelta := intervalDelta.Seconds()
@@ -306,96 +189,33 @@ func run(c *cli.Command) error {
 				}
 			}
 
-			// Run the manual rewards tree generation
-			if err := generateRewardsTree.run(); err != nil {
-				errorLog.Println(err)
-			}
-			time.Sleep(taskCooldown)
-
+			// The network state is only built for Oracle DAO members; the
+			// tasks every node runs get nil otherwise.
+			var networkState *state.NetworkStateIndex
 			if isOnOdao {
-				// Run the challenge check
-				if err := respondChallenges.run(); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Update the network state
-				state, err := updateNetworkState(m, &updateLog, latestBlock)
+				networkState, err = updateNetworkState(m, &updateLog, latestBlock)
 				if err != nil {
 					errorLog.Println(err)
 					time.Sleep(taskCooldown)
 					continue
 				}
+			}
 
-				// Flag validators that are exiting and didn't notify the exit
-				if err := challengeValidatorsExiting.run(state); err != nil {
+			// Run the tasks every node runs
+			for _, t := range d.tasks {
+				if err := t.Run(networkState); err != nil {
 					errorLog.Println(err)
 				}
-				time.Sleep(taskCooldown)
+				time.Sleep(t.GetCooldown())
+			}
 
-				// Run the megapool validator dissolve check
-				if err := dissolveTimedOutMegapoolValidators.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the invalid credentials dissolve check
-				if err := dissolveInvalidCredentials.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the network balance submission check
-				if err := submitNetworkBalances.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the rewards tree submission check
-				if err := submitRewardsTree_Stateless.Run(isOnOdao, state, latestBlock.Slot); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the price submission check
-				if err := submitRplPrice.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the minipool dissolve check
-				if err := dissolveTimedOutMinipools.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the finalize proposals check
-				if err := finalizePdaoProposals.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the minipool scrub check
-				if err := submitScrubMinipools.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				time.Sleep(taskCooldown)
-
-				// Run the solo migration check
-				if err := checkSoloMigrations.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				/*time.Sleep(taskCooldown)
-
-				// Run the fee recipient penalty check
-				if err := processPenalties.run(); err != nil {
-					errorLog.Println(err)
-				}*/
-				// DISABLED until MEV-Boost can support it
-			} else {
-				// Run the rewards tree submission check
-				if err := submitRewardsTree_Stateless.Run(isOnOdao, nil, latestBlock.Slot); err != nil {
-					errorLog.Println(err)
+			// Run the Oracle DAO duties
+			if isOnOdao {
+				for _, t := range d.odaoTasks {
+					if err := t.Run(networkState); err != nil {
+						errorLog.Println(err)
+					}
+					time.Sleep(t.GetCooldown())
 				}
 			}
 
@@ -414,6 +234,126 @@ func run(c *cli.Command) error {
 	// Block until SIGINT/SIGTERM is received.
 	<-ctx.Done()
 	return nil
+}
+
+// loadConfig loads the config and checks it can run the watchtower.
+func loadConfig(c *cli.Command) (*config.RocketPoolConfig, error) {
+	cfg, err := services.GetConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.ValidateNetworkForStart(); err != nil {
+		return nil, err
+	}
+	if err := cfg.RequireRocketPoolContracts(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// watchtowerDaemon holds the services and tasks the watchtower needs once
+// startup has completed.
+type watchtowerDaemon struct {
+	rp              *rocketpool.RocketPool
+	nodeAccount     accounts.Account
+	protocolVersion *version.Version
+	isObserveMode   bool
+	stateManager    *state.NetworkStateManager
+
+	// Run on every pass; the state is nil when the node is not on the Oracle DAO
+	tasks []task.Task
+	// Run only while the node is on the Oracle DAO
+	odaoTasks []task.Task
+}
+
+// newWatchtowerDaemon waits for the clients, wallet and node registration,
+// then creates the daemon's services and tasks. Any error is returned so the
+// caller can retry.
+func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolConfig, updateLog *log.ColorLogger, scrubCollector *collectors.ScrubCollector, soloMigrationCollector *collectors.SoloMigrationCollector) (*watchtowerDaemon, error) {
+	// Check the EC status
+	if err := services.WaitEthClientSynced(c, false); err != nil { // Force refresh the primary / fallback EC status
+		return nil, fmt.Errorf("execution client not ready: %w", err)
+	}
+
+	// Check the BC status
+	if err := services.WaitBeaconClientSynced(c, false); err != nil { // Force refresh the primary / fallback BC status
+		return nil, fmt.Errorf("beacon client not ready: %w", err)
+	}
+
+	// Wait for the real wallet before selecting the daemon's effective identity.
+	if err := services.WaitNodeHdWallet(ctx, c, true); err != nil {
+		return nil, err
+	}
+
+	// Get services
+	rp, err := services.GetRocketPool(c)
+	if err != nil {
+		return nil, err
+	}
+	isObserveMode := wallet.CheckObserveMode(cfg.Smartnode.GetNodeAddressPath())
+	var w wallet.Wallet
+	if isObserveMode {
+		w, err = services.GetWallet(c)
+	} else {
+		w, err = services.GetHdWallet(c)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// In observe mode, registration applies to the observed node, not the real wallet.
+	if err := services.WaitNodeRegisteredWithWallet(ctx, c, w, true); err != nil {
+		return nil, err
+	}
+	bc, err := services.GetBeaconClient(c)
+	if err != nil {
+		return nil, err
+	}
+
+	protocolVersion, err := utils.GetCurrentVersion(rp, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error getting protocol version: %w", err)
+	}
+
+	// Get the node address
+	nodeAccount, err := w.GetNodeAccount()
+	if err != nil {
+		return nil, fmt.Errorf("error getting node account: %w", err)
+	}
+
+	d := &watchtowerDaemon{
+		rp:              rp,
+		nodeAccount:     nodeAccount,
+		protocolVersion: protocolVersion,
+		isObserveMode:   isObserveMode,
+		stateManager:    state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog),
+
+		tasks: []task.Task{
+			&generaterewardstreetask.Task{},
+			&submitrewardstreetask.Task{},
+		},
+		odaoTasks: []task.Task{
+			&respondchallengestask.Task{},
+			&challengevalidatorsexitingtask.Task{},
+			&dissolvetimedoutmegapoolvalidatorstask.Task{},
+			&dissolveinvalidcredentialstask.Task{},
+			&submitnetworkbalancestask.Task{},
+			&submitrplpricetask.Task{},
+			&dissolvetimedoutminipoolstask.Task{},
+			&finalizepdaoproposalstask.Task{},
+			&submitscrubminipoolstask.Task{Collector: scrubCollector},
+			&checksolomigrationstask.Task{Collector: soloMigrationCollector},
+		},
+	}
+
+	// Initialize tasks
+	for _, t := range append(d.tasks, d.odaoTasks...) {
+		if err := t.Init(c); err != nil {
+			return nil, err
+		}
+	}
+
+	fmt.Printf("Protocol version: %s\n", protocolVersion)
+	return d, nil
 }
 
 // Configure HTTP transport settings
@@ -448,14 +388,4 @@ func isOnOracleDAO(rp *rocketpool.RocketPool, nodeAddress common.Address, block 
 		return false, fmt.Errorf("error checking if node is in the Oracle DAO for Beacon block %d, EL block %d: %w", block.Slot, block.ExecutionBlockNumber, err)
 	}
 	return nodeTrusted, nil
-}
-
-// sleepWithContext sleeps for d or until ctx is cancelled, returning false if cancelled.
-func sleepWithContext(ctx context.Context, d time.Duration) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(d):
-		return true
-	}
 }

@@ -1,10 +1,13 @@
-package watchtower
+package checksolomigrationstask
 
 import (
 	"fmt"
 	"math/big"
 	"sync"
 	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/collectors"
 
@@ -32,49 +35,69 @@ const (
 	migrationBalanceBuffer      float64 = 0.01
 )
 
-type checkSoloMigrations struct {
-	c                *cli.Command
-	log              log.ColorLogger
-	errLog           log.ColorLogger
-	cfg              *config.RocketPoolConfig
-	w                wallet.Wallet
-	rp               *rocketpool.RocketPool
-	ec               rocketpool.ExecutionClient
-	bc               beacon.Client
-	coll             *collectors.SoloMigrationCollector
+type Task struct {
+	c      *cli.Command
+	log    log.ColorLogger
+	errLog log.ColorLogger
+	cfg    *config.RocketPoolConfig
+	w      wallet.Wallet
+	rp     *rocketpool.RocketPool
+	ec     rocketpool.ExecutionClient
+	bc     beacon.Client
+
+	// Collector receives the task's metrics; set by the daemon before Init
+	Collector        *collectors.SoloMigrationCollector
 	lock             *sync.Mutex
 	isRunning        bool
 	generationPrefix string
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // Create check solo migrations task
-func newCheckSoloMigrations(c *cli.Command, logger log.ColorLogger, errorLogger log.ColorLogger, coll *collectors.SoloMigrationCollector) (*checkSoloMigrations, error) {
+const checkSoloMigrationsColor = color.FgCyan
+const errorColor = color.FgRed
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(checkSoloMigrationsColor)
+	errorLogger := log.NewColorLogger(errorColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
 	lock := &sync.Mutex{}
-	return &checkSoloMigrations{
+	*t = Task{
+		cooldown:         new(5 * time.Second),
 		c:                c,
 		log:              logger,
 		errLog:           errorLogger,
@@ -83,16 +106,16 @@ func newCheckSoloMigrations(c *cli.Command, logger log.ColorLogger, errorLogger 
 		rp:               rp,
 		ec:               ec,
 		bc:               bc,
-		coll:             coll,
+		Collector:        t.Collector,
 		lock:             lock,
 		isRunning:        false,
 		generationPrefix: "[Solo Migration]",
-	}, nil
-
+	}
+	return nil
 }
 
 // Start the solo migration checking thread
-func (t *checkSoloMigrations) run(state *state.NetworkStateIndex) error {
+func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Wait for eth clients to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
@@ -138,7 +161,7 @@ func (t *checkSoloMigrations) run(state *state.NetworkStateIndex) error {
 }
 
 // Check for solo staker migration validity
-func (t *checkSoloMigrations) checkSoloMigrations(state *state.NetworkStateIndex) error {
+func (t *Task) checkSoloMigrations(state *state.NetworkStateIndex) error {
 
 	t.printMessage(fmt.Sprintf("Checking for Beacon slot %d (EL block %d)", state.BeaconSlotNumber, state.ElBlockNumber))
 	oneGwei := math.GweiToWei(1)
@@ -233,23 +256,23 @@ func (t *checkSoloMigrations) checkSoloMigrations(state *state.NetworkStateIndex
 	}
 
 	// Update the metrics collector
-	if t.coll != nil {
-		t.coll.UpdateLock.Lock()
-		defer t.coll.UpdateLock.Unlock()
+	if t.Collector != nil {
+		t.Collector.UpdateLock.Lock()
+		defer t.Collector.UpdateLock.Unlock()
 
 		// Get the time of the state's EL block
 		genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
 		secondsSinceGenesis := time.Duration(state.BeaconSlotNumber*state.BeaconConfig.SecondsPerSlot) * time.Second
 		stateBlockTime := genesisTime.Add(secondsSinceGenesis)
 
-		t.coll.LatestBlockTime = float64(stateBlockTime.Unix())
-		t.coll.TotalMinipools = totalCount
+		t.Collector.LatestBlockTime = float64(stateBlockTime.Unix())
+		t.Collector.TotalMinipools = totalCount
 
-		t.coll.DoesntExist = doesntExistCount
-		t.coll.InvalidState = invalidStateCount
-		t.coll.TimedOut = timedOutCount
-		t.coll.InvalidCredentials = invalidCredentialsCount
-		t.coll.BalanceTooLow = balanceTooLowCount
+		t.Collector.DoesntExist = doesntExistCount
+		t.Collector.InvalidState = invalidStateCount
+		t.Collector.TimedOut = timedOutCount
+		t.Collector.InvalidCredentials = invalidCredentialsCount
+		t.Collector.BalanceTooLow = balanceTooLowCount
 	}
 
 	return nil
@@ -257,7 +280,7 @@ func (t *checkSoloMigrations) checkSoloMigrations(state *state.NetworkStateIndex
 }
 
 // Scrub a vacant minipool
-func (t *checkSoloMigrations) scrubVacantMinipool(address common.Address, reason string) {
+func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 
 	// Log
 	t.printMessage("=== SCRUBBING SOLO MIGRATION ===")
@@ -316,7 +339,7 @@ func (t *checkSoloMigrations) scrubVacantMinipool(address common.Address, reason
 
 }
 
-func (t *checkSoloMigrations) handleError(err error) {
+func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Solo migration check failed. ***")
 	t.lock.Lock()
@@ -325,6 +348,6 @@ func (t *checkSoloMigrations) handleError(err error) {
 }
 
 // Print a message from the tree generation goroutine
-func (t *checkSoloMigrations) printMessage(message string) {
+func (t *Task) printMessage(message string) {
 	t.log.Printlnf("%s %s", t.generationPrefix, message)
 }

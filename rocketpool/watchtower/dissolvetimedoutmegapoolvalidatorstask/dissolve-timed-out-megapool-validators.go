@@ -1,8 +1,11 @@
-package watchtower
+package dissolvetimedoutmegapoolvalidatorstask
 
 import (
 	"fmt"
 	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/urfave/cli/v3"
 
@@ -20,50 +23,66 @@ import (
 )
 
 // Dissolve timed out megapool validators task
-type dissolveTimedOutMegapoolValidators struct {
+type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
 	cfg *config.RocketPoolConfig
 	w   wallet.Wallet
 	ec  rocketpool.ExecutionClient
 	rp  *rocketpool.RocketPool
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // Create dissolve timed out megapool validators task
-func newDissolveTimedOutMegapoolValidators(c *cli.Command, logger log.ColorLogger) (*dissolveTimedOutMegapoolValidators, error) {
+const dissolveTimedOutMegapoolValidatorsColor = color.FgMagenta
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(dissolveTimedOutMegapoolValidatorsColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	return &dissolveTimedOutMegapoolValidators{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		ec:  ec,
-		rp:  rp,
-	}, nil
-
+	*t = Task{
+		cooldown: new(5 * time.Second),
+		c:        c,
+		log:      logger,
+		cfg:      cfg,
+		w:        w,
+		ec:       ec,
+		rp:       rp,
+	}
+	return nil
 }
 
 // Dissolve timed out megapool validators
-func (t *dissolveTimedOutMegapoolValidators) run(state *state.NetworkStateIndex) error {
+func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Wait for eth client to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
 		return err
@@ -81,7 +100,7 @@ func (t *dissolveTimedOutMegapoolValidators) run(state *state.NetworkStateIndex)
 }
 
 // Get megapool validators that can be dissolved
-func (t *dissolveTimedOutMegapoolValidators) dissolveMegapoolValidators(state *state.NetworkStateIndex) error {
+func (t *Task) dissolveMegapoolValidators(state *state.NetworkStateIndex) error {
 	timeBeforeDissolve, err := protocol.GetMegapoolTimeBeforeDissolve(t.rp, nil)
 	if err != nil {
 		return err
@@ -104,7 +123,7 @@ func (t *dissolveTimedOutMegapoolValidators) dissolveMegapoolValidators(state *s
 	return nil
 }
 
-func (t *dissolveTimedOutMegapoolValidators) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInfo) error {
+func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInfo) error {
 	// Log
 	t.log.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
 
