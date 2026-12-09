@@ -77,6 +77,8 @@ services:
       - RETH_MAX_INBOUND_PEERS={{.Reth.MaxInboundPeers}}
       {{- else if eq .ExecutionClient.String "erigon"}}
       - ERIGON_TORRENT_PORT={{.Erigon.TorrentPort}}
+      {{- else if eq .ExecutionClient.String "ethrex"}}
+      - EC_CACHE_SIZE={{.Ethrex.CacheSize}}
       {{- end}}
     entrypoint: sh
     command: "/setup/start-ec.sh"

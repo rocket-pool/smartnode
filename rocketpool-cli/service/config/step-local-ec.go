@@ -110,6 +110,9 @@ func selectRandomEC(goodOptions []cfgtypes.ParameterOption, wiz *wizard, current
 	for _, clientOption := range goodOptions {
 		client := clientOption.Value.(cfgtypes.ExecutionClient)
 		switch client {
+		case cfgtypes.ExecutionClient_Ethrex:
+			// Keep Ethrex opt-in during the Hoodi pilot rather than assigning it randomly
+			continue
 		default:
 			filteredClients = append(filteredClients, client)
 		}

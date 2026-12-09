@@ -29,6 +29,7 @@ const (
 	ImageBesu       = "RP_IMAGE_BESU"
 	ImageReth       = "RP_IMAGE_RETH"
 	ImageErigon     = "RP_IMAGE_ERIGON"
+	ImageEthrex     = "RP_IMAGE_ETHREX"
 
 	ImageLighthouse = "RP_IMAGE_LIGHTHOUSE"
 	ImageLodestar   = "RP_IMAGE_LODESTAR"
@@ -82,7 +83,7 @@ func ImageTagRef(overrideKey, defaultKey string) string {
 // requiredImageKeys must be present in mainnet.env. Network overlays may omit keys.
 var requiredImageKeys = []string{
 	ImageSmartnode,
-	ImageGeth, ImageNethermind, ImageBesu, ImageReth, ImageErigon,
+	ImageGeth, ImageNethermind, ImageBesu, ImageReth, ImageErigon, ImageEthrex,
 	ImageLighthouse, ImageLodestar, ImageNimbusBn, ImageNimbusVc, ImageTeku, ImagePrysmBn, ImagePrysmVc,
 	ImageMevBoost, ImageCommitBoost,
 	ImagePrometheus, ImageExporter, ImageAlertmanager, ImageGrafana,
@@ -459,6 +460,8 @@ func (cfg *RocketPoolConfig) selectedECCatalogKey() (string, error) {
 		return ImageReth, nil
 	case config.ExecutionClient_Erigon:
 		return ImageErigon, nil
+	case config.ExecutionClient_Ethrex:
+		return ImageEthrex, nil
 	}
 	return "", fmt.Errorf("Unknown Execution Client %s", string(cfg.ExecutionClient.Value.(config.ExecutionClient)))
 }
@@ -478,6 +481,8 @@ func (cfg *RocketPoolConfig) selectedECTagParam() (*config.Parameter, error) {
 		return &cfg.Reth.ContainerTag, nil
 	case config.ExecutionClient_Erigon:
 		return &cfg.Erigon.ContainerTag, nil
+	case config.ExecutionClient_Ethrex:
+		return &cfg.Ethrex.ContainerTag, nil
 	}
 	return nil, fmt.Errorf("Unknown Execution Client %s", string(cfg.ExecutionClient.Value.(config.ExecutionClient)))
 }

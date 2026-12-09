@@ -19,6 +19,7 @@ type ExecutionConfigPage struct {
 	besuItems       []*parameterizedFormItem
 	rethItems       []*parameterizedFormItem
 	erigonItems     []*parameterizedFormItem
+	ethrexItems     []*parameterizedFormItem
 	externalEcItems []*parameterizedFormItem
 }
 
@@ -65,6 +66,7 @@ func (configPage *ExecutionConfigPage) createContent() {
 	configPage.besuItems = createParameterizedFormItems(configPage.masterConfig.Besu.GetParameters(), configPage.layout)
 	configPage.rethItems = createParameterizedFormItems(configPage.masterConfig.Reth.GetParameters(), configPage.layout)
 	configPage.erigonItems = createParameterizedFormItems(configPage.masterConfig.Erigon.GetParameters(), configPage.layout)
+	configPage.ethrexItems = createParameterizedFormItems(configPage.masterConfig.Ethrex.GetParameters(), configPage.layout)
 	configPage.externalEcItems = createParameterizedFormItems(configPage.masterConfig.ExternalExecution.GetParameters(), configPage.layout)
 
 	// Map the parameters to the form items in the layout
@@ -75,6 +77,7 @@ func (configPage *ExecutionConfigPage) createContent() {
 	configPage.layout.mapParameterizedFormItems(configPage.besuItems...)
 	configPage.layout.mapParameterizedFormItems(configPage.rethItems...)
 	configPage.layout.mapParameterizedFormItems(configPage.erigonItems...)
+	configPage.layout.mapParameterizedFormItems(configPage.ethrexItems...)
 	configPage.layout.mapParameterizedFormItems(configPage.externalEcItems...)
 
 	// Set up the setting callbacks
@@ -137,6 +140,8 @@ func (configPage *ExecutionConfigPage) handleLocalEcChanged() {
 		configPage.layout.addFormItemsWithCommonParams(configPage.ecCommonItems, configPage.rethItems, configPage.masterConfig.Reth.UnsupportedCommonParams)
 	case cfgtypes.ExecutionClient_Erigon:
 		configPage.layout.addFormItemsWithCommonParams(configPage.ecCommonItems, configPage.erigonItems, configPage.masterConfig.Erigon.UnsupportedCommonParams)
+	case cfgtypes.ExecutionClient_Ethrex:
+		configPage.layout.addFormItemsWithCommonParams(configPage.ecCommonItems, configPage.ethrexItems, configPage.masterConfig.Ethrex.UnsupportedCommonParams)
 	}
 
 	configPage.layout.refresh()

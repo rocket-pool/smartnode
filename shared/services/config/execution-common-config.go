@@ -125,7 +125,7 @@ func NewExecutionCommonConfig(cfg *RocketPoolConfig) *ExecutionCommonConfig {
 			OverwriteOnUpgrade: false,
 			Options: []config.ParameterOption{{
 				Name:        "Rolling History Expiry",
-				Description: "Drop block bodies and receipts older than about one year. Nethermind, Besu, Reth, and Erigon support this. Geth does not yet and will use pre-Prague history expiry instead.",
+				Description: "Drop block bodies and receipts older than about one year. Nethermind, Besu, Reth, and Erigon support this. Geth does not yet and will use pre-Prague history expiry instead. Ethrex does not yet support rolling expiry and will keep post-merge history.",
 				Value:       config.PruningMode_RollingHistoryExpiry,
 			}, {
 				Name:        "History Expiry",
@@ -137,7 +137,7 @@ func NewExecutionCommonConfig(cfg *RocketPoolConfig) *ExecutionCommonConfig {
 				Value:       config.PruningMode_FullNode,
 			}, {
 				Name:        "Archive",
-				Description: "Keep all history and historical state. Uses much more disk.",
+				Description: "Keep all history and historical state. Uses much more disk. Not supported by Ethrex.",
 				Value:       config.PruningMode_Archive,
 			}},
 		},

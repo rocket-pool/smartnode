@@ -1103,6 +1103,10 @@ func pruneExecutionClient(yes bool) error {
 		fmt.Println("Erigon pruning is applied continuously while the client is running. There is no offline prune step.")
 		fmt.Println("If you just switched pruning modes, you must resync with `rocketpool service resync-eth1` before already-stored history is removed.")
 		return nil
+	} else if selectedEc == cfgtypes.ExecutionClient_Ethrex {
+		fmt.Println("Ethrex does not require or support an offline prune step.")
+		fmt.Println("If you switched pruning modes and want to reclaim already-stored history, resync with `rocketpool service resync-eth1`.")
+		return nil
 	} else {
 		fmt.Println("This will request your main execution client to prune its database, freeing up disk space. This is a resource intensive operation and may lead to an increase in missed attestations until it finishes.")
 	}
@@ -1544,6 +1548,8 @@ func serviceVersion() error {
 			eth1ClientString = fmt.Sprintf(format, "Reth", cfg.Reth.ContainerTag.Value.(string))
 		case cfgtypes.ExecutionClient_Erigon:
 			eth1ClientString = fmt.Sprintf(format, "Erigon", cfg.Erigon.ContainerTag.Value.(string))
+		case cfgtypes.ExecutionClient_Ethrex:
+			eth1ClientString = fmt.Sprintf(format, "Ethrex", cfg.Ethrex.ContainerTag.Value.(string))
 		default:
 			return fmt.Errorf("unknown local execution client [%v]", eth1Client)
 		}

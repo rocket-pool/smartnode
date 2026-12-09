@@ -85,6 +85,7 @@ const (
 	ExecutionClient_Besu       ExecutionClient = "besu"
 	ExecutionClient_Reth       ExecutionClient = "reth"
 	ExecutionClient_Erigon     ExecutionClient = "erigon"
+	ExecutionClient_Ethrex     ExecutionClient = "ethrex"
 )
 
 // Enum to describe the Consensus client options

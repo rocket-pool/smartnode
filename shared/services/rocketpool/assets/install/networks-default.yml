@@ -25,6 +25,7 @@ networks:
     beaconNetwork: mainnet
     commitBoostChainName: Mainnet
     clientTagSet: production
+    executionClients: [geth, nethermind, besu, reth, erigon]
     supportsMevBoost: true
     allowNonBlsWithdrawalCredentials: false
     isProduction: true
@@ -132,6 +133,7 @@ networks:
     beaconNetwork: hoodi
     commitBoostChainName: Hoodi
     clientTagSet: test
+    executionClients: [geth, nethermind, besu, reth, erigon]
     customChainConfigDir: devnet
     supportsMevBoost: false
     allowNonBlsWithdrawalCredentials: true
