@@ -47,15 +47,15 @@ var (
 	rocketSignerRegistry *contracts.RocketSignerRegistry
 	docker               *client.Client
 
-	initCfg                  sync.Once
+	initCfg                  successOnce
 	initPasswordManager      sync.Once
 	initAddressManager       sync.Once
-	initNodeWallet           sync.Once
-	initECManager            sync.Once
-	initBCManager            sync.Once
-	initRocketPool           sync.Once
-	initRocketSignerRegistry sync.Once
-	initDocker               sync.Once
+	initNodeWallet           successOnce
+	initECManager            successOnce
+	initBCManager            successOnce
+	initRocketPool           successOnce
+	initRocketSignerRegistry successOnce
+	initDocker               successOnce
 )
 
 //
@@ -159,9 +159,10 @@ func GetBeaconClient(c *cli.Command) (*BeaconClientManager, error) {
 }
 
 func GetDocker(c *cli.Command) (*client.Client, error) {
-	var err error
-	initDocker.Do(func() {
+	err := initDocker.Do(func() error {
+		var err error
 		docker, err = client.New(client.WithAPIVersion(dockerAPIVersion))
+		return err
 	})
 	return docker, err
 }
@@ -204,8 +205,7 @@ func GetBeaconState(bc beacon.Client) (eth2.BeaconState, error) {
 //
 
 func getConfig(c *cli.Command) (*config.RocketPoolConfig, error) {
-	var err error
-	initCfg.Do(func() {
+	err := initCfg.Do(func() error {
 		settingsFile := c.Root().String("settings")
 		if settingsFile == "" {
 			configDir := c.Root().String("config-path")
@@ -214,10 +214,15 @@ func getConfig(c *cli.Command) (*config.RocketPoolConfig, error) {
 			}
 		}
 		expanded := os.ExpandEnv(settingsFile)
+		var err error
 		cfg, err = config.LoadFromFile(expanded)
-		if cfg == nil && err == nil {
-			err = fmt.Errorf("settings file [%s] not found", expanded)
+		if err != nil {
+			return err
 		}
+		if cfg == nil {
+			return fmt.Errorf("settings file [%s] not found", expanded)
+		}
+		return nil
 	})
 	return cfg, err
 }
@@ -260,17 +265,18 @@ func getWallet(c *cli.Command, cfg *config.RocketPoolConfig, pm *passwords.Passw
 
 	if ignoreMasquerade {
 		// Node/watchtower path: cached once for the daemon lifetime, always real HD-derived address.
-		var err error
-		initNodeWallet.Do(func() {
+		err := initNodeWallet.Do(func() error {
+			var err error
 			nodeWallet, err = wallet.NewHdWallet(os.ExpandEnv(cfg.Smartnode.GetWalletPath()), chainId, maxFee, maxPriorityFee, 0, pm, am)
 			if err != nil {
-				return
+				return err
 			}
 			nodeWallet.AddKeystore("lighthouse", lhkeystore.NewKeystore(keychainPath, pm))
 			nodeWallet.AddKeystore("lodestar", lokeystore.NewKeystore(keychainPath, pm))
 			nodeWallet.AddKeystore("nimbus", nmkeystore.NewKeystore(keychainPath, pm))
 			nodeWallet.AddKeystore("prysm", prkeystore.NewKeystore(keychainPath, pm))
 			nodeWallet.AddKeystore("teku", tkkeystore.NewKeystore(keychainPath, pm))
+			return nil
 		})
 		return nodeWallet, err
 	}
@@ -289,19 +295,18 @@ func getWallet(c *cli.Command, cfg *config.RocketPoolConfig, pm *passwords.Passw
 }
 
 func getEthClient(c *cli.Command, cfg *config.RocketPoolConfig) (*ExecutionClientManager, error) {
-	var err error
-	initECManager.Do(func() {
+	err := initECManager.Do(func() error {
 		if IsStaticStateMode(c) {
-			var staticEc *state.StaticExecutionClient
-			staticEc, err = getStaticExecutionClient(c, cfg)
+			staticEc, err := getStaticExecutionClient(c, cfg)
 			if err != nil {
-				return
+				return err
 			}
 			ecManager = NewStaticExecutionClientManager(staticEc)
-			return
+			return nil
 		}
 
 		// Create a new client manager
+		var err error
 		ecManager, err = NewExecutionClientManager(cfg)
 		if err == nil {
 			// Check if the manager should ignore sync checks and/or default to using the fallback (used by the API container when driven by the CLI)
@@ -312,6 +317,7 @@ func getEthClient(c *cli.Command, cfg *config.RocketPoolConfig) (*ExecutionClien
 				ecManager.primaryReady = false
 			}
 		}
+		return err
 	})
 	return ecManager, err
 }
@@ -332,38 +338,40 @@ func getRocketPool(cfg *config.RocketPoolConfig, client rocketpool.ExecutionClie
 	if err := cfg.RequireRocketPoolContracts(); err != nil {
 		return nil, err
 	}
-	var err error
-	initRocketPool.Do(func() {
+	err := initRocketPool.Do(func() error {
+		var err error
 		rocketPool, err = rocketpool.NewRocketPool(client, common.HexToAddress(cfg.Smartnode.GetStorageAddress()))
+		return err
 	})
 	return rocketPool, err
 }
 
 func getRocketSignerRegistry(cfg *config.RocketPoolConfig, client rocketpool.ExecutionClient) (*contracts.RocketSignerRegistry, error) {
-	var err error
-	initRocketSignerRegistry.Do(func() {
+	err := initRocketSignerRegistry.Do(func() error {
 		address := cfg.Smartnode.GetRocketSignerRegistryAddress()
-		if address != "" {
-			rocketSignerRegistry, err = contracts.NewRocketSignerRegistry(common.HexToAddress(address), client)
+		if address == "" {
+			return nil
 		}
+		var err error
+		rocketSignerRegistry, err = contracts.NewRocketSignerRegistry(common.HexToAddress(address), client)
+		return err
 	})
 	return rocketSignerRegistry, err
 }
 
 func getBeaconClient(c *cli.Command, cfg *config.RocketPoolConfig) (*BeaconClientManager, error) {
-	var err error
-	initBCManager.Do(func() {
+	err := initBCManager.Do(func() error {
 		if IsStaticStateMode(c) {
-			var ns *state.NetworkStateIndex
-			ns, err = getStaticState(c)
+			ns, err := getStaticState(c)
 			if err != nil {
-				return
+				return err
 			}
 			bcManager = NewStaticBeaconClientManager(state.NewStaticBeaconClient(ns))
-			return
+			return nil
 		}
 
 		// Create a new client manager
+		var err error
 		bcManager, err = NewBeaconClientManager(cfg)
 		if err == nil {
 			// Check if the manager should ignore sync checks and/or default to using the fallback (used by the API container when driven by the CLI)
@@ -374,6 +382,28 @@ func getBeaconClient(c *cli.Command, cfg *config.RocketPoolConfig) (*BeaconClien
 				bcManager.primaryReady = false
 			}
 		}
+		return err
 	})
 	return bcManager, err
+}
+
+// successOnce is like sync.Once, but a failed initialization is not cached:
+// the next call runs f again. This lets the daemons retry when a dependency
+// is not ready yet instead of being stuck with a nil service.
+type successOnce struct {
+	mu   sync.Mutex
+	done bool
+}
+
+func (o *successOnce) Do(f func() error) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.done {
+		return nil
+	}
+	if err := f(); err != nil {
+		return err
+	}
+	o.done = true
+	return nil
 }
