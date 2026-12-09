@@ -16,8 +16,7 @@ var (
 	staticStateErr       error
 	initStaticState      sync.Once
 	networkStateProv     state.NetworkStateProvider
-	networkStateProvErr  error
-	initNetworkStateProv sync.Once
+	initNetworkStateProv successOnce
 )
 
 // GetStaticStatePath returns the --network-state flag value on the root
@@ -67,33 +66,30 @@ func getStaticState(c *cli.Command) (*state.NetworkStateIndex, error) {
 // consensus clients from GetRocketPool / GetBeaconClient so the daemon
 // doesn't establish extra connections.
 func GetNetworkStateProvider(c *cli.Command) (state.NetworkStateProvider, error) {
-	initNetworkStateProv.Do(func() {
+	err := initNetworkStateProv.Do(func() error {
 		if IsStaticStateMode(c) {
 			ns, err := getStaticState(c)
 			if err != nil {
-				networkStateProvErr = err
-				return
+				return err
 			}
 			networkStateProv = state.NewStaticNetworkStateProvider(ns)
-			return
+			return nil
 		}
 
 		cfg, err := GetConfig(c)
 		if err != nil {
-			networkStateProvErr = err
-			return
+			return err
 		}
 		rp, err := GetRocketPool(c)
 		if err != nil {
-			networkStateProvErr = err
-			return
+			return err
 		}
 		bc, err := GetBeaconClient(c)
 		if err != nil {
-			networkStateProvErr = err
-			return
+			return err
 		}
 		networkStateProv = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, nil)
+		return nil
 	})
-	return networkStateProv, networkStateProvErr
+	return networkStateProv, err
 }

@@ -12,15 +12,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/fatih/color"
+	"github.com/hashicorp/go-version"
 	"github.com/urfave/cli/v3"
 
+	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/utils"
 	"github.com/rocket-pool/smartnode/rocketpool/node/collectors"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
+	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/connectivity"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
@@ -80,26 +84,24 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 
 // Run daemon
 func run(c *cli.Command) error {
-	cfg, err := services.GetConfig(c)
+	// Create a context that is cancelled on SIGINT/SIGTERM so the HTTP server
+	// and other background goroutines can shut down gracefully.
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	// Initialize loggers
+	errorLog := log.NewColorLogger(ErrorColor)
+	updateLog := log.NewColorLogger(UpdateColor)
+	observeLog := log.NewColorLogger(ObserveWarningColor)
+
+	// Startup problems are logged and retried rather than returned: exiting
+	// would only put the container into a restart loop, and would take down
+	// the HTTP API the CLI needs to fix whatever is missing.
+	cfg, err := retryUntilReady(ctx, &errorLog, "loading the node configuration", func() (*config.RocketPoolConfig, error) {
+		return loadConfig(c)
+	})
 	if err != nil {
 		return err
-	}
-	if err := cfg.ValidateNetworkForStart(); err != nil {
-		return err
-	}
-
-	if cfg.HasRocketPoolContracts() {
-		// Handle the initial fee recipient file deployment
-		err = deployDefaultFeeRecipientFile(c)
-		if err != nil {
-			return err
-		}
-
-		// Clean up old fee recipient files
-		err = removeLegacyFeeRecipientFiles(c)
-		if err != nil {
-			return err
-		}
 	}
 
 	// Configure
@@ -111,11 +113,6 @@ func run(c *cli.Command) error {
 	} else {
 		fmt.Println("Starting node daemon in Docker Mode.")
 	}
-
-	// Create a context that is cancelled on SIGINT/SIGTERM so the HTTP server
-	// and other background goroutines can shut down gracefully.
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 
 	// Start the HTTP API server immediately so the CLI can reach it while
 	// the daemon waits for the wallet and services to become ready.
@@ -133,174 +130,18 @@ func run(c *cli.Command) error {
 		return ctx.Err()
 	}
 
-	for {
-		// Exit if the process received SIGINT/SIGTERM
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-
-		// Check the EC status
-		err := services.WaitEthClientSynced(c, false) // Force refresh the primary / fallback EC status
-		if err != nil {
-			if !sleepWithContext(ctx, taskCooldown) {
-				return err
-			}
-			continue
-		}
-
-		// Check the BC status
-		err = services.WaitBeaconClientSynced(c, false) // Force refresh the primary / fallback BC status
-		if err != nil {
-			if !sleepWithContext(ctx, taskCooldown) {
-				return err
-			}
-			continue
-		}
-
-		break
-	}
-
-	// The real wallet is still required for fee recipient management in observe mode.
-	if err := services.WaitNodeHdWallet(ctx, c, true); err != nil {
-		return err
-	}
-
-	// Get services
-	rp, err := services.GetRocketPool(c)
+	d, err := retryUntilReady(ctx, &errorLog, "starting the node daemon", func() (*nodeDaemon, error) {
+		return newNodeDaemon(ctx, c, cfg, &updateLog)
+	})
 	if err != nil {
 		return err
 	}
-	isObserveMode := wallet.CheckObserveMode(cfg.Smartnode.GetNodeAddressPath())
-	var w wallet.Wallet
-	if isObserveMode {
-		w, err = services.GetWallet(c)
-	} else {
-		w, err = services.GetHdWallet(c)
-	}
-	if err != nil {
-		return err
-	}
-	// In observe mode, registration applies to the observed node, not the real wallet.
-	if err := services.WaitNodeRegisteredWithWallet(ctx, c, w, true); err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
-
-	protocolVersion, err := utils.GetCurrentVersion(rp, nil)
-	if err != nil {
-		return fmt.Errorf("error getting protocol version: %w", err)
-	}
-
-	fmt.Printf("Protocol version: %s\n", protocolVersion)
-
-	nodeAccount, err := w.GetNodeAccount()
-	if err != nil {
-		return fmt.Errorf("error getting node account: %w", err)
-	}
-
-	// Initialize loggers
-	errorLog := log.NewColorLogger(ErrorColor)
-	updateLog := log.NewColorLogger(UpdateColor)
-	observeLog := log.NewColorLogger(ObserveWarningColor)
-
-	// Create the state provider. In live mode this is a NetworkStateManager
-	// backed by the real EC/BC; in --network-state mode it is a
-	// StaticNetworkStateProvider that serves from the pre-loaded snapshot.
-	var m state.NetworkStateProvider
-	if services.IsStaticStateMode(c) {
-		m, err = services.GetNetworkStateProvider(c)
-		if err != nil {
-			return fmt.Errorf("error getting network state provider: %w", err)
-		}
-	} else {
-		m = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &updateLog)
-	}
+	rp := d.rp
+	nodeAccount := d.nodeAccount
+	protocolVersion := d.protocolVersion
+	isObserveMode := d.isObserveMode
+	m := d.stateProvider
 	stateLocker := collectors.NewStateLocker()
-
-	// Initialize tasks
-	manageFeeRecipient, err := newManageFeeRecipient(c, log.NewColorLogger(ManageFeeRecipientColor))
-	if err != nil {
-		return err
-	}
-	defendChallengeExit, err := newDefendChallengeExit(c, log.NewColorLogger(DefendChallengeExitColor))
-	if err != nil {
-		return err
-	}
-
-	defendChallengePerformance, err := newDefendChallengePerformance(c, log.NewColorLogger(DefendChallengePerformanceColor))
-	if err != nil {
-		return err
-	}
-
-	distributeMinipools, err := newDistributeMinipools(c, log.NewColorLogger(DistributeMinipoolsColor))
-	if err != nil {
-		return err
-	}
-	setUseLatestDelegate, err := newSetUseLatestDelegate(c, log.NewColorLogger(SetUseLatestDelegateColor))
-	if err != nil {
-		return err
-	}
-	stakeMegapoolValidators, err := newStakeMegapoolValidator(c, log.NewColorLogger(StakeMegapoolValidatorColor))
-	if err != nil {
-		return err
-	}
-	notifyValidatorExit, err := newNotifyValidatorExit(c, log.NewColorLogger(NotifyValidatorExitColor))
-	if err != nil {
-		return err
-	}
-	notifyFinalBalance, err := newNotifyFinalBalance(c, log.NewColorLogger(NotifyFinalBalanceColor))
-	if err != nil {
-		return err
-	}
-	checkMinipoolExitRequests, err := newCheckMinipoolExitRequests(c, log.NewColorLogger(CheckMinipoolExitRequestsColor))
-	if err != nil {
-		return err
-	}
-	checkMegapoolExitRequests, err := newCheckMegapoolExitRequests(c, log.NewColorLogger(CheckMegapoolExitRequestsColor))
-	if err != nil {
-		return err
-	}
-	downloadRewardsTrees, err := newDownloadRewardsTrees(c, log.NewColorLogger(DownloadRewardsTreesColor))
-	if err != nil {
-		return err
-	}
-	defendPdaoProps, err := newDefendPdaoProps(c, log.NewColorLogger(DefendPdaoPropsColor))
-	if err != nil {
-		return err
-	}
-	provisionExpressTickets, err := newProvisionExpressTickets(c, log.NewColorLogger(ProvisionExpressTickets))
-	if err != nil {
-		return err
-	}
-	var verifyPdaoProps *verifyPdaoProps
-	// Make sure the user opted into this duty
-	verifyEnabled := cfg.Smartnode.VerifyProposals.Value.(bool)
-	if verifyEnabled {
-		verifyPdaoProps, err = newVerifyPdaoProps(c, log.NewColorLogger(VerifyPdaoPropsColor))
-		if err != nil {
-			return err
-		}
-	}
-
-	var prestakeMegapoolValidator *prestakeMegapoolValidator
-	prestakeMegapoolValidator, err = newPrestakeMegapoolValidator(c, log.NewColorLogger(PrestakeMegapoolValidatorColor))
-	if err != nil {
-		return err
-	}
-	validatePrestakedValidators, err := newValidatePrestakedValidators(c, log.NewColorLogger(ValidatePrestakedValidatorsColor))
-	if err != nil {
-		return err
-	}
-	var checkPorts *connectivity.CheckPortConnectivity
-	checkPorts, err = connectivity.NewCheckPortConnectivity(c, cfg, log.NewColorLogger(CheckPortConnectivityColor))
-	if err != nil {
-		return err
-	}
 
 	// Wait group to handle the various threads
 	wg := new(sync.WaitGroup)
@@ -398,7 +239,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Manage the fee recipient for the node
-			if err := manageFeeRecipient.run(state); err != nil {
+			if err := d.manageFeeRecipient.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -406,17 +247,17 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the defend challenge exit task
-			if err := defendChallengeExit.run(state); err != nil {
+			if err := d.defendChallengeExit.run(state); err != nil {
 				errorLog.Println(err)
 			}
 
 			// Run the defend challenge performance task
-			if err := defendChallengePerformance.run(state); err != nil {
+			if err := d.defendChallengePerformance.run(state); err != nil {
 				errorLog.Println(err)
 			}
 
 			// Run the rewards download check
-			if err := downloadRewardsTrees.run(state); err != nil {
+			if err := d.downloadRewardsTrees.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -424,7 +265,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the pDAO proposal defender
-			if err := defendPdaoProps.run(state); err != nil {
+			if err := d.defendPdaoProps.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -432,8 +273,8 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the pDAO proposal verifier
-			if verifyPdaoProps != nil {
-				if err := verifyPdaoProps.run(state); err != nil {
+			if d.verifyPdaoProps != nil {
+				if err := d.verifyPdaoProps.run(state); err != nil {
 					errorLog.Println(err)
 				}
 				if !sleepWithContext(ctx, taskCooldown) {
@@ -442,8 +283,8 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the megapool prestake check
-			if prestakeMegapoolValidator != nil {
-				if err := prestakeMegapoolValidator.run(state); err != nil {
+			if d.prestakeMegapoolValidator != nil {
+				if err := d.prestakeMegapoolValidator.run(state); err != nil {
 					errorLog.Println(err)
 				}
 				if !sleepWithContext(ctx, taskCooldown) {
@@ -452,7 +293,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the prestaked validator signature check
-			if err := validatePrestakedValidators.run(state); err != nil {
+			if err := d.validatePrestakedValidators.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -460,7 +301,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the megapool stake check
-			if err := stakeMegapoolValidators.run(state); err != nil {
+			if err := d.stakeMegapoolValidators.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -468,7 +309,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the megapool notify validator exit check
-			if err := notifyValidatorExit.run(state); err != nil {
+			if err := d.notifyValidatorExit.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -476,7 +317,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the megapool notify final balance check
-			if err := notifyFinalBalance.run(state); err != nil {
+			if err := d.notifyFinalBalance.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -484,7 +325,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the minipool exit request check
-			if err := checkMinipoolExitRequests.run(state); err != nil {
+			if err := d.checkMinipoolExitRequests.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -492,7 +333,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the megapool exit request check
-			if err := checkMegapoolExitRequests.run(state); err != nil {
+			if err := d.checkMegapoolExitRequests.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -500,7 +341,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the megapool provision express ticket check
-			if err := provisionExpressTickets.run(state); err != nil {
+			if err := d.provisionExpressTickets.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -508,7 +349,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the balance distribution check
-			if err := distributeMinipools.run(state); err != nil {
+			if err := d.distributeMinipools.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -516,7 +357,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the set use latest delegate check
-			if err := setUseLatestDelegate.run(state); err != nil {
+			if err := d.setUseLatestDelegate.run(state); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -524,7 +365,7 @@ func run(c *cli.Command) error {
 			}
 
 			// Run the port connectivity check
-			if err := checkPorts.Run(); err != nil {
+			if err := d.checkPorts.Run(); err != nil {
 				errorLog.Println(err)
 			}
 			if !sleepWithContext(ctx, taskCooldown) {
@@ -548,6 +389,221 @@ func run(c *cli.Command) error {
 	// Wait for both threads to stop
 	wg.Wait()
 	return nil
+}
+
+// Startup retry backoff bounds
+const (
+	startupRetryInitial = 5 * time.Second
+	startupRetryCap     = time.Minute
+)
+
+// retryUntilReady calls f until it succeeds, logging each failure and backing
+// off between attempts. It only returns an error if ctx is cancelled.
+func retryUntilReady[T any](ctx context.Context, errorLog *log.ColorLogger, what string, f func() (T, error)) (T, error) {
+	var zero T
+	delay := startupRetryInitial
+	for {
+		v, err := f()
+		if err == nil {
+			return v, nil
+		}
+		if ctx.Err() != nil {
+			return zero, ctx.Err()
+		}
+		errorLog.Printlnf("Error %s: %s", what, err.Error())
+		errorLog.Printlnf("Retrying in %s...", delay)
+		if !sleepWithContext(ctx, delay) {
+			return zero, ctx.Err()
+		}
+		delay = min(delay*2, startupRetryCap)
+	}
+}
+
+// loadConfig loads and validates the config, and deploys the files the
+// validator clients need from it.
+func loadConfig(c *cli.Command) (*config.RocketPoolConfig, error) {
+	cfg, err := services.GetConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.ValidateNetworkForStart(); err != nil {
+		return nil, err
+	}
+
+	if cfg.HasRocketPoolContracts() {
+		// Handle the initial fee recipient file deployment
+		err = deployDefaultFeeRecipientFile(c)
+		if err != nil {
+			return nil, err
+		}
+
+		// Clean up old fee recipient files
+		err = removeLegacyFeeRecipientFiles(c)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return cfg, nil
+}
+
+// nodeDaemon holds the services and tasks the node daemon needs once startup
+// has completed.
+type nodeDaemon struct {
+	rp              *rocketpool.RocketPool
+	nodeAccount     accounts.Account
+	protocolVersion *version.Version
+	isObserveMode   bool
+	stateProvider   state.NetworkStateProvider
+
+	manageFeeRecipient          *manageFeeRecipient
+	defendChallengeExit         *defendChallengeExit
+	defendChallengePerformance  *defendChallengePerformance
+	distributeMinipools         *distributeMinipools
+	setUseLatestDelegate        *setUseLatestDelegate
+	stakeMegapoolValidators     *stakeMegapoolValidator
+	notifyValidatorExit         *notifyValidatorExit
+	notifyFinalBalance          *notifyFinalBalance
+	checkMinipoolExitRequests   *checkMinipoolExitRequests
+	checkMegapoolExitRequests   *checkMegapoolExitRequests
+	downloadRewardsTrees        *downloadRewardsTrees
+	defendPdaoProps             *defendPdaoProps
+	provisionExpressTickets     *provisionExpress
+	verifyPdaoProps             *verifyPdaoProps
+	prestakeMegapoolValidator   *prestakeMegapoolValidator
+	validatePrestakedValidators *validatePrestakedValidators
+	checkPorts                  *connectivity.CheckPortConnectivity
+}
+
+// newNodeDaemon waits for the clients, wallet and node registration, then
+// creates the daemon's services and tasks. Any error is returned so the
+// caller can retry.
+func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolConfig, updateLog *log.ColorLogger) (*nodeDaemon, error) {
+	// Check the EC status
+	if err := services.WaitEthClientSynced(c, false); err != nil { // Force refresh the primary / fallback EC status
+		return nil, fmt.Errorf("execution client not ready: %w", err)
+	}
+
+	// Check the BC status
+	if err := services.WaitBeaconClientSynced(c, false); err != nil { // Force refresh the primary / fallback BC status
+		return nil, fmt.Errorf("beacon client not ready: %w", err)
+	}
+
+	// The real wallet is still required for fee recipient management in observe mode.
+	if err := services.WaitNodeHdWallet(ctx, c, true); err != nil {
+		return nil, err
+	}
+
+	// Get services
+	rp, err := services.GetRocketPool(c)
+	if err != nil {
+		return nil, err
+	}
+	isObserveMode := wallet.CheckObserveMode(cfg.Smartnode.GetNodeAddressPath())
+	var w wallet.Wallet
+	if isObserveMode {
+		w, err = services.GetWallet(c)
+	} else {
+		w, err = services.GetHdWallet(c)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// In observe mode, registration applies to the observed node, not the real wallet.
+	if err := services.WaitNodeRegisteredWithWallet(ctx, c, w, true); err != nil {
+		return nil, err
+	}
+	bc, err := services.GetBeaconClient(c)
+	if err != nil {
+		return nil, err
+	}
+
+	protocolVersion, err := utils.GetCurrentVersion(rp, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error getting protocol version: %w", err)
+	}
+
+	nodeAccount, err := w.GetNodeAccount()
+	if err != nil {
+		return nil, fmt.Errorf("error getting node account: %w", err)
+	}
+
+	d := &nodeDaemon{
+		rp:              rp,
+		nodeAccount:     nodeAccount,
+		protocolVersion: protocolVersion,
+		isObserveMode:   isObserveMode,
+	}
+
+	// Create the state provider. In live mode this is a NetworkStateManager
+	// backed by the real EC/BC; in --network-state mode it is a
+	// StaticNetworkStateProvider that serves from the pre-loaded snapshot.
+	if services.IsStaticStateMode(c) {
+		d.stateProvider, err = services.GetNetworkStateProvider(c)
+		if err != nil {
+			return nil, fmt.Errorf("error getting network state provider: %w", err)
+		}
+	} else {
+		d.stateProvider = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog)
+	}
+
+	// Initialize tasks
+	if d.manageFeeRecipient, err = newManageFeeRecipient(c, log.NewColorLogger(ManageFeeRecipientColor)); err != nil {
+		return nil, err
+	}
+	if d.defendChallengeExit, err = newDefendChallengeExit(c, log.NewColorLogger(DefendChallengeExitColor)); err != nil {
+		return nil, err
+	}
+	if d.defendChallengePerformance, err = newDefendChallengePerformance(c, log.NewColorLogger(DefendChallengePerformanceColor)); err != nil {
+		return nil, err
+	}
+	if d.distributeMinipools, err = newDistributeMinipools(c, log.NewColorLogger(DistributeMinipoolsColor)); err != nil {
+		return nil, err
+	}
+	if d.setUseLatestDelegate, err = newSetUseLatestDelegate(c, log.NewColorLogger(SetUseLatestDelegateColor)); err != nil {
+		return nil, err
+	}
+	if d.stakeMegapoolValidators, err = newStakeMegapoolValidator(c, log.NewColorLogger(StakeMegapoolValidatorColor)); err != nil {
+		return nil, err
+	}
+	if d.notifyValidatorExit, err = newNotifyValidatorExit(c, log.NewColorLogger(NotifyValidatorExitColor)); err != nil {
+		return nil, err
+	}
+	if d.notifyFinalBalance, err = newNotifyFinalBalance(c, log.NewColorLogger(NotifyFinalBalanceColor)); err != nil {
+		return nil, err
+	}
+	if d.checkMinipoolExitRequests, err = newCheckMinipoolExitRequests(c, log.NewColorLogger(CheckMinipoolExitRequestsColor)); err != nil {
+		return nil, err
+	}
+	if d.checkMegapoolExitRequests, err = newCheckMegapoolExitRequests(c, log.NewColorLogger(CheckMegapoolExitRequestsColor)); err != nil {
+		return nil, err
+	}
+	if d.downloadRewardsTrees, err = newDownloadRewardsTrees(c, log.NewColorLogger(DownloadRewardsTreesColor)); err != nil {
+		return nil, err
+	}
+	if d.defendPdaoProps, err = newDefendPdaoProps(c, log.NewColorLogger(DefendPdaoPropsColor)); err != nil {
+		return nil, err
+	}
+	if d.provisionExpressTickets, err = newProvisionExpressTickets(c, log.NewColorLogger(ProvisionExpressTickets)); err != nil {
+		return nil, err
+	}
+	// Make sure the user opted into this duty
+	if cfg.Smartnode.VerifyProposals.Value.(bool) {
+		if d.verifyPdaoProps, err = newVerifyPdaoProps(c, log.NewColorLogger(VerifyPdaoPropsColor)); err != nil {
+			return nil, err
+		}
+	}
+	if d.prestakeMegapoolValidator, err = newPrestakeMegapoolValidator(c, log.NewColorLogger(PrestakeMegapoolValidatorColor)); err != nil {
+		return nil, err
+	}
+	if d.validatePrestakedValidators, err = newValidatePrestakedValidators(c, log.NewColorLogger(ValidatePrestakedValidatorsColor)); err != nil {
+		return nil, err
+	}
+	if d.checkPorts, err = connectivity.NewCheckPortConnectivity(c, cfg, log.NewColorLogger(CheckPortConnectivityColor)); err != nil {
+		return nil, err
+	}
+
+	fmt.Printf("Protocol version: %s\n", protocolVersion)
+	return d, nil
 }
 
 // apiOnlyMode reports whether the daemon was started with --api-only.
