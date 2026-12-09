@@ -1,4 +1,4 @@
-package watchtower
+package submitrplpricetask
 
 import "testing"
 

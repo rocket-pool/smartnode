@@ -1,7 +1,11 @@
-package watchtower
+package finalizepdaoproposalstask
 
 import (
 	"fmt"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/urfave/cli/v3"
 
@@ -20,50 +24,66 @@ import (
 )
 
 // Finalize PDAO proposals task
-type finalizePdaoProposals struct {
+type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
 	cfg *config.RocketPoolConfig
 	w   wallet.Wallet
 	ec  rocketpool.ExecutionClient
 	rp  *rocketpool.RocketPool
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // Create finalize PDAO proposals task
-func newFinalizePdaoProposals(c *cli.Command, logger log.ColorLogger) (*finalizePdaoProposals, error) {
+const finalizePdaoProposalsColor = color.FgMagenta
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(finalizePdaoProposalsColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	return &finalizePdaoProposals{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		ec:  ec,
-		rp:  rp,
-	}, nil
-
+	*t = Task{
+		cooldown: new(5 * time.Second),
+		c:        c,
+		log:      logger,
+		cfg:      cfg,
+		w:        w,
+		ec:       ec,
+		rp:       rp,
+	}
+	return nil
 }
 
 // Dissolve timed out minipools
-func (t *finalizePdaoProposals) run(state *state.NetworkStateIndex) error {
+func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Wait for eth client to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
@@ -93,7 +113,7 @@ func (t *finalizePdaoProposals) run(state *state.NetworkStateIndex) error {
 }
 
 // Get timed out minipools
-func (t *finalizePdaoProposals) getFinalizableProposals(state *state.NetworkStateIndex) []uint64 {
+func (t *Task) getFinalizableProposals(state *state.NetworkStateIndex) []uint64 {
 	finalizableProps := []uint64{}
 	for _, prop := range state.ProtocolDaoProposalDetails {
 		if prop.State == types.ProtocolDaoProposalState_Vetoed && !prop.IsFinalized {
@@ -104,7 +124,7 @@ func (t *finalizePdaoProposals) getFinalizableProposals(state *state.NetworkStat
 }
 
 // Dissolve a minipool
-func (t *finalizePdaoProposals) finalizeProposal(propID uint64) error {
+func (t *Task) finalizeProposal(propID uint64) error {
 
 	// Log
 	t.log.Printlnf("Finalizing proposal %d...", propID)

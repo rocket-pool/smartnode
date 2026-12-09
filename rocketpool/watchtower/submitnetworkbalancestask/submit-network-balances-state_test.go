@@ -1,4 +1,4 @@
-package watchtower
+package submitnetworkbalancestask
 
 import (
 	"encoding/json"
@@ -19,7 +19,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/units"
 )
 
-const smallStateFixture = "../../shared/services/state/testdata/network_state.json.gz"
+const smallStateFixture = "../../../shared/services/state/testdata/network_state.json.gz"
 
 // stubRewardSplitCalculator returns a deterministic 50/50 split between
 // rETH and node rewards, which is sufficient to verify plumbing.
@@ -98,7 +98,7 @@ func TestGetNetworkBalancesFromState(t *testing.T) {
 	}
 	slotTime := time.Unix(int64(ns.BeaconConfig.GenesisTime+ns.BeaconSlotNumber*ns.BeaconConfig.SecondsPerSlot), 0)
 
-	task := &submitNetworkBalances{
+	task := &Task{
 		log: &logger,
 		cfg: cfg,
 	}
@@ -274,7 +274,7 @@ func TestMegapoolBalanceWithDuplicatePubkey(t *testing.T) {
 		PendingRewards: units.Wei{},
 	}
 
-	task := &submitNetworkBalances{}
+	task := &Task{}
 	details, err := task.getMegapoolBalanceDetails(megapoolAddrA, &restored, megapoolDetails, &stubRewardSplitCalculator{}, &stubWithdrawalFinder{})
 	if err != nil {
 		t.Fatalf("getMegapoolBalanceDetails: %v", err)

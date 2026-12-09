@@ -94,7 +94,7 @@ func run(c *cli.Command) error {
 	// Startup problems are logged and retried rather than returned: exiting
 	// would only put the container into a restart loop, and would take down
 	// the HTTP API the CLI needs to fix whatever is missing.
-	cfg, err := retryUntilReady(ctx, &errorLog, "loading the node configuration", func() (*config.RocketPoolConfig, error) {
+	cfg, err := services.RetryUntilReady(ctx, &errorLog, "loading the node configuration", func() (*config.RocketPoolConfig, error) {
 		return loadConfig(c)
 	})
 	if err != nil {
@@ -127,7 +127,7 @@ func run(c *cli.Command) error {
 		return ctx.Err()
 	}
 
-	d, err := retryUntilReady(ctx, &errorLog, "starting the node daemon", func() (*nodeDaemon, error) {
+	d, err := services.RetryUntilReady(ctx, &errorLog, "starting the node daemon", func() (*nodeDaemon, error) {
 		return newNodeDaemon(ctx, c, cfg, &updateLog)
 	})
 	if err != nil {
@@ -262,34 +262,6 @@ func run(c *cli.Command) error {
 	// Wait for both threads to stop
 	wg.Wait()
 	return nil
-}
-
-// Startup retry backoff bounds
-const (
-	startupRetryInitial = 5 * time.Second
-	startupRetryCap     = time.Minute
-)
-
-// retryUntilReady calls f until it succeeds, logging each failure and backing
-// off between attempts. It only returns an error if ctx is cancelled.
-func retryUntilReady[T any](ctx context.Context, errorLog *log.ColorLogger, what string, f func() (T, error)) (T, error) {
-	var zero T
-	delay := startupRetryInitial
-	for {
-		v, err := f()
-		if err == nil {
-			return v, nil
-		}
-		if ctx.Err() != nil {
-			return zero, ctx.Err()
-		}
-		errorLog.Printlnf("Error %s: %s", what, err.Error())
-		errorLog.Printlnf("Retrying in %s...", delay)
-		if !sleepWithContext(ctx, delay) {
-			return zero, ctx.Err()
-		}
-		delay = min(delay*2, startupRetryCap)
-	}
 }
 
 // loadConfig loads and validates the config, and deploys the files the

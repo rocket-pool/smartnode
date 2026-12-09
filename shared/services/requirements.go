@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+
 	"sync"
 	"time"
+
+	rplog "github.com/rocket-pool/smartnode/shared/logger"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
@@ -262,6 +265,34 @@ func WaitNodeRegisteredWithWallet(ctx context.Context, c *cli.Command, w wallet.
 		if err := sleepCtx(ctx, checkNodeRegisteredInterval); err != nil {
 			return err
 		}
+	}
+}
+
+// Startup retry backoff bounds
+const (
+	startupRetryInitial = 5 * time.Second
+	startupRetryCap     = time.Minute
+)
+
+// RetryUntilReady calls f until it succeeds, logging each failure and backing
+// off between attempts. It only returns an error if ctx is cancelled.
+func RetryUntilReady[T any](ctx context.Context, errorLog *rplog.ColorLogger, what string, f func() (T, error)) (T, error) {
+	var zero T
+	delay := startupRetryInitial
+	for {
+		v, err := f()
+		if err == nil {
+			return v, nil
+		}
+		if ctx.Err() != nil {
+			return zero, ctx.Err()
+		}
+		errorLog.Printlnf("Error %s: %s", what, err.Error())
+		errorLog.Printlnf("Retrying in %s...", delay)
+		if err := sleepCtx(ctx, delay); err != nil {
+			return zero, err
+		}
+		delay = min(delay*2, startupRetryCap)
 	}
 }
 

@@ -1,4 +1,4 @@
-package watchtower
+package submitrplpricetask
 
 import (
 	"bytes"
@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -282,7 +285,7 @@ type poolObserveResponse struct {
 }
 
 // Submit RPL price task
-type submitRplPrice struct {
+type Task struct {
 	c         *cli.Command
 	log       *log.ColorLogger
 	errLog    *log.ColorLogger
@@ -293,51 +296,69 @@ type submitRplPrice struct {
 	bc        beacon.Client
 	lock      *sync.Mutex
 	isRunning bool
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // Create submit RPL price task
-func newSubmitRplPrice(c *cli.Command, logger log.ColorLogger, errorLogger log.ColorLogger) (*submitRplPrice, error) {
+const submitRplPriceColor = color.FgYellow
+const errorColor = color.FgRed
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(submitRplPriceColor)
+	errorLogger := log.NewColorLogger(errorColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
 	lock := &sync.Mutex{}
-	return &submitRplPrice{
-		c:      c,
-		log:    &logger,
-		errLog: &errorLogger,
-		cfg:    cfg,
-		ec:     ec,
-		w:      w,
-		rp:     rp,
-		bc:     bc,
-		lock:   lock,
-	}, nil
-
+	*t = Task{
+		cooldown: new(5 * time.Second),
+		c:        c,
+		log:      &logger,
+		errLog:   &errorLogger,
+		cfg:      cfg,
+		ec:       ec,
+		w:        w,
+		rp:       rp,
+		bc:       bc,
+		lock:     lock,
+	}
+	return nil
 }
 
 // Submit RPL price
-func (t *submitRplPrice) run(state *state.NetworkStateIndex) error {
+func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Wait for eth client to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
@@ -550,7 +571,7 @@ func (t *submitRplPrice) run(state *state.NetworkStateIndex) error {
 
 }
 
-func (t *submitRplPrice) handleError(err error) {
+func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Price report failed. ***")
 	t.lock.Lock()
@@ -559,7 +580,7 @@ func (t *submitRplPrice) handleError(err error) {
 }
 
 // Check whether prices for a block has already been submitted by the node
-func (t *submitRplPrice) hasSubmittedBlockPrices(nodeAddress common.Address, blockNumber uint64, slotTimestamp uint64) (bool, error) {
+func (t *Task) hasSubmittedBlockPrices(nodeAddress common.Address, blockNumber uint64, slotTimestamp uint64) (bool, error) {
 
 	blockNumberBuf := make([]byte, 32)
 	big.NewInt(int64(blockNumber)).FillBytes(blockNumberBuf)
@@ -571,7 +592,7 @@ func (t *submitRplPrice) hasSubmittedBlockPrices(nodeAddress common.Address, blo
 }
 
 // Check whether specific prices for a block has already been submitted by the node
-func (t *submitRplPrice) hasSubmittedSpecificBlockPrices(nodeAddress common.Address, blockNumber uint64, slotTimestamp uint64, rplPrice *big.Int) (bool, error) {
+func (t *Task) hasSubmittedSpecificBlockPrices(nodeAddress common.Address, blockNumber uint64, slotTimestamp uint64, rplPrice *big.Int) (bool, error) {
 	blockNumberBuf := make([]byte, 32)
 	big.NewInt(int64(blockNumber)).FillBytes(blockNumberBuf)
 
@@ -586,7 +607,7 @@ func (t *submitRplPrice) hasSubmittedSpecificBlockPrices(nodeAddress common.Addr
 }
 
 // Get RPL price via TWAP at block
-func (t *submitRplPrice) getRplTwap(blockNumber uint64) (*big.Int, error) {
+func (t *Task) getRplTwap(blockNumber uint64) (*big.Int, error) {
 
 	// Initialize call options
 	opts := &bind.CallOpts{
@@ -651,12 +672,12 @@ func (t *submitRplPrice) getRplTwap(blockNumber uint64) (*big.Int, error) {
 
 }
 
-func (t *submitRplPrice) printMessage(message string) {
+func (t *Task) printMessage(message string) {
 	t.log.Println(message)
 }
 
 // Submit RPL price and total effective RPL stake
-func (t *submitRplPrice) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice *big.Int) error {
+func (t *Task) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice *big.Int) error {
 
 	// Log
 	t.log.Printlnf("Submitting RPL price for block %d...", blockNumber)
@@ -706,7 +727,7 @@ func (t *submitRplPrice) submitRplPrice(blockNumber uint64, slotTimestamp uint64
 }
 
 // Checks if Optimism rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *submitRplPrice) submitOptimismPrice() error {
+func (t *Task) submitOptimismPrice() error {
 	priceMessengerAddress := t.cfg.Smartnode.GetOptimismMessengerAddress()
 
 	if priceMessengerAddress == "" {
@@ -827,7 +848,7 @@ func (t *submitRplPrice) submitOptimismPrice() error {
 }
 
 // Checks if Polygon rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *submitRplPrice) submitPolygonPrice() error {
+func (t *Task) submitPolygonPrice() error {
 	priceMessengerAddress := t.cfg.Smartnode.GetPolygonMessengerAddress()
 
 	if priceMessengerAddress == "" {
@@ -948,7 +969,7 @@ func (t *submitRplPrice) submitPolygonPrice() error {
 }
 
 // Checks if Arbitrum rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *submitRplPrice) submitArbitrumPrice(priceMessengerAddress string) error {
+func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 	if priceMessengerAddress == "" {
 		// No price messenger deployed on the current network
 		return nil
@@ -1092,7 +1113,7 @@ func (t *submitRplPrice) submitArbitrumPrice(priceMessengerAddress string) error
 }
 
 // Checks if zkSync Era rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *submitRplPrice) submitZkSyncEraPrice() error {
+func (t *Task) submitZkSyncEraPrice() error {
 	priceMessengerAddress := t.cfg.Smartnode.GetZkSyncEraMessengerAddress()
 
 	if priceMessengerAddress == "" {
@@ -1231,7 +1252,7 @@ func (t *submitRplPrice) submitZkSyncEraPrice() error {
 }
 
 // Checks if Base rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *submitRplPrice) submitBasePrice() error {
+func (t *Task) submitBasePrice() error {
 	priceMessengerAddress := t.cfg.Smartnode.GetBaseMessengerAddress()
 
 	if priceMessengerAddress == "" {
@@ -1352,7 +1373,7 @@ func (t *submitRplPrice) submitBasePrice() error {
 }
 
 // Checks if Scroll rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *submitRplPrice) submitScrollPrice() error {
+func (t *Task) submitScrollPrice() error {
 	priceMessengerAddress := t.cfg.Smartnode.GetScrollMessengerAddress()
 
 	if priceMessengerAddress == "" {
@@ -1498,7 +1519,7 @@ func (t *submitRplPrice) submitScrollPrice() error {
 }
 
 // estimateGasLimit estimates gas limit for a transaction
-func (t *submitRplPrice) estimateGasLimit(opts *bind.TransactOpts, contractAddress *common.Address, input []byte) (gaslimit.Limits, error) {
+func (t *Task) estimateGasLimit(opts *bind.TransactOpts, contractAddress *common.Address, input []byte) (gaslimit.Limits, error) {
 	// Estimate gas limit
 	gasLimit, err := t.rp.Client.EstimateGas(context.Background(), ethereum.CallMsg{
 		From:     opts.From,

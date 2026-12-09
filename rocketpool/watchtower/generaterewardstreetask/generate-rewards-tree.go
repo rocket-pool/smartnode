@@ -1,4 +1,4 @@
-package watchtower
+package generaterewardstreetask
 
 import (
 	"context"
@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
@@ -27,7 +30,7 @@ import (
 )
 
 // Generate rewards Merkle Tree task
-type generateRewardsTree struct {
+type Task struct {
 	c         *cli.Command
 	log       log.ColorLogger
 	errLog    log.ColorLogger
@@ -37,31 +40,50 @@ type generateRewardsTree struct {
 	bc        beacon.Client
 	lock      *sync.Mutex
 	isRunning bool
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // Create generate rewards Merkle Tree task
-func newGenerateRewardsTree(c *cli.Command, logger log.ColorLogger, errorLogger log.ColorLogger) (*generateRewardsTree, error) {
+const generateRewardsTreeColor = color.FgHiCyan
+const errorColor = color.FgRed
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(generateRewardsTreeColor)
+	errorLogger := log.NewColorLogger(errorColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ec, err := services.GetEthClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	lock := &sync.Mutex{}
-	generator := &generateRewardsTree{
+	*t = Task{
+		cooldown:  new(5 * time.Second),
 		c:         c,
 		log:       logger,
 		errLog:    errorLogger,
@@ -73,11 +95,11 @@ func newGenerateRewardsTree(c *cli.Command, logger log.ColorLogger, errorLogger 
 		isRunning: false,
 	}
 
-	return generator, nil
+	return nil
 }
 
 // Check for generation requests
-func (t *generateRewardsTree) run() error {
+func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	t.log.Println("Checking for manual rewards tree generation requests...")
 
 	// Check if rewards generation is already running
@@ -133,7 +155,7 @@ func (t *generateRewardsTree) run() error {
 	return nil
 }
 
-func (t *generateRewardsTree) generateRewardsTree(index uint64) {
+func (t *Task) generateRewardsTree(index uint64) {
 
 	// Begin generation of the tree
 	generationPrefix := fmt.Sprintf("[Interval %d Tree]", index)
@@ -230,7 +252,7 @@ func (t *generateRewardsTree) generateRewardsTree(index uint64) {
 }
 
 // Implementation for rewards tree generation using a viable EC
-func (t *generateRewardsTree) generateRewardsTreeImpl(rp *rocketpool.RocketPool, index uint64, generationPrefix string, rewardsEvent rewards.RewardsEvent, elBlockHeader *types.Header, state *state.NetworkStateIndex) {
+func (t *Task) generateRewardsTreeImpl(rp *rocketpool.RocketPool, index uint64, generationPrefix string, rewardsEvent rewards.RewardsEvent, elBlockHeader *types.Header, state *state.NetworkStateIndex) {
 
 	// Determine the end of the interval
 	snapshotEnd := &rprewards.SnapshotEnd{
@@ -282,7 +304,7 @@ func (t *generateRewardsTree) generateRewardsTreeImpl(rp *rocketpool.RocketPool,
 
 }
 
-func (t *generateRewardsTree) handleError(err error) {
+func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Rewards tree generation failed. ***")
 	t.lock.Lock()

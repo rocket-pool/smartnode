@@ -1,4 +1,4 @@
-package watchtower
+package challengevalidatorsexitingtask
 
 import (
 	"bytes"
@@ -174,7 +174,7 @@ func TestSubmitExitChallengesBundle(t *testing.T) {
 				{Megapool: common.Address{3}, ValidatorIds: []uint32{0, 10}},
 				{Megapool: common.Address{4}, ValidatorIds: []uint32{20}},
 			}
-			task := &challengeValidatorsExiting{log: log.NewColorLogger(color.FgYellow), cfg: cfg, rp: rp, ec: local}
+			task := &Task{log: log.NewColorLogger(color.FgYellow), cfg: cfg, rp: rp, ec: local}
 			tx, bundled, err := task.submitExitChallenges(batch, opts)
 			if test.wantError == "" {
 				if err != nil {

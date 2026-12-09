@@ -1,7 +1,11 @@
-package watchtower
+package respondchallengestask
 
 import (
 	"fmt"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/urfave/cli/v3"
 
@@ -19,46 +23,60 @@ import (
 )
 
 // Respond to challenges task
-type respondChallenges struct {
+type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
 	cfg *config.RocketPoolConfig
 	w   wallet.Wallet
 	rp  *rocketpool.RocketPool
-	m   *state.NetworkStateManager
+
+	// Wait after Run; nil means task.DefaultCooldown
+	cooldown *time.Duration
+}
+
+var _ task.Task = (*Task)(nil)
+
+// GetCooldown returns how long the task loop waits after running this task.
+func (t *Task) GetCooldown() time.Duration {
+	if t.cooldown == nil {
+		return task.DefaultCooldown
+	}
+	return *t.cooldown
 }
 
 // Create respond to challenges task
-func newRespondChallenges(c *cli.Command, logger log.ColorLogger, m *state.NetworkStateManager) (*respondChallenges, error) {
+const respondChallengesColor = color.FgWhite
+
+func (t *Task) Init(c *cli.Command) error {
+	logger := log.NewColorLogger(respondChallengesColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	return &respondChallenges{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		rp:  rp,
-		m:   m,
-	}, nil
-
+	*t = Task{
+		cooldown: new(5 * time.Second),
+		c:        c,
+		log:      logger,
+		cfg:      cfg,
+		w:        w,
+		rp:       rp,
+	}
+	return nil
 }
 
 // Respond to challenges
-func (t *respondChallenges) run() error {
+func (t *Task) Run(_ *state.NetworkStateIndex) error {
 
 	// Wait for eth client to sync
 	if err := services.WaitEthClientSynced(t.c, true); err != nil {
