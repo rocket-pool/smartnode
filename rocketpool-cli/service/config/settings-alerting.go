@@ -63,6 +63,7 @@ var alertingParametersDockerMode = map[string]interface{}{
 	"alertEnabled_LowETHBalance":               nil,
 	"alertEnabled_ObserveModeActive":           nil,
 	"lowETHBalanceThreshold":                   nil,
+	"alertEnabled_ClockDrift":                  nil,
 }
 
 // The page wrapper for the alerting config

@@ -80,6 +80,9 @@ func runMetricsServer(ctx context.Context, c *cli.Command, logger log.ColorLogge
 	registry.MustRegister(smoothingPoolCollector)
 	registry.MustRegister(governanceCollector)
 	registry.MustRegister(versionUpdateCollector)
+	if endpoints := cfg.Smartnode.GetClockDiffEndpoints(); len(endpoints) > 0 {
+		registry.MustRegister(collectors.NewClockDiffCollector(endpoints, logger.Printlnf))
+	}
 
 	// RocketDash supports Ethereum mainnet and Hoodi.
 	if chainID := cfg.Smartnode.GetChainID(); chainID == 1 || chainID == 560048 {
