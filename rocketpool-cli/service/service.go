@@ -708,10 +708,10 @@ func startService(params startServiceParams) error {
 		return fmt.Errorf("error checking for first-run status: %w", err)
 	}
 	if isUpdate && partialStart {
-		// Applying the new defaults (and clearing the upgrade flag) is left to a full start, so it still gets the upgrade prompt
-		color.YellowPrintln("Smart Node upgrade detected. The latest defaults (such as container versions) are only applied by a full `rocketpool service start`; starting the selected services with your current settings.")
-		fmt.Println()
-	} else if isUpdate && !params.ignoreConfigSuggestion {
+		// Starting only some services after an upgrade would leave the stack half on the old settings, so require a full start
+		return fmt.Errorf("Smart Node upgrade detected. The latest defaults (such as container versions) must be applied to every service at once, so you can't start only %s.\nPlease run `rocketpool service start` without service names first.", strings.Join(params.serviceNames, ", "))
+	}
+	if isUpdate && !params.ignoreConfigSuggestion {
 		if params.yes || prompt.Confirm("Smart Node upgrade detected - starting will overwrite certain settings with the latest defaults (such as container versions).\nYou may want to run `service config` first to see what's changed.\n\nWould you like to continue starting the service?") {
 			err = cfg.UpdateDefaults()
 			if err != nil {
@@ -829,10 +829,7 @@ func startService(params startServiceParams) error {
 		return err
 	}
 
-	// Remove the upgrade flag if it's there; a partial start leaves it so the next full start still offers the upgrade prompt
-	if partialStart {
-		return nil
-	}
+	// Remove the upgrade flag if it's there
 	return rp.RemoveUpgradeFlagFile()
 
 }
