@@ -376,7 +376,7 @@ func (p *ExecutionClientManager) BalanceAt(ctx context.Context, account common.A
 	if err != nil {
 		return units.Wei{}, err
 	}
-	return units.NewWei(result.(*big.Int)), err
+	return result.(units.Wei), err
 }
 
 // TransactionByHash returns the transaction with the given hash.
