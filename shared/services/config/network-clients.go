@@ -23,7 +23,7 @@ func validateNetworkClients(n *config.NetworkInfo) error {
 	return errors.Join(
 		validateClientList("execution", n.ExecutionClients, []config.ExecutionClient{
 			config.ExecutionClient_Geth, config.ExecutionClient_Nethermind, config.ExecutionClient_Besu,
-			config.ExecutionClient_Reth, config.ExecutionClient_Erigon,
+			config.ExecutionClient_Reth, config.ExecutionClient_Erigon, config.ExecutionClient_Ethrex,
 		}),
 		validateClientList("consensus", n.ConsensusClients, []config.ConsensusClient{
 			config.ConsensusClient_Lighthouse, config.ConsensusClient_Lodestar, config.ConsensusClient_Nimbus,

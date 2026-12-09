@@ -113,6 +113,7 @@ type RocketPoolConfig struct {
 	Besu              *BesuConfig              `yaml:"besu,omitempty"`
 	Reth              *RethConfig              `yaml:"reth,omitempty"`
 	Erigon            *ErigonConfig            `yaml:"erigon,omitempty"`
+	Ethrex            *EthrexConfig            `yaml:"ethrex,omitempty"`
 	ExternalExecution *ExternalExecutionConfig `yaml:"externalExecution,omitempty"`
 
 	// Consensus client configurations
@@ -347,6 +348,10 @@ func newRocketPoolConfig(rpDir string, isNativeMode bool, networks *NetworksConf
 				Name:        "Erigon",
 				Description: getAugmentedEcDescription(config.ExecutionClient_Erigon, "Erigon is an execution client focused on disk efficiency and fast snapshot sync. It is fully open source and written in Go."),
 				Value:       config.ExecutionClient_Erigon,
+			}, {
+				Name:        "Ethrex",
+				Description: getAugmentedEcDescription(config.ExecutionClient_Ethrex, "Ethrex is a minimalist, fast, and modular Ethereum execution client written in Rust by LambdaClass (linux/amd64 requires x86-64-v3 / AVX2; linux/arm64 is also supported)."),
+				Value:       config.ExecutionClient_Ethrex,
 			}},
 		},
 
@@ -603,6 +608,7 @@ func newRocketPoolConfig(rpDir string, isNativeMode bool, networks *NetworksConf
 	cfg.Besu = NewBesuConfig(cfg)
 	cfg.Reth = NewRethConfig(cfg)
 	cfg.Erigon = NewErigonConfig(cfg)
+	cfg.Ethrex = NewEthrexConfig(cfg)
 	cfg.ExternalExecution = NewExternalExecutionConfig(cfg)
 	cfg.FallbackNormal = NewFallbackNormalConfig(cfg)
 	cfg.FallbackPrysm = NewFallbackPrysmConfig(cfg)
@@ -655,6 +661,11 @@ func getAugmentedEcDescription(client config.ExecutionClient, originalDescriptio
 		totalMemoryGB := memory.TotalMemory() / 1024 / 1024 / 1024
 		if totalMemoryGB < 16 {
 			return fmt.Sprintf("%s\n\n[red]WARNING: Erigon currently requires 16 GB of RAM to run smoothly. We do not recommend it for your system.", originalDescription)
+		}
+	case config.ExecutionClient_Ethrex:
+		totalMemoryGB := memory.TotalMemory() / 1024 / 1024 / 1024
+		if totalMemoryGB < 16 {
+			return fmt.Sprintf("%s\n\n[red]WARNING: Ethrex currently requires at least 16 GB of RAM (32 GB recommended) to run smoothly. We do not recommend it for your system.", originalDescription)
 		}
 	}
 
@@ -730,6 +741,7 @@ func (cfg *RocketPoolConfig) GetSubconfigs() map[string]config.Config {
 		"besu":               cfg.Besu,
 		"reth":               cfg.Reth,
 		"erigon":             cfg.Erigon,
+		"ethrex":             cfg.Ethrex,
 		"externalExecution":  cfg.ExternalExecution,
 		"consensusCommon":    cfg.ConsensusCommon,
 		"lighthouse":         cfg.Lighthouse,
@@ -813,6 +825,8 @@ func (cfg *RocketPoolConfig) GetEventLogInterval() (int, error) {
 			return cfg.Reth.EventLogInterval, nil
 		case config.ExecutionClient_Erigon:
 			return cfg.Erigon.EventLogInterval, nil
+		case config.ExecutionClient_Ethrex:
+			return cfg.Ethrex.EventLogInterval, nil
 		default:
 			return 0, fmt.Errorf("can't get event log interval of unknown execution client [%v]", client)
 		}
@@ -1395,6 +1409,8 @@ func (cfg *RocketPoolConfig) GetECContainerTag() (string, error) {
 		return cfg.resolveParamImage(&cfg.Reth.ContainerTag, ImageReth), nil
 	case config.ExecutionClient_Erigon:
 		return cfg.resolveParamImage(&cfg.Erigon.ContainerTag, ImageErigon), nil
+	case config.ExecutionClient_Ethrex:
+		return cfg.resolveParamImage(&cfg.Ethrex.ContainerTag, ImageEthrex), nil
 	}
 
 	return "", fmt.Errorf("Unknown Execution Client %s", string(cfg.ExecutionClient.Value.(config.ExecutionClient)))
@@ -1418,6 +1434,8 @@ func (cfg *RocketPoolConfig) GetECStopSignal() (string, error) {
 		return rethStopSignal, nil
 	case config.ExecutionClient_Erigon:
 		return erigonStopSignal, nil
+	case config.ExecutionClient_Ethrex:
+		return ethrexStopSignal, nil
 	}
 
 	return "", fmt.Errorf("Unknown Execution Client %s", string(cfg.ExecutionClient.Value.(config.ExecutionClient)))
@@ -1491,6 +1509,8 @@ func (cfg *RocketPoolConfig) GetECMaxPeers() (uint16, error) {
 		return cfg.Reth.MaxPeers.Value.(uint16), nil
 	case config.ExecutionClient_Erigon:
 		return cfg.Erigon.MaxPeers.Value.(uint16), nil
+	case config.ExecutionClient_Ethrex:
+		return cfg.Ethrex.MaxPeers.Value.(uint16), nil
 	}
 
 	return 0, fmt.Errorf("Unknown Execution Client %s", string(cfg.ExecutionClient.Value.(config.ExecutionClient)))
@@ -1513,6 +1533,8 @@ func (cfg *RocketPoolConfig) GetECAdditionalFlags() (string, error) {
 		return cfg.Reth.AdditionalFlags.Value.(string), nil
 	case config.ExecutionClient_Erigon:
 		return cfg.Erigon.AdditionalFlags.Value.(string), nil
+	case config.ExecutionClient_Ethrex:
+		return cfg.Ethrex.AdditionalFlags.Value.(string), nil
 	}
 
 	return "", fmt.Errorf("Unknown Execution Client %s", string(cfg.ExecutionClient.Value.(config.ExecutionClient)))
@@ -1826,6 +1848,12 @@ func (cfg *RocketPoolConfig) Validate() []string {
 	}
 	if err := cfg.ValidateNetworkClients(); err != nil {
 		errors = append(errors, err.Error())
+	}
+
+	if cfg.ExecutionClientMode.Value.(config.Mode) == config.Mode_Local &&
+		cfg.ExecutionClient.Value.(config.ExecutionClient) == config.ExecutionClient_Ethrex &&
+		cfg.ExecutionCommon.PruningMode.Value == config.PruningMode_Archive {
+		errors = append(errors, "Ethrex does not support Archive mode. Select another pruning mode or use a different Execution Client.")
 	}
 
 	if cfg.GetNetworkInfo() == nil {

@@ -1767,7 +1767,7 @@
         {
           "editorMode": "code",
           "exemplar": true,
-          "expr": "p2p_peers{job=\"geth\"} OR # Geth\nethereum_peer_count{job=\"eth1\"} OR # Nethermind, Besu\nreth_network_connected_peers{job=\"eth1\"} # Reth",
+          "expr": "p2p_peers{job=\"geth\"} OR # Geth\nethereum_peer_count{job=\"eth1\"} OR # Nethermind, Besu\nreth_network_connected_peers{job=\"eth1\"} OR # Reth\nethrex_p2p_peer_count{job=\"eth1\"} # Ethrex",
           "interval": "",
           "legendFormat": "",
           "range": true,
@@ -1940,7 +1940,7 @@
         },
         {
           "editorMode": "code",
-          "expr": "p2p_peers{job=\"geth\"} OR # Geth\nethereum_peer_count{job=\"eth1\"} OR # Nethermind, Besu\nreth_network_connected_peers{job=\"eth1\"} # Reth",
+          "expr": "p2p_peers{job=\"geth\"} OR # Geth\nethereum_peer_count{job=\"eth1\"} OR # Nethermind, Besu\nreth_network_connected_peers{job=\"eth1\"} OR # Reth\nethrex_p2p_peer_count{job=\"eth1\"} # Ethrex",
           "hide": false,
           "legendFormat": "EC",
           "range": true,
