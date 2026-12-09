@@ -141,3 +141,20 @@ groups:
           summary: "Low ETH Balance"
           description: "The node ETH balance is low."
       {{{- end }}}
+
+      {{{- if .AlertEnabled_ClockDrift.Value }}}
+      - alert: ClockDrift
+        # Lower bound of the true offset per NTP server (|offset| minus half the round trip, the worst-case
+        # measurement error), then the smallest across servers, so a single bad server or a slow network path
+        # can't trigger it. chrony/ntpd normally hold the clock within a few ms; 200ms means time sync is broken.
+        expr: min(abs(rocketpool_node_clock_diff_ms{job="rocketpool"}) - rocketpool_node_clock_diff_rtt_ms{job="rocketpool"} / 2) > 200
+        for: 15m
+        labels:
+          severity: warning
+          job: node
+        annotations:
+          summary: "System clock is out of sync"
+          description: |
+            Your system clock is off by at least {{ humanize $value }}ms compared to every NTP server configured in the Smart Node settings. This usually means chrony/ntpd/systemd-timesyncd is not running or cannot reach its time servers.
+            An inaccurate clock can cause missed attestations and proposals. Check `timedatectl status` or `chronyc tracking`.
+      {{{- end }}}

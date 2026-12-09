@@ -82,6 +82,7 @@ type AlertmanagerConfig struct {
 	AlertEnabled_RPUpdatesAvailable        config.Parameter `yaml:"alertEnabled_RPUpdatesAvailable,omitempty"`
 	AlertEnabled_LowETHBalance             config.Parameter `yaml:"alertEnabled_LowETHBalance,omitempty"`
 	LowETHBalanceThreshold                 config.Parameter `yaml:"lowETHBalanceThreshold,omitempty"`
+	AlertEnabled_ClockDrift                config.Parameter `yaml:"alertEnabled_ClockDrift,omitempty"`
 	// Alerts manually sent in alerting.go:
 	AlertEnabled_FeeRecipientChanged         config.Parameter `yaml:"alertEnabled_FeeRecipientChanged,omitempty"`
 	AlertEnabled_MinipoolBondReduced         config.Parameter `yaml:"alertEnabled_MinipoolBondReduced,omitempty"`
@@ -317,6 +318,10 @@ func NewAlertmanagerConfig(cfg *RocketPoolConfig) *AlertmanagerConfig {
 			"LowETHBalance",
 			"Low ETH Balance"),
 
+		AlertEnabled_ClockDrift: createParameterForAlertEnablement(
+			"ClockDrift",
+			"the system clock has drifted"),
+
 		AlertEnabled_ObserveModeActive: createParameterForAlertEnablement(
 			"ObserveModeActive",
 			"the node/watchtower daemon is running in observe mode"),
@@ -383,6 +388,7 @@ func (cfg *AlertmanagerConfig) GetParameters() []*config.Parameter {
 		&cfg.AlertEnabled_LowETHBalance,
 		&cfg.AlertEnabled_ObserveModeActive,
 		&cfg.LowETHBalanceThreshold,
+		&cfg.AlertEnabled_ClockDrift,
 	}
 }
 

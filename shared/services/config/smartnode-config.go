@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -119,6 +120,25 @@ type SmartnodeConfig struct {
 
 	// Delay for automatic queue assignment
 	AutoAssignmentDelay config.Parameter `yaml:"autoAssignmentDelay,omitempty"`
+
+	// Comma-separated NTP servers used to measure the local clock offset
+	ClockDiffEndpoints config.Parameter `yaml:"clockDiffEndpoints,omitempty"`
+}
+
+// Default NTP servers used to measure clock drift
+const DefaultClockDiffEndpoints string = "time.cloudflare.com,time.google.com,pool.ntp.org"
+
+// Returns the configured clock diff NTP servers
+func (cfg *SmartnodeConfig) GetClockDiffEndpoints() []string {
+	endpoints := []string{}
+	value, _ := cfg.ClockDiffEndpoints.Value.(string)
+	for _, endpoint := range strings.Split(value, ",") {
+		endpoint = strings.TrimSpace(endpoint)
+		if endpoint != "" {
+			endpoints = append(endpoints, endpoint)
+		}
+	}
+	return endpoints
 }
 
 // Generates a newSmart Node configuration
@@ -305,6 +325,17 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			OverwriteOnUpgrade: false,
 		},
 
+		ClockDiffEndpoints: config.Parameter{
+			ID:                 "clockDiffEndpoints",
+			Name:               "Clock Diff NTP Servers",
+			Description:        "A comma-separated list of NTP servers (host or host:port) the Smart Node will query to measure how far your system clock is from the correct time. The result is exported as the `rocketpool_node_clock_diff_ms` metric and drives the ClockDrift alert.\n\nThis does not change your system clock - use chrony or ntpd for that. Leave blank to disable the measurement.",
+			Type:               config.ParameterType_String,
+			Default:            map[config.Network]interface{}{config.Network_All: DefaultClockDiffEndpoints},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_Node},
+			CanBeBlank:         true,
+			OverwriteOnUpgrade: false,
+		},
+
 		WatchtowerMaxFeeOverride: config.Parameter{
 			ID:                 "watchtowerMaxFeeOverride",
 			Name:               "Watchtower Max Fee Override",
@@ -347,6 +378,7 @@ func (cfg *SmartnodeConfig) GetParameters() []*config.Parameter {
 		&cfg.PriceBalanceSubmissionReferenceTimestamp,
 		&cfg.RewardsTreeCustomUrl,
 		&cfg.ArchiveECUrl,
+		&cfg.ClockDiffEndpoints,
 		&cfg.WatchtowerMaxFeeOverride,
 		&cfg.WatchtowerPrioFeeOverride,
 	}
