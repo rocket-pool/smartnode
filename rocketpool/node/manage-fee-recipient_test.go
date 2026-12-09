@@ -100,8 +100,8 @@ func TestManageFeeRecipientUsesRealWalletWhileObserving(t *testing.T) {
 			command := &cli.Command{
 				Flags: []cli.Flag{&cli.StringFlag{Name: "network-state", Value: "test-snapshot"}},
 				Action: func(_ context.Context, c *cli.Command) error {
-					task := &manageFeeRecipient{c: c, cfg: cfg, log: log.NewColorLogger(ManageFeeRecipientColor), w: feeRecipientTestWallet{address: realAddress, masquerading: tt.masquerading}, bc: feeRecipientTestBeacon{}, stateManager: provider}
-					err := task.run(observedState)
+					task := &manageFeeRecipient{c: c, cfg: cfg, log: log.NewColorLogger(manageFeeRecipientColor), w: feeRecipientTestWallet{address: realAddress, masquerading: tt.masquerading}, bc: feeRecipientTestBeacon{}, stateManager: provider}
+					err := task.Run(observedState)
 					wantError := tt.masquerading || tt.missingReal || tt.fetchError
 					if (err != nil) != wantError {
 						t.Fatalf("run error = %v, want error = %v", err, wantError)

@@ -1,4 +1,4 @@
-package connectivity
+package node
 
 import (
 	"testing"
@@ -75,7 +75,7 @@ func TestCheckPortConnectivity_Run(t *testing.T) {
 				return nil
 			}
 
-			task := &CheckPortConnectivity{
+			task := &checkPortConnectivity{
 				cfg:                            config,
 				log:                            logger,
 				getPublicIP:                    mockGetPublicIP,
@@ -85,7 +85,7 @@ func TestCheckPortConnectivity_Run(t *testing.T) {
 				alertBeaconP2PPortNotOpen:      mockAlert,
 			}
 
-			err = task.Run()
+			err = task.Run(nil)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

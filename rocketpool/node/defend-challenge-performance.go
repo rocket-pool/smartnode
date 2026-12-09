@@ -4,6 +4,8 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/moby/moby/client"
@@ -73,28 +75,31 @@ func (c *megapoolPerformanceChallenge) getChallengedEpochs() []uint64 {
 }
 
 // Create the performance challenge defense task
-func newDefendChallengePerformance(c *cli.Command, logger log.ColorLogger) (*defendChallengePerformance, error) {
+const defendChallengePerformanceColor = color.FgHiBlue
+
+func (t *defendChallengePerformance) init(c *cli.Command) error {
+	logger := log.NewColorLogger(defendChallengePerformanceColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
@@ -102,11 +107,10 @@ func newDefendChallengePerformance(c *cli.Command, logger log.ColorLogger) (*def
 
 	eventLogInterval, err := cfg.GetEventLogInterval()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	return &defendChallengePerformance{
+	*t = defendChallengePerformance{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -119,12 +123,12 @@ func newDefendChallengePerformance(c *cli.Command, logger log.ColorLogger) (*def
 		maxPriorityFee: priorityFee,
 		gasLimit:       0,
 		intervalSize:   big.NewInt(int64(eventLogInterval)),
-	}, nil
-
+	}
+	return nil
 }
 
 // Check for performance challenges
-func (t *defendChallengePerformance) run(state *state.NetworkStateIndex) error {
+func (t *defendChallengePerformance) Run(state *state.NetworkStateIndex) error {
 	// Check if Saturn 2 is deployed
 	if !state.Saturn2Deployed {
 		return nil

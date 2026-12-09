@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/fatih/color"
+
 	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
 
@@ -31,45 +33,47 @@ type downloadRewardsTrees struct {
 }
 
 // Create manage fee recipient task
-func newDownloadRewardsTrees(c *cli.Command, logger log.ColorLogger) (*downloadRewardsTrees, error) {
+const downloadRewardsTreesColor = color.FgGreen
+
+func (d *downloadRewardsTrees) init(c *cli.Command) error {
+	logger := log.NewColorLogger(downloadRewardsTreesColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	d, err := services.GetDocker(c)
+	docker, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	return &downloadRewardsTrees{
+	*d = downloadRewardsTrees{
 		c:   c,
 		log: logger,
 		cfg: cfg,
 		w:   w,
 		rp:  rp,
-		d:   d,
+		d:   docker,
 		bc:  bc,
-	}, nil
-
+	}
+	return nil
 }
 
 // Manage fee recipient
-func (d *downloadRewardsTrees) run(state *state.NetworkStateIndex) error {
+func (d *downloadRewardsTrees) Run(state *state.NetworkStateIndex) error {
 
 	// Wait for eth client to sync
 	if err := services.WaitEthClientSynced(d.c, true); err != nil {

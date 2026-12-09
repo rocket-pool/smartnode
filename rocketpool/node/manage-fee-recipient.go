@@ -3,6 +3,8 @@ package node
 import (
 	"fmt"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
@@ -34,32 +36,34 @@ type manageFeeRecipient struct {
 }
 
 // Create manage fee recipient task
-func newManageFeeRecipient(c *cli.Command, logger log.ColorLogger) (*manageFeeRecipient, error) {
+const manageFeeRecipientColor = color.FgHiCyan
+
+func (m *manageFeeRecipient) init(c *cli.Command) error {
+	logger := log.NewColorLogger(manageFeeRecipientColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetHdWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	task := &manageFeeRecipient{
+	*m = manageFeeRecipient{
 		c:   c,
 		log: logger,
 		cfg: cfg,
@@ -68,13 +72,13 @@ func newManageFeeRecipient(c *cli.Command, logger log.ColorLogger) (*manageFeeRe
 		d:   d,
 		bc:  bc,
 	}
-	task.stateManager = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &task.log)
-	return task, nil
+	m.stateManager = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &m.log)
+	return nil
 
 }
 
 // Manage fee recipient
-func (m *manageFeeRecipient) run(state *state.NetworkStateIndex) error {
+func (m *manageFeeRecipient) Run(state *state.NetworkStateIndex) error {
 	// Fee recipient writes must never use a masqueraded wallet, even if one is
 	// accidentally passed to this task in the future.
 	if m.w.IsNodeMasquerading() {

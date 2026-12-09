@@ -1,4 +1,4 @@
-package connectivity
+package node
 
 import (
 	"context"
@@ -11,11 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rocket-pool/smartnode/shared/services"
+
+	"github.com/fatih/color"
+
 	"github.com/urfave/cli/v3"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
 	cfg "github.com/rocket-pool/smartnode/shared/services/config"
+	"github.com/rocket-pool/smartnode/shared/services/state"
 	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
 )
 
@@ -39,7 +44,7 @@ var publicIPResolvers = []struct {
 }
 
 // Check port connectivity task
-type CheckPortConnectivity struct {
+type checkPortConnectivity struct {
 	c   *cli.Command
 	log log.ColorLogger
 	cfg *cfg.RocketPoolConfig
@@ -57,10 +62,16 @@ type CheckPortConnectivity struct {
 }
 
 // Create check port connectivity task
-func NewCheckPortConnectivity(c *cli.Command, config *cfg.RocketPoolConfig, logger log.ColorLogger) (*CheckPortConnectivity, error) {
-	return &CheckPortConnectivity{
+const checkPortConnectivityColor = color.FgHiYellow
+
+func (t *checkPortConnectivity) init(c *cli.Command) error {
+	config, err := services.GetConfig(c)
+	if err != nil {
+		return err
+	}
+	*t = checkPortConnectivity{
 		c:   c,
-		log: logger,
+		log: log.NewColorLogger(checkPortConnectivityColor),
 		cfg: config,
 		// Assume ports are open at startup to avoid spurious alerts on first cycle
 		wasEth1PortOpen:  true,
@@ -72,12 +83,13 @@ func NewCheckPortConnectivity(c *cli.Command, config *cfg.RocketPoolConfig, logg
 		isPortReachableExternalService: isPortReachableExternalService,
 		alertEth1P2PPortNotOpen:        alerting.AlertEth1P2PPortNotOpen,
 		alertBeaconP2PPortNotOpen:      alerting.AlertBeaconP2PPortNotOpen,
-	}, nil
+	}
+	return nil
 }
 
 // Check whether the configured execution/consensus client P2P ports are
 // reachable from the internet. Sends an alert the first time either port is detected as closed.
-func (t *CheckPortConnectivity) Run() error {
+func (t *checkPortConnectivity) Run(_ *state.NetworkStateIndex) error {
 	if t.cfg.Alertmanager.EnableAlerting.Value != true {
 		return nil
 	}

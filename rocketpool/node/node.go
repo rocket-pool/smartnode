@@ -25,7 +25,6 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
 	"github.com/rocket-pool/smartnode/shared/services/config"
-	"github.com/rocket-pool/smartnode/shared/services/connectivity"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/services/wallet/keystore/lighthouse"
@@ -46,28 +45,11 @@ const (
 	// Keep exit requests in the scan for seven days after the cooperative phase.
 	exitRequestEnforcementWindow = 7 * 24 * time.Hour
 
-	DownloadRewardsTreesColor        = color.FgGreen
-	MetricsColor                     = color.FgHiYellow
-	ManageFeeRecipientColor          = color.FgHiCyan
-	DefendPdaoPropsColor             = color.FgYellow
-	VerifyPdaoPropsColor             = color.FgYellow
-	DistributeMinipoolsColor         = color.FgHiGreen
-	ErrorColor                       = color.FgRed
-	WarningColor                     = color.FgYellow
-	ObserveWarningColor              = color.FgHiRed
-	UpdateColor                      = color.FgHiWhite
-	PrestakeMegapoolValidatorColor   = color.FgHiGreen
-	ValidatePrestakedValidatorsColor = color.FgWhite
-	StakeMegapoolValidatorColor      = color.FgHiBlue
-	NotifyValidatorExitColor         = color.FgHiYellow
-	NotifyFinalBalanceColor          = color.FgHiMagenta
-	CheckMinipoolExitRequestsColor   = color.FgHiCyan
-	CheckMegapoolExitRequestsColor   = color.FgCyan
-	DefendChallengeExitColor         = color.FgHiGreen
-	DefendChallengePerformanceColor  = color.FgHiBlue
-	ProvisionExpressTickets          = color.FgMagenta
-	SetUseLatestDelegateColor        = color.FgBlue
-	CheckPortConnectivityColor       = color.FgHiYellow
+	MetricsColor        = color.FgHiYellow
+	ErrorColor          = color.FgRed
+	WarningColor        = color.FgYellow
+	ObserveWarningColor = color.FgHiRed
+	UpdateColor         = color.FgHiWhite
 )
 
 // Register node command
@@ -238,138 +220,14 @@ func run(c *cli.Command) error {
 				}
 			}
 
-			// Manage the fee recipient for the node
-			if err := d.manageFeeRecipient.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the defend challenge exit task
-			if err := d.defendChallengeExit.run(state); err != nil {
-				errorLog.Println(err)
-			}
-
-			// Run the defend challenge performance task
-			if err := d.defendChallengePerformance.run(state); err != nil {
-				errorLog.Println(err)
-			}
-
-			// Run the rewards download check
-			if err := d.downloadRewardsTrees.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the pDAO proposal defender
-			if err := d.defendPdaoProps.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the pDAO proposal verifier
-			if d.verifyPdaoProps != nil {
-				if err := d.verifyPdaoProps.run(state); err != nil {
+			// Run the node tasks
+			for _, t := range d.tasks {
+				if err := t.Run(state); err != nil {
 					errorLog.Println(err)
 				}
 				if !sleepWithContext(ctx, taskCooldown) {
 					return
 				}
-			}
-
-			// Run the megapool prestake check
-			if d.prestakeMegapoolValidator != nil {
-				if err := d.prestakeMegapoolValidator.run(state); err != nil {
-					errorLog.Println(err)
-				}
-				if !sleepWithContext(ctx, taskCooldown) {
-					return
-				}
-			}
-
-			// Run the prestaked validator signature check
-			if err := d.validatePrestakedValidators.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the megapool stake check
-			if err := d.stakeMegapoolValidators.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the megapool notify validator exit check
-			if err := d.notifyValidatorExit.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the megapool notify final balance check
-			if err := d.notifyFinalBalance.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the minipool exit request check
-			if err := d.checkMinipoolExitRequests.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the megapool exit request check
-			if err := d.checkMegapoolExitRequests.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the megapool provision express ticket check
-			if err := d.provisionExpressTickets.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the balance distribution check
-			if err := d.distributeMinipools.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the set use latest delegate check
-			if err := d.setUseLatestDelegate.run(state); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
-			}
-
-			// Run the port connectivity check
-			if err := d.checkPorts.Run(); err != nil {
-				errorLog.Println(err)
-			}
-			if !sleepWithContext(ctx, taskCooldown) {
-				return
 			}
 
 			if !sleepWithContext(ctx, tasksInterval) {
@@ -446,6 +304,12 @@ func loadConfig(c *cli.Command) (*config.RocketPoolConfig, error) {
 	return cfg, nil
 }
 
+// task is a node duty run on every pass of the task loop.
+type task interface {
+	init(c *cli.Command) error
+	Run(state *state.NetworkStateIndex) error
+}
+
 // nodeDaemon holds the services and tasks the node daemon needs once startup
 // has completed.
 type nodeDaemon struct {
@@ -455,23 +319,7 @@ type nodeDaemon struct {
 	isObserveMode   bool
 	stateProvider   state.NetworkStateProvider
 
-	manageFeeRecipient          *manageFeeRecipient
-	defendChallengeExit         *defendChallengeExit
-	defendChallengePerformance  *defendChallengePerformance
-	distributeMinipools         *distributeMinipools
-	setUseLatestDelegate        *setUseLatestDelegate
-	stakeMegapoolValidators     *stakeMegapoolValidator
-	notifyValidatorExit         *notifyValidatorExit
-	notifyFinalBalance          *notifyFinalBalance
-	checkMinipoolExitRequests   *checkMinipoolExitRequests
-	checkMegapoolExitRequests   *checkMegapoolExitRequests
-	downloadRewardsTrees        *downloadRewardsTrees
-	defendPdaoProps             *defendPdaoProps
-	provisionExpressTickets     *provisionExpress
-	verifyPdaoProps             *verifyPdaoProps
-	prestakeMegapoolValidator   *prestakeMegapoolValidator
-	validatePrestakedValidators *validatePrestakedValidators
-	checkPorts                  *connectivity.CheckPortConnectivity
+	tasks []task
 }
 
 // newNodeDaemon waits for the clients, wallet and node registration, then
@@ -546,60 +394,30 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 		d.stateProvider = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog)
 	}
 
-	// Initialize tasks
-	if d.manageFeeRecipient, err = newManageFeeRecipient(c, log.NewColorLogger(ManageFeeRecipientColor)); err != nil {
-		return nil, err
+	// Initialize tasks, in the order they run
+	d.tasks = []task{
+		&manageFeeRecipient{},
+		&defendChallengeExit{},
+		&defendChallengePerformance{},
+		&downloadRewardsTrees{},
+		&defendPdaoProps{},
+		&verifyPdaoProps{},
+		&prestakeMegapoolValidator{},
+		&validatePrestakedValidators{},
+		&stakeMegapoolValidator{},
+		&notifyValidatorExit{},
+		&notifyFinalBalance{},
+		&checkMinipoolExitRequests{},
+		&checkMegapoolExitRequests{},
+		&provisionExpress{},
+		&distributeMinipools{},
+		&setUseLatestDelegate{},
+		&checkPortConnectivity{},
 	}
-	if d.defendChallengeExit, err = newDefendChallengeExit(c, log.NewColorLogger(DefendChallengeExitColor)); err != nil {
-		return nil, err
-	}
-	if d.defendChallengePerformance, err = newDefendChallengePerformance(c, log.NewColorLogger(DefendChallengePerformanceColor)); err != nil {
-		return nil, err
-	}
-	if d.distributeMinipools, err = newDistributeMinipools(c, log.NewColorLogger(DistributeMinipoolsColor)); err != nil {
-		return nil, err
-	}
-	if d.setUseLatestDelegate, err = newSetUseLatestDelegate(c, log.NewColorLogger(SetUseLatestDelegateColor)); err != nil {
-		return nil, err
-	}
-	if d.stakeMegapoolValidators, err = newStakeMegapoolValidator(c, log.NewColorLogger(StakeMegapoolValidatorColor)); err != nil {
-		return nil, err
-	}
-	if d.notifyValidatorExit, err = newNotifyValidatorExit(c, log.NewColorLogger(NotifyValidatorExitColor)); err != nil {
-		return nil, err
-	}
-	if d.notifyFinalBalance, err = newNotifyFinalBalance(c, log.NewColorLogger(NotifyFinalBalanceColor)); err != nil {
-		return nil, err
-	}
-	if d.checkMinipoolExitRequests, err = newCheckMinipoolExitRequests(c, log.NewColorLogger(CheckMinipoolExitRequestsColor)); err != nil {
-		return nil, err
-	}
-	if d.checkMegapoolExitRequests, err = newCheckMegapoolExitRequests(c, log.NewColorLogger(CheckMegapoolExitRequestsColor)); err != nil {
-		return nil, err
-	}
-	if d.downloadRewardsTrees, err = newDownloadRewardsTrees(c, log.NewColorLogger(DownloadRewardsTreesColor)); err != nil {
-		return nil, err
-	}
-	if d.defendPdaoProps, err = newDefendPdaoProps(c, log.NewColorLogger(DefendPdaoPropsColor)); err != nil {
-		return nil, err
-	}
-	if d.provisionExpressTickets, err = newProvisionExpressTickets(c, log.NewColorLogger(ProvisionExpressTickets)); err != nil {
-		return nil, err
-	}
-	// Make sure the user opted into this duty
-	if cfg.Smartnode.VerifyProposals.Value.(bool) {
-		if d.verifyPdaoProps, err = newVerifyPdaoProps(c, log.NewColorLogger(VerifyPdaoPropsColor)); err != nil {
+	for _, t := range d.tasks {
+		if err := t.init(c); err != nil {
 			return nil, err
 		}
-	}
-	if d.prestakeMegapoolValidator, err = newPrestakeMegapoolValidator(c, log.NewColorLogger(PrestakeMegapoolValidatorColor)); err != nil {
-		return nil, err
-	}
-	if d.validatePrestakedValidators, err = newValidatePrestakedValidators(c, log.NewColorLogger(ValidatePrestakedValidatorsColor)); err != nil {
-		return nil, err
-	}
-	if d.checkPorts, err = connectivity.NewCheckPortConnectivity(c, cfg, log.NewColorLogger(CheckPortConnectivityColor)); err != nil {
-		return nil, err
 	}
 
 	fmt.Printf("Protocol version: %s\n", protocolVersion)
