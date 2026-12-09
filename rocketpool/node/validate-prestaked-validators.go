@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math/big"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -62,26 +64,29 @@ type validatePrestakedValidators struct {
 }
 
 // Create validate prestaked validators task
-func newValidatePrestakedValidators(c *cli.Command, logger log.ColorLogger) (*validatePrestakedValidators, error) {
+const validatePrestakedValidatorsColor = color.FgWhite
+
+func (t *validatePrestakedValidators) init(c *cli.Command) error {
+	logger := log.NewColorLogger(validatePrestakedValidatorsColor)
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
-	return &validatePrestakedValidators{
+	*t = validatePrestakedValidators{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -92,12 +97,13 @@ func newValidatePrestakedValidators(c *cli.Command, logger log.ColorLogger) (*va
 		maxFee:         gas.maxFee,
 		maxPriorityFee: gas.maxPriorityFee,
 		gasLimit:       0,
-	}, nil
+	}
+	return nil
 }
 
 // Check prestaked validators, challenge invalid deposit signatures, and dissolve
 // validators whose pending beacon deposit is signed to the wrong withdrawal credentials.
-func (t *validatePrestakedValidators) run(state *state.NetworkStateIndex) error {
+func (t *validatePrestakedValidators) Run(state *state.NetworkStateIndex) error {
 	if !state.Saturn2Deployed {
 		return nil
 	}

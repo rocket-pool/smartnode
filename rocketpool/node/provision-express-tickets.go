@@ -3,6 +3,8 @@ package node
 import (
 	"math/big"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
@@ -35,24 +37,27 @@ type provisionExpress struct {
 }
 
 // Create provision express tickets task
-func newProvisionExpressTickets(c *cli.Command, logger log.ColorLogger) (*provisionExpress, error) {
+const provisionExpressTicketsColor = color.FgMagenta
+
+func (t *provisionExpress) init(c *cli.Command) error {
+	logger := log.NewColorLogger(provisionExpressTicketsColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
@@ -62,8 +67,7 @@ func newProvisionExpressTickets(c *cli.Command, logger log.ColorLogger) (*provis
 		disabled = true
 	}
 
-	// Return task
-	return &provisionExpress{
+	*t = provisionExpress{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -75,12 +79,12 @@ func newProvisionExpressTickets(c *cli.Command, logger log.ColorLogger) (*provis
 		maxFee:         gas.maxFee,
 		maxPriorityFee: gas.maxPriorityFee,
 		gasLimit:       0,
-	}, nil
-
+	}
+	return nil
 }
 
 // Provision Express tickets
-func (t *provisionExpress) run(state *state.NetworkStateIndex) error {
+func (t *provisionExpress) Run(state *state.NetworkStateIndex) error {
 	// Check if automatic transactions are disabled
 	if t.disabled {
 		return nil

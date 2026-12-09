@@ -5,6 +5,8 @@ import (
 	"math/big"
 	"strconv"
 
+	"github.com/fatih/color"
+
 	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
 
@@ -43,34 +45,36 @@ type notifyFinalBalance struct {
 }
 
 // Create notify final balance task
-func newNotifyFinalBalance(c *cli.Command, logger log.ColorLogger) (*notifyFinalBalance, error) {
+const notifyFinalBalanceColor = color.FgHiMagenta
+
+func (t *notifyFinalBalance) init(c *cli.Command) error {
+	logger := log.NewColorLogger(notifyFinalBalanceColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
 
-	// Return task
-	return &notifyFinalBalance{
+	*t = notifyFinalBalance{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -82,12 +86,12 @@ func newNotifyFinalBalance(c *cli.Command, logger log.ColorLogger) (*notifyFinal
 		maxFee:         gas.maxFee,
 		maxPriorityFee: gas.maxPriorityFee,
 		gasLimit:       0,
-	}, nil
-
+	}
+	return nil
 }
 
 // Notify Final Balance
-func (t *notifyFinalBalance) run(state *state.NetworkStateIndex) error {
+func (t *notifyFinalBalance) Run(state *state.NetworkStateIndex) error {
 	// Log
 	t.log.Println("Checking if there are megapool validators with a final balance withdrawn...")
 

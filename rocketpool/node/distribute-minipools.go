@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math/big"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/moby/moby/client"
@@ -45,28 +47,31 @@ type distributeMinipools struct {
 }
 
 // Create distribute minipools task
-func newDistributeMinipools(c *cli.Command, logger log.ColorLogger) (*distributeMinipools, error) {
+const distributeMinipoolsColor = color.FgHiGreen
+
+func (t *distributeMinipools) init(c *cli.Command) error {
+	logger := log.NewColorLogger(distributeMinipoolsColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
@@ -83,8 +88,7 @@ func newDistributeMinipools(c *cli.Command, logger log.ColorLogger) (*distribute
 		disabled = true
 	}
 
-	// Return task
-	return &distributeMinipools{
+	*t = distributeMinipools{
 		c:                   c,
 		log:                 logger,
 		cfg:                 cfg,
@@ -99,12 +103,12 @@ func newDistributeMinipools(c *cli.Command, logger log.ColorLogger) (*distribute
 		maxFee:              gas.maxFee,
 		maxPriorityFee:      gas.maxPriorityFee,
 		gasLimit:            0,
-	}, nil
-
+	}
+	return nil
 }
 
 // Distribute minipools
-func (t *distributeMinipools) run(state *state.NetworkStateIndex) error {
+func (t *distributeMinipools) Run(state *state.NetworkStateIndex) error {
 
 	// Check if auto-distribute is disabled
 	if t.disabled {

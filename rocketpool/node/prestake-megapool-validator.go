@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
@@ -39,31 +41,33 @@ type prestakeMegapoolValidator struct {
 }
 
 // Create prestake megapool validator task
-func newPrestakeMegapoolValidator(c *cli.Command, logger log.ColorLogger) (*prestakeMegapoolValidator, error) {
+const prestakeMegapoolValidatorColor = color.FgHiGreen
+
+func (t *prestakeMegapoolValidator) init(c *cli.Command) error {
+	logger := log.NewColorLogger(prestakeMegapoolValidatorColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
 	autoAssignmentDelay := cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)
 
-	// Return task
-	return &prestakeMegapoolValidator{
+	*t = prestakeMegapoolValidator{
 		c:                   c,
 		log:                 logger,
 		cfg:                 cfg,
@@ -75,12 +79,12 @@ func newPrestakeMegapoolValidator(c *cli.Command, logger log.ColorLogger) (*pres
 		maxPriorityFee:      gas.maxPriorityFee,
 		gasLimit:            0,
 		autoAssignmentDelay: autoAssignmentDelay,
-	}, nil
-
+	}
+	return nil
 }
 
 // Prestake megapool validator
-func (t *prestakeMegapoolValidator) run(state *state.NetworkStateIndex) error {
+func (t *prestakeMegapoolValidator) Run(state *state.NetworkStateIndex) error {
 	// Log
 	t.log.Println("Checking for megapool validators to pre-stake...")
 

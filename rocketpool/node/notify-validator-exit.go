@@ -5,6 +5,8 @@ import (
 	"math/big"
 	"strconv"
 
+	"github.com/fatih/color"
+
 	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
 
@@ -41,34 +43,36 @@ type notifyValidatorExit struct {
 }
 
 // Create notify validator exit task
-func newNotifyValidatorExit(c *cli.Command, logger log.ColorLogger) (*notifyValidatorExit, error) {
+const notifyValidatorExitColor = color.FgHiYellow
+
+func (t *notifyValidatorExit) init(c *cli.Command) error {
+	logger := log.NewColorLogger(notifyValidatorExitColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
 
-	// Return task
-	return &notifyValidatorExit{
+	*t = notifyValidatorExit{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -80,12 +84,12 @@ func newNotifyValidatorExit(c *cli.Command, logger log.ColorLogger) (*notifyVali
 		maxFee:         gas.maxFee,
 		maxPriorityFee: gas.maxPriorityFee,
 		gasLimit:       0,
-	}, nil
-
+	}
+	return nil
 }
 
 // Prestake megapool validator
-func (t *notifyValidatorExit) run(state *state.NetworkStateIndex) error {
+func (t *notifyValidatorExit) Run(state *state.NetworkStateIndex) error {
 	// Log
 	t.log.Println("Checking if there are megapool validators exiting...")
 

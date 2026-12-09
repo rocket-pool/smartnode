@@ -5,6 +5,8 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/moby/moby/client"
@@ -42,36 +44,38 @@ type setUseLatestDelegate struct {
 }
 
 // Create distribute minipools task
-func newSetUseLatestDelegate(c *cli.Command, logger log.ColorLogger) (*setUseLatestDelegate, error) {
+const setUseLatestDelegateColor = color.FgBlue
+
+func (t *setUseLatestDelegate) init(c *cli.Command) error {
+	logger := log.NewColorLogger(setUseLatestDelegateColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
 
 	startTime := time.Now()
 
-	// Return task
-	return &setUseLatestDelegate{
+	*t = setUseLatestDelegate{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -84,12 +88,12 @@ func newSetUseLatestDelegate(c *cli.Command, logger log.ColorLogger) (*setUseLat
 		maxPriorityFee: gas.maxPriorityFee,
 		gasLimit:       0,
 		startTime:      startTime,
-	}, nil
-
+	}
+	return nil
 }
 
 // Distribute minipools
-func (t *setUseLatestDelegate) run(state *state.NetworkStateIndex) error {
+func (t *setUseLatestDelegate) Run(state *state.NetworkStateIndex) error {
 	// Log
 	t.log.Println("Checking for minipools to set use latest delegate...")
 

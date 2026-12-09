@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
@@ -48,23 +50,26 @@ type defendPdaoProps struct {
 	intervalSize *big.Int
 }
 
-func newDefendPdaoProps(c *cli.Command, logger log.ColorLogger) (*defendPdaoProps, error) {
+const defendPdaoPropsColor = color.FgYellow
+
+func (t *defendPdaoProps) init(c *cli.Command) error {
+	logger := log.NewColorLogger(defendPdaoPropsColor)
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
@@ -75,17 +80,16 @@ func newDefendPdaoProps(c *cli.Command, logger log.ColorLogger) (*defendPdaoProp
 	// Get the node account
 	account, err := w.GetNodeAccount()
 	if err != nil {
-		return nil, fmt.Errorf("error getting node account: %w", err)
+		return fmt.Errorf("error getting node account: %w", err)
 	}
 
 	// Make a proposal manager
 	propMgr, err := proposals.NewProposalManager(&logger, cfg, rp, bc)
 	if err != nil {
-		return nil, fmt.Errorf("error creating proposal manager: %w", err)
+		return fmt.Errorf("error creating proposal manager: %w", err)
 	}
 
-	// Return task
-	return &defendPdaoProps{
+	*t = defendPdaoProps{
 		c:                c,
 		log:              &logger,
 		cfg:              cfg,
@@ -101,11 +105,12 @@ func newDefendPdaoProps(c *cli.Command, logger log.ColorLogger) (*defendPdaoProp
 		lastScannedBlock: nil,
 
 		intervalSize: intervalSize,
-	}, nil
+	}
+	return nil
 }
 
 // Defend pDAO proposals
-func (t *defendPdaoProps) run(state *state.NetworkStateIndex) error {
+func (t *defendPdaoProps) Run(state *state.NetworkStateIndex) error {
 	// Log
 	t.log.Println("Checking for Protocol DAO proposal challenges to defend...")
 

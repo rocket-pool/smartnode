@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math/big"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	coretypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/moby/moby/client"
@@ -40,34 +42,36 @@ type defendChallengeExit struct {
 }
 
 // Create stake megapool validator task
-func newDefendChallengeExit(c *cli.Command, logger log.ColorLogger) (*defendChallengeExit, error) {
+const defendChallengeExitColor = color.FgHiGreen
+
+func (t *defendChallengeExit) init(c *cli.Command) error {
+	logger := log.NewColorLogger(defendChallengeExitColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
 
-	// Return task
-	return &defendChallengeExit{
+	*t = defendChallengeExit{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -79,12 +83,12 @@ func newDefendChallengeExit(c *cli.Command, logger log.ColorLogger) (*defendChal
 		maxFee:         gas.maxFee,
 		maxPriorityFee: gas.maxPriorityFee,
 		gasLimit:       0,
-	}, nil
-
+	}
+	return nil
 }
 
 // Prestake megapool validator
-func (t *defendChallengeExit) run(state *state.NetworkStateIndex) error {
+func (t *defendChallengeExit) Run(state *state.NetworkStateIndex) error {
 	// Log
 	t.log.Println("Checking for validators with an incorrect exit challenge ...")
 

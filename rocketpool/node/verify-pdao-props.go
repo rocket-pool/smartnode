@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
@@ -62,6 +64,7 @@ type challengeArtifactChecker interface {
 }
 
 type verifyPdaoProps struct {
+	disabled            bool
 	c                   *cli.Command
 	log                 *log.ColorLogger
 	cfg                 *config.RocketPoolConfig
@@ -82,23 +85,33 @@ type verifyPdaoProps struct {
 	intervalSize *big.Int
 }
 
-func newVerifyPdaoProps(c *cli.Command, logger log.ColorLogger) (*verifyPdaoProps, error) {
+const verifyPdaoPropsColor = color.FgYellow
+
+func (t *verifyPdaoProps) init(c *cli.Command) error {
+	logger := log.NewColorLogger(verifyPdaoPropsColor)
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
+
+	// Make sure the user opted into this duty
+	if !cfg.Smartnode.VerifyProposals.Value.(bool) {
+		t.disabled = true
+		return nil
+	}
+
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gas := loadAutoTxGas(cfg, &logger)
@@ -109,17 +122,16 @@ func newVerifyPdaoProps(c *cli.Command, logger log.ColorLogger) (*verifyPdaoProp
 	// Get the node account
 	account, err := w.GetNodeAccount()
 	if err != nil {
-		return nil, fmt.Errorf("error getting node account: %w", err)
+		return fmt.Errorf("error getting node account: %w", err)
 	}
 
 	// Make a proposal manager
 	propMgr, err := proposals.NewProposalManager(&logger, cfg, rp, bc)
 	if err != nil {
-		return nil, fmt.Errorf("error creating proposal manager: %w", err)
+		return fmt.Errorf("error creating proposal manager: %w", err)
 	}
 
-	// Return task
-	return &verifyPdaoProps{
+	*t = verifyPdaoProps{
 		c:                   c,
 		log:                 &logger,
 		cfg:                 cfg,
@@ -137,7 +149,8 @@ func newVerifyPdaoProps(c *cli.Command, logger log.ColorLogger) (*verifyPdaoProp
 		rootSubmissionCache: map[uint64]map[uint64]*protocol.RootSubmitted{},
 
 		intervalSize: intervalSize,
-	}, nil
+	}
+	return nil
 }
 
 // liveProposalNodeGetter uses on-chain calls to fetch proposal tree nodes.
@@ -191,7 +204,11 @@ func (c *liveChallengeArtifactChecker) CheckForChallengeableArtifacts(event prot
 }
 
 // Verify pDAO proposals
-func (t *verifyPdaoProps) run(state *state.NetworkStateIndex) error {
+func (t *verifyPdaoProps) Run(state *state.NetworkStateIndex) error {
+	if t.disabled {
+		return nil
+	}
+
 	// Log
 	t.log.Println("Checking for Protocol DAO proposals to challenge...")
 

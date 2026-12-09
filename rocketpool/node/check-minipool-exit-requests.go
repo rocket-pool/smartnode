@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/fatih/color"
+
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/moby/moby/client"
@@ -55,28 +57,31 @@ type checkMinipoolExitRequests struct {
 }
 
 // Create check minipool exit requests task
-func newCheckMinipoolExitRequests(c *cli.Command, logger log.ColorLogger) (*checkMinipoolExitRequests, error) {
+const checkMinipoolExitRequestsColor = color.FgHiCyan
+
+func (t *checkMinipoolExitRequests) init(c *cli.Command) error {
+	logger := log.NewColorLogger(checkMinipoolExitRequestsColor)
 
 	// Get services
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w, err := services.GetWallet(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rp, err := services.GetRocketPool(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	d, err := services.GetDocker(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	bc, err := services.GetBeaconClient(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	gasThreshold := cfg.Smartnode.AutoTxGasThreshold.Value.(float64)
@@ -103,11 +108,10 @@ func newCheckMinipoolExitRequests(c *cli.Command, logger log.ColorLogger) (*chec
 	// Get the event log interval
 	eventLogInterval, err := cfg.GetEventLogInterval()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Return task
-	return &checkMinipoolExitRequests{
+	*t = checkMinipoolExitRequests{
 		c:              c,
 		log:            logger,
 		cfg:            cfg,
@@ -120,12 +124,12 @@ func newCheckMinipoolExitRequests(c *cli.Command, logger log.ColorLogger) (*chec
 		maxPriorityFee: priorityFee,
 		gasLimit:       0,
 		intervalSize:   big.NewInt(int64(eventLogInterval)),
-	}, nil
-
+	}
+	return nil
 }
 
 // Check for minipool validators that did not respond to an exit request
-func (t *checkMinipoolExitRequests) run(state *state.NetworkStateIndex) error {
+func (t *checkMinipoolExitRequests) Run(state *state.NetworkStateIndex) error {
 	// Check if Saturn 2 is deployed
 	if !state.Saturn2Deployed {
 		t.log.Println("Saturn 2 is not deployed, skipping minipool exit requests check.")
