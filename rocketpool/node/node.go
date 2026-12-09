@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"net/http"
 	"os"
 	"os/signal"
@@ -11,6 +10,25 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/rocket-pool/smartnode/rocketpool/node/checkmegapoolexitrequeststask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/checkminipoolexitrequeststask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/checkportconnectivitytask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/defendchallengeexittask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/defendchallengeperformancetask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/defendpdaopropstask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/distributeminipoolstask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/downloadrewardstreestask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/managefeerecipienttask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/notifyfinalbalancetask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/notifyvalidatorexittask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/prestakemegapoolvalidatortask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/provisionexpressticketstask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/setlatestdelegatetask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/stakemegapoolvalidatortask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/validateprestakedvalidatorstask"
+	"github.com/rocket-pool/smartnode/rocketpool/node/verifypdaopropstask"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
@@ -41,9 +59,6 @@ var (
 
 const (
 	MaxConcurrentEth1Requests = 200
-
-	// Keep exit requests in the scan for seven days after the cooperative phase.
-	exitRequestEnforcementWindow = 7 * 24 * time.Hour
 
 	MetricsColor        = color.FgHiYellow
 	ErrorColor          = color.FgRed
@@ -225,7 +240,7 @@ func run(c *cli.Command) error {
 				if err := t.Run(state); err != nil {
 					errorLog.Println(err)
 				}
-				if !sleepWithContext(ctx, taskCooldown) {
+				if !sleepWithContext(ctx, t.GetCooldown()) {
 					return
 				}
 			}
@@ -304,12 +319,6 @@ func loadConfig(c *cli.Command) (*config.RocketPoolConfig, error) {
 	return cfg, nil
 }
 
-// task is a node duty run on every pass of the task loop.
-type task interface {
-	init(c *cli.Command) error
-	Run(state *state.NetworkStateIndex) error
-}
-
 // nodeDaemon holds the services and tasks the node daemon needs once startup
 // has completed.
 type nodeDaemon struct {
@@ -319,7 +328,7 @@ type nodeDaemon struct {
 	isObserveMode   bool
 	stateProvider   state.NetworkStateProvider
 
-	tasks []task
+	tasks []task.Task
 }
 
 // newNodeDaemon waits for the clients, wallet and node registration, then
@@ -395,27 +404,27 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 	}
 
 	// Initialize tasks, in the order they run
-	d.tasks = []task{
-		&manageFeeRecipient{},
-		&defendChallengeExit{},
-		&defendChallengePerformance{},
-		&downloadRewardsTrees{},
-		&defendPdaoProps{},
-		&verifyPdaoProps{},
-		&prestakeMegapoolValidator{},
-		&validatePrestakedValidators{},
-		&stakeMegapoolValidator{},
-		&notifyValidatorExit{},
-		&notifyFinalBalance{},
-		&checkMinipoolExitRequests{},
-		&checkMegapoolExitRequests{},
-		&provisionExpress{},
-		&distributeMinipools{},
-		&setUseLatestDelegate{},
-		&checkPortConnectivity{},
+	d.tasks = []task.Task{
+		&managefeerecipienttask.Task{},
+		&defendchallengeexittask.Task{},
+		&defendchallengeperformancetask.Task{},
+		&downloadrewardstreestask.Task{},
+		&defendpdaopropstask.Task{},
+		&verifypdaopropstask.Task{},
+		&prestakemegapoolvalidatortask.Task{},
+		&validateprestakedvalidatorstask.Task{},
+		&stakemegapoolvalidatortask.Task{},
+		&notifyvalidatorexittask.Task{},
+		&notifyfinalbalancetask.Task{},
+		&checkminipoolexitrequeststask.Task{},
+		&checkmegapoolexitrequeststask.Task{},
+		&provisionexpressticketstask.Task{},
+		&distributeminipoolstask.Task{},
+		&setlatestdelegatetask.Task{},
+		&checkportconnectivitytask.Task{},
 	}
 	for _, t := range d.tasks {
-		if err := t.init(c); err != nil {
+		if err := t.Init(c); err != nil {
 			return nil, err
 		}
 	}
@@ -521,21 +530,4 @@ func updateNetworkState(m state.NetworkStateProvider, log *log.ColorLogger, node
 		return nil, fmt.Errorf("error updating network state: %w", err)
 	}
 	return state, nil
-}
-
-// Checks if the user-inputted priorityFee is greater than the oracle based maxFee
-// If so, return the min(priorityFee, 25% of the oracle based maxFee)
-func GetPriorityFee(priorityFee *big.Int, maxFee *big.Int) *big.Int {
-	// Check if priorityFee is less than maxFee
-	if priorityFee.Cmp(maxFee) < 0 {
-		return priorityFee
-	}
-
-	quarterMaxFee := new(big.Int).Div(maxFee, big.NewInt(4))
-
-	// Gets the min(priorityFee, 25% of the oracle based maxFee)
-	if priorityFee.Cmp(quarterMaxFee) < 0 {
-		return priorityFee
-	}
-	return quarterMaxFee
 }
