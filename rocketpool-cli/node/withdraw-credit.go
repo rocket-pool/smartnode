@@ -2,14 +2,12 @@ package node
 
 import (
 	"fmt"
-	"math/big"
-	"strconv"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func nodeWithdrawCredit(amount string, yes bool) error {
@@ -27,13 +25,13 @@ func nodeWithdrawCredit(amount string, yes bool) error {
 		return err
 	}
 
-	if status.CreditBalance.Cmp(big.NewInt(0)) == 0 {
+	if status.CreditBalance.IsZero() {
 		fmt.Println("You have no credit to withdraw.")
 		return nil
 	}
 
 	// Get withdrawal amount
-	var amountWei *big.Int
+	var amountWei units.Wei
 	if amount == "max" {
 
 		// Set amount to maximum withdrawable amount
@@ -42,28 +40,28 @@ func nodeWithdrawCredit(amount string, yes bool) error {
 	} else if amount != "" {
 
 		// Parse amount
-		withdrawalAmount, err := strconv.ParseFloat(amount, 64)
+		withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("withdrawal amount", amount)
 		if err != nil {
-			return fmt.Errorf("Invalid withdrawal amount '%s': %w", amount, err)
+			return err
 		}
-		amountWei = math.EthToWei(withdrawalAmount)
+		amountWei = withdrawalAmount.ToWei()
 
 	} else {
 
 		// Get maximum withdrawable amount
 		maxAmount := status.CreditBalance
 		// Prompt for maximum amount
-		if prompt.Confirm("You have %.6f ETH of credit that you can withdraw, receiving the equivalent amount in rETH on the node withdrawal address (%s).\n\n Would you like to withdraw the maximum amount of credit?", math.RoundDown(math.WeiToEth(maxAmount), 6), status.PrimaryWithdrawalAddress) {
+		if prompt.Confirm("You have %s ETH of credit that you can withdraw, receiving the equivalent amount in rETH on the node withdrawal address (%s).\n\n Would you like to withdraw the maximum amount of credit?", maxAmount.ToEth(), status.PrimaryWithdrawalAddress) {
 			amountWei = maxAmount
 		} else {
 
 			// Prompt for custom amount
 			inputAmount := prompt.Prompt("Please enter an amount of ETH credit to withdraw:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-			withdrawalAmount, err := strconv.ParseFloat(inputAmount, 64)
+			withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("withdrawal amount", inputAmount)
 			if err != nil {
-				return fmt.Errorf("Invalid withdrawal amount '%s': %w", inputAmount, err)
+				return err
 			}
-			amountWei = math.EthToWei(withdrawalAmount)
+			amountWei = withdrawalAmount.ToWei()
 
 		}
 
@@ -88,7 +86,7 @@ func nodeWithdrawCredit(amount string, yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to withdraw %.6f of credit?", math.RoundDown(math.WeiToEth(amountWei), 6)) {
+	if prompt.Declined(yes, "Are you sure you want to withdraw %s of credit?", amountWei.ToEth()) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -106,7 +104,7 @@ func nodeWithdrawCredit(amount string, yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully withdrew %.6f credit. The equivalent amount of rETH has been transferred to the node withdrawal address (%s).\n", math.RoundDown(math.WeiToEth(amountWei), 6), status.PrimaryWithdrawalAddress)
+	fmt.Printf("Successfully withdrew %s credit. The equivalent amount of rETH has been transferred to the node withdrawal address (%s).\n", amountWei.ToEth(), status.PrimaryWithdrawalAddress)
 	return nil
 
 }

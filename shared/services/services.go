@@ -13,8 +13,8 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/shared/math"
 	rpSettings "github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
@@ -237,22 +237,23 @@ func getAddressManager(cfg *config.RocketPoolConfig) *wallet.AddressManager {
 }
 
 func getWallet(c *cli.Command, cfg *config.RocketPoolConfig, pm *passwords.PasswordManager, am *wallet.AddressManager, ignoreMasquerade bool) (wallet.Wallet, error) {
-	var maxFee *big.Int
-	maxFeeFloat := c.Root().Float64("maxFee")
-	if maxFeeFloat == 0 {
-		maxFeeFloat = cfg.Smartnode.ManualMaxFee.Value.(float64)
+	// The --maxFee and --maxPrioFee flags take precedence over the config file
+	maxFeeGwei, err := gweiFlagOrDefault(c, "maxFee", cfg.Smartnode.GetManualMaxFee())
+	if err != nil {
+		return nil, err
 	}
-	if maxFeeFloat != 0 {
-		maxFee = math.GweiToWei(maxFeeFloat)
+	var maxFee *big.Int
+	if maxFeeGwei.IsPositive() {
+		maxFee = maxFeeGwei.ToWei().BigInt()
 	}
 
-	var maxPriorityFee *big.Int
-	maxPriorityFeeFloat := c.Root().Float64("maxPrioFee")
-	if maxPriorityFeeFloat == 0 {
-		maxPriorityFeeFloat = cfg.Smartnode.PriorityFee.Value.(float64)
+	maxPriorityFeeGwei, err := gweiFlagOrDefault(c, "maxPrioFee", cfg.Smartnode.GetPriorityFee())
+	if err != nil {
+		return nil, err
 	}
-	if maxPriorityFeeFloat != 0 {
-		maxPriorityFee = math.GweiToWei(maxPriorityFeeFloat)
+	var maxPriorityFee *big.Int
+	if maxPriorityFeeGwei.IsPositive() {
+		maxPriorityFee = maxPriorityFeeGwei.ToWei().BigInt()
 	}
 
 	chainId := cfg.Smartnode.GetChainID()
@@ -376,4 +377,23 @@ func getBeaconClient(c *cli.Command, cfg *config.RocketPoolConfig) (*BeaconClien
 		}
 	})
 	return bcManager, err
+}
+
+// Get a gwei amount from a root flag, or the default if the flag is unset or zero
+func gweiFlagOrDefault(c *cli.Command, name string, def units.Gwei) (units.Gwei, error) {
+	raw := c.Root().String(name)
+	if raw == "" {
+		return def, nil
+	}
+	value, err := units.ParseGwei(raw)
+	if err != nil {
+		return units.Gwei{}, fmt.Errorf("invalid --%s '%s': %w", name, raw, err)
+	}
+	if value.IsNegative() {
+		return units.Gwei{}, fmt.Errorf("invalid --%s '%s': must not be negative", name, raw)
+	}
+	if value.IsZero() {
+		return def, nil
+	}
+	return value, nil
 }

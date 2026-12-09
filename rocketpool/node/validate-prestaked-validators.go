@@ -27,6 +27,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/types/eth2/generic"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const (
@@ -55,7 +56,7 @@ type validatePrestakedValidators struct {
 	w              wallet.Wallet
 	rp             *rocketpool.RocketPool
 	bc             beacon.Client
-	gasThreshold   float64
+	gasThreshold   units.Gwei
 	maxFee         *big.Int
 	maxPriorityFee *big.Int
 	gasLimit       uint64
@@ -88,7 +89,7 @@ func newValidatePrestakedValidators(c *cli.Command, logger log.ColorLogger) (*va
 		w:              w,
 		rp:             rp,
 		bc:             bc,
-		gasThreshold:   gas.thresholdGwei,
+		gasThreshold:   gas.threshold,
 		maxFee:         gas.maxFee,
 		maxPriorityFee: gas.maxPriorityFee,
 		gasLimit:       0,
@@ -221,7 +222,7 @@ func (t *validatePrestakedValidators) challenge(info megapool.ValidatorPrestakeI
 			return false, err
 		}
 	}
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, maxFee, t.gasLimit) {
+	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
 		return false, nil
 	}
 	opts.GasFeeCap = maxFee
@@ -309,7 +310,7 @@ func (t *validatePrestakedValidators) dissolvePendingDeposit(info megapool.Valid
 			return false, err
 		}
 	}
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, maxFee, t.gasLimit) {
+	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
 		return false, nil
 	}
 	opts.GasFeeCap = maxFee
@@ -411,7 +412,7 @@ func (t *validatePrestakedValidators) upgradeExpiredDelegate(megapoolAddress com
 			return false, err
 		}
 	}
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, maxFee, t.gasLimit) {
+	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
 		return false, nil
 	}
 	opts.GasFeeCap = maxFee

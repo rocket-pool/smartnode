@@ -1,10 +1,14 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
 	"strconv"
+	"strings"
+
+	"github.com/shopspring/decimal"
 )
 
 // A parameter that can be configured by the user
@@ -15,6 +19,7 @@ type Parameter struct {
 	Type                  ParameterType      `yaml:"type,omitempty"`
 	Default               map[Network]any    `yaml:"default,omitempty"`
 	MaxLength             int                `yaml:"maxLength,omitempty"`
+	DecimalPlaces         int32              `yaml:"decimalPlaces,omitempty"` // For ParameterType_Decimal: the maximum number of decimal places a value may have
 	Regex                 string             `yaml:"regex,omitempty"`
 	Advanced              bool               `yaml:"advanced,omitempty"`
 	AffectsContainers     []ContainerID      `yaml:"affectsContainers,omitempty"`
@@ -49,7 +54,7 @@ func (param *Parameter) ChangeNetwork(oldNetwork Network, newNetwork Network) {
 	}
 
 	// If the old value matches the old default, replace it with the new default
-	if currentValue == oldDefault {
+	if valuesEqual(currentValue, oldDefault) {
 		param.Value = newDefault
 	}
 
@@ -129,8 +134,17 @@ func (param *Parameter) Deserialize(serializedParams map[string]string, network 
 				param.Value = reflect.ValueOf(value).Convert(paramType).Interface()
 			}
 		}
-	case ParameterType_Float:
-		param.Value, err = strconv.ParseFloat(value, 64)
+	case ParameterType_Decimal:
+		// Values saved by older versions were floats and may carry binary noise
+		// (e.g. 0.30000000000000004), so round to the supported precision on load
+		// rather than refusing to load the config. User input is checked strictly
+		// by ParseDecimal.
+		var d decimal.Decimal
+		d, err = decimal.NewFromString(strings.TrimSpace(value))
+		if err == nil && d.IsNegative() {
+			err = errors.New("value must not be negative")
+		}
+		param.Value = d.Round(param.DecimalPlaces)
 	}
 
 	if err != nil {
@@ -177,4 +191,35 @@ func (param *Parameter) UpdateDescription(network Network) {
 // Required for fmt.Sprint (and therefore text/template) to print the parameter correctly.
 func (param *Parameter) String() string {
 	return fmt.Sprint(param.Value)
+}
+
+// ParseDecimal parses user input for a ParameterType_Decimal parameter. It
+// rejects negative values and values with more than DecimalPlaces decimal places.
+func (param *Parameter) ParseDecimal(value string) (decimal.Decimal, error) {
+	d, err := decimal.NewFromString(strings.TrimSpace(value))
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("[%s] is not a valid number", value)
+	}
+	if d.IsNegative() {
+		return decimal.Zero, fmt.Errorf("[%s] must not be negative", value)
+	}
+	if !d.Equal(d.Truncate(param.DecimalPlaces)) {
+		return decimal.Zero, fmt.Errorf("[%s] has too many decimal places (at most %d allowed)", value, param.DecimalPlaces)
+	}
+	return d, nil
+}
+
+// DecimalValue returns the value of a ParameterType_Decimal parameter.
+// It panics if the parameter holds any other type of value.
+func (param *Parameter) DecimalValue() decimal.Decimal {
+	return param.Value.(decimal.Decimal)
+}
+
+// Compare two parameter values. decimal.Decimal holds a pointer, so it can't be compared with ==.
+func valuesEqual(a, b any) bool {
+	if da, ok := a.(decimal.Decimal); ok {
+		db, ok := b.(decimal.Decimal)
+		return ok && da.Equal(db)
+	}
+	return a == b
 }

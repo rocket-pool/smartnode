@@ -2,7 +2,6 @@ package rocketpool
 
 import (
 	"fmt"
-	"math/big"
 	"net/url"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getVoteDirectionString(direction types.VoteDirection) string {
@@ -136,26 +136,26 @@ func (c *Client) PDAOGetRewardsPercentages() (api.PDAOGetRewardsPercentagesRespo
 }
 
 // Check whether the node can propose new RPL rewards allocation percentages
-func (c *Client) PDAOCanProposeRewardsPercentages(node *big.Int, odao *big.Int, pdao *big.Int) (api.PDAOCanProposeRewardsPercentagesResponse, error) {
+func (c *Client) PDAOCanProposeRewardsPercentages(node units.Ratio, odao units.Ratio, pdao units.Ratio) (api.PDAOCanProposeRewardsPercentagesResponse, error) {
 	return c.callAPI[api.PDAOCanProposeRewardsPercentagesResponse]("GET", "/api/pdao/can-propose-rewards-percentages", url.Values{
-		"node": {node.String()},
-		"odao": {odao.String()},
-		"pdao": {pdao.String()},
+		"node": {node.ToWei().String()},
+		"odao": {odao.ToWei().String()},
+		"pdao": {pdao.ToWei().String()},
 	}, "Could not get protocol DAO can-propose-rewards-percentages")
 }
 
 // Propose new RPL rewards allocation percentages
-func (c *Client) PDAOProposeRewardsPercentages(node *big.Int, odao *big.Int, pdao *big.Int, blockNumber uint32) (api.ProposePDAOSettingResponse, error) {
+func (c *Client) PDAOProposeRewardsPercentages(node units.Ratio, odao units.Ratio, pdao units.Ratio, blockNumber uint32) (api.ProposePDAOSettingResponse, error) {
 	return c.callAPI[api.ProposePDAOSettingResponse]("POST", "/api/pdao/propose-rewards-percentages", url.Values{
-		"node":        {node.String()},
-		"odao":        {odao.String()},
-		"pdao":        {pdao.String()},
+		"node":        {node.ToWei().String()},
+		"odao":        {odao.ToWei().String()},
+		"pdao":        {pdao.ToWei().String()},
 		"blockNumber": {strconv.FormatUint(uint64(blockNumber), 10)},
 	}, "Could not get protocol DAO propose-rewards-percentages")
 }
 
 // Check whether the node can propose a one-time spend of the Protocol DAO's treasury
-func (c *Client) PDAOCanProposeOneTimeSpend(invoiceID string, recipient common.Address, amount *big.Int, customMessage string) (api.PDAOCanProposeOneTimeSpendResponse, error) {
+func (c *Client) PDAOCanProposeOneTimeSpend(invoiceID string, recipient common.Address, amount units.Wei, customMessage string) (api.PDAOCanProposeOneTimeSpendResponse, error) {
 	return c.callAPI[api.PDAOCanProposeOneTimeSpendResponse]("GET", "/api/pdao/can-propose-one-time-spend", url.Values{
 		"invoiceId":     {invoiceID},
 		"recipient":     {recipient.Hex()},
@@ -165,7 +165,7 @@ func (c *Client) PDAOCanProposeOneTimeSpend(invoiceID string, recipient common.A
 }
 
 // Propose a one-time spend of the Protocol DAO's treasury
-func (c *Client) PDAOProposeOneTimeSpend(invoiceID string, recipient common.Address, amount *big.Int, blockNumber uint32, customMessage string) (api.PDAOProposeOneTimeSpendResponse, error) {
+func (c *Client) PDAOProposeOneTimeSpend(invoiceID string, recipient common.Address, amount units.Wei, blockNumber uint32, customMessage string) (api.PDAOProposeOneTimeSpendResponse, error) {
 	return c.callAPI[api.PDAOProposeOneTimeSpendResponse]("POST", "/api/pdao/propose-one-time-spend", url.Values{
 		"invoiceId":     {invoiceID},
 		"recipient":     {recipient.Hex()},
@@ -176,7 +176,7 @@ func (c *Client) PDAOProposeOneTimeSpend(invoiceID string, recipient common.Addr
 }
 
 // Check whether the node can propose a recurring spend of the Protocol DAO's treasury
-func (c *Client) PDAOCanProposeRecurringSpend(contractName string, recipient common.Address, amountPerPeriod *big.Int, periodLength time.Duration, startTime time.Time, numberOfPeriods uint64, customMessage string) (api.PDAOCanProposeRecurringSpendResponse, error) {
+func (c *Client) PDAOCanProposeRecurringSpend(contractName string, recipient common.Address, amountPerPeriod units.Wei, periodLength time.Duration, startTime time.Time, numberOfPeriods uint64, customMessage string) (api.PDAOCanProposeRecurringSpendResponse, error) {
 	return c.callAPI[api.PDAOCanProposeRecurringSpendResponse]("GET", "/api/pdao/can-propose-recurring-spend", url.Values{
 		"contractName":    {contractName},
 		"recipient":       {recipient.Hex()},
@@ -189,7 +189,7 @@ func (c *Client) PDAOCanProposeRecurringSpend(contractName string, recipient com
 }
 
 // Propose a recurring spend of the Protocol DAO's treasury
-func (c *Client) PDAOProposeRecurringSpend(contractName string, recipient common.Address, amountPerPeriod *big.Int, periodLength time.Duration, startTime time.Time, numberOfPeriods uint64, blockNumber uint32, customMessage string) (api.PDAOProposeRecurringSpendResponse, error) {
+func (c *Client) PDAOProposeRecurringSpend(contractName string, recipient common.Address, amountPerPeriod units.Wei, periodLength time.Duration, startTime time.Time, numberOfPeriods uint64, blockNumber uint32, customMessage string) (api.PDAOProposeRecurringSpendResponse, error) {
 	return c.callAPI[api.PDAOProposeRecurringSpendResponse]("POST", "/api/pdao/propose-recurring-spend", url.Values{
 		"contractName":    {contractName},
 		"recipient":       {recipient.Hex()},
@@ -203,7 +203,7 @@ func (c *Client) PDAOProposeRecurringSpend(contractName string, recipient common
 }
 
 // Check whether the node can propose an update to an existing recurring spend plan
-func (c *Client) PDAOCanProposeRecurringSpendUpdate(contractName string, recipient common.Address, amountPerPeriod *big.Int, periodLength time.Duration, numberOfPeriods uint64, customMessage string) (api.PDAOCanProposeRecurringSpendUpdateResponse, error) {
+func (c *Client) PDAOCanProposeRecurringSpendUpdate(contractName string, recipient common.Address, amountPerPeriod units.Wei, periodLength time.Duration, numberOfPeriods uint64, customMessage string) (api.PDAOCanProposeRecurringSpendUpdateResponse, error) {
 	return c.callAPI[api.PDAOCanProposeRecurringSpendUpdateResponse]("GET", "/api/pdao/can-propose-recurring-spend-update", url.Values{
 		"contractName":    {contractName},
 		"recipient":       {recipient.Hex()},
@@ -215,7 +215,7 @@ func (c *Client) PDAOCanProposeRecurringSpendUpdate(contractName string, recipie
 }
 
 // Propose an update to an existing recurring spend plan
-func (c *Client) PDAOProposeRecurringSpendUpdate(contractName string, recipient common.Address, amountPerPeriod *big.Int, periodLength time.Duration, numberOfPeriods uint64, blockNumber uint32, customMessage string) (api.PDAOProposeRecurringSpendUpdateResponse, error) {
+func (c *Client) PDAOProposeRecurringSpendUpdate(contractName string, recipient common.Address, amountPerPeriod units.Wei, periodLength time.Duration, numberOfPeriods uint64, blockNumber uint32, customMessage string) (api.PDAOProposeRecurringSpendUpdateResponse, error) {
 	return c.callAPI[api.PDAOProposeRecurringSpendUpdateResponse]("POST", "/api/pdao/propose-recurring-spend-update", url.Values{
 		"contractName":    {contractName},
 		"recipient":       {recipient.Hex()},

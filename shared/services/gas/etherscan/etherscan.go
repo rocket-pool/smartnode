@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/goccy/go-json"
+	"github.com/shopspring/decimal"
+
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const gasOracleUrl string = "https://api.etherscan.io/v2/api?chainid=1&module=gastracker&action=gasoracle"
@@ -19,9 +21,9 @@ type gasOracleResponse struct {
 }
 
 type GasFeeSuggestion struct {
-	SlowGwei     float64
-	StandardGwei float64
-	FastGwei     float64
+	SlowGwei     units.Gwei
+	StandardGwei units.Gwei
+	FastGwei     units.Gwei
 }
 
 // Get gas prices
@@ -76,28 +78,35 @@ func GetGasPrices() (GasFeeSuggestion, error) {
 		return GasFeeSuggestion{}, fmt.Errorf("Could not decode Etherscan gas oracle result: %w", err)
 	}
 
-	safeGasPriceFloat, err := strconv.ParseFloat(result.SafeGasPrice, 64)
+	slow, err := parseGasPrice("SafeGasPrice", result.SafeGasPrice)
 	if err != nil {
-		return GasFeeSuggestion{}, fmt.Errorf("invalid SafeGasPrice: %v", err)
+		return GasFeeSuggestion{}, err
 	}
-
-	proposeGasPriceFloat, err := strconv.ParseFloat(result.ProposeGasPrice, 64)
+	standard, err := parseGasPrice("ProposeGasPrice", result.ProposeGasPrice)
 	if err != nil {
-		return GasFeeSuggestion{}, fmt.Errorf("invalid ProposeGasPrice: %v", err)
+		return GasFeeSuggestion{}, err
 	}
-
-	fastGasPriceFloat, err := strconv.ParseFloat(result.FastGasPrice, 64)
+	fast, err := parseGasPrice("FastGasPrice", result.FastGasPrice)
 	if err != nil {
-		return GasFeeSuggestion{}, fmt.Errorf("invalid FastGasPrice: %v", err)
+		return GasFeeSuggestion{}, err
 	}
 
 	suggestion := GasFeeSuggestion{
-		SlowGwei:     safeGasPriceFloat,
-		StandardGwei: proposeGasPriceFloat,
-		FastGwei:     fastGasPriceFloat,
+		SlowGwei:     slow,
+		StandardGwei: standard,
+		FastGwei:     fast,
 	}
 
 	// Return
 	return suggestion, nil
 
+}
+
+// parseGasPrice parses a gwei price from the oracle exactly, rounded to a whole wei.
+func parseGasPrice(name string, value string) (units.Gwei, error) {
+	price, err := decimal.NewFromString(value)
+	if err != nil {
+		return units.Gwei{}, fmt.Errorf("invalid %s: %w", name, err)
+	}
+	return units.Gwei{Decimal: price}.ToWei().ToGwei(), nil
 }

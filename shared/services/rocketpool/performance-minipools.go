@@ -8,6 +8,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func challengeMinipoolValues(addresses []common.Address, start uint64, participation []*big.Int) url.Values {
@@ -30,7 +31,7 @@ func (c *Client) CanChallengeMinipoolPerformance(addresses []common.Address, sta
 // against a same-node minipool list. This call has no client-side
 // deadline because the transaction requires downloading a beacon state to
 // build the slot proof.
-func (c *Client) ChallengeMinipoolPerformance(addresses []common.Address, startEpoch uint64, participation []*big.Int, maxBond *big.Int) (api.ChallengeMegapoolPerformanceResponse, error) {
+func (c *Client) ChallengeMinipoolPerformance(addresses []common.Address, startEpoch uint64, participation []*big.Int, maxBond units.Wei) (api.ChallengeMegapoolPerformanceResponse, error) {
 	values := challengeMinipoolValues(addresses, startEpoch, participation)
 	values.Set("maxBond", maxBond.String())
 	return c.callAPICtx[api.ChallengeMegapoolPerformanceResponse](context.Background(), "POST", "/api/minipool/challenge-performance", values, "Could not challenge minipool performance")

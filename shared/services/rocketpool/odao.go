@@ -8,6 +8,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Get oracle DAO status
@@ -17,17 +18,7 @@ func (c *Client) TNDAOStatus() (api.TNDAOStatusResponse, error) {
 
 // Get oracle DAO members
 func (c *Client) TNDAOMembers() (api.TNDAOMembersResponse, error) {
-	response, err := c.callAPI[api.TNDAOMembersResponse]("GET", "/api/odao/members", nil, "Could not get oracle DAO members")
-	if err != nil {
-		return response, err
-	}
-	for i := 0; i < len(response.Members); i++ {
-		member := &response.Members[i]
-		if member.RPLBondAmount == nil {
-			member.RPLBondAmount = big.NewInt(0)
-		}
-	}
-	return response, nil
+	return c.callAPI[api.TNDAOMembersResponse]("GET", "/api/odao/members", nil, "Could not get oracle DAO members")
 }
 
 // Get oracle DAO proposals
@@ -69,7 +60,7 @@ func (c *Client) ProposeLeaveTNDAO() (api.ProposeTNDAOLeaveResponse, error) {
 }
 
 // Check whether the node can propose kicking a member
-func (c *Client) CanProposeKickFromTNDAO(memberAddress common.Address, fineAmountWei *big.Int) (api.CanProposeTNDAOKickResponse, error) {
+func (c *Client) CanProposeKickFromTNDAO(memberAddress common.Address, fineAmountWei units.Wei) (api.CanProposeTNDAOKickResponse, error) {
 	return c.callAPI[api.CanProposeTNDAOKickResponse]("GET", "/api/odao/can-propose-kick", url.Values{
 		"address":       {memberAddress.Hex()},
 		"fineAmountWei": {fineAmountWei.String()},
@@ -77,7 +68,7 @@ func (c *Client) CanProposeKickFromTNDAO(memberAddress common.Address, fineAmoun
 }
 
 // Propose kicking a member
-func (c *Client) ProposeKickFromTNDAO(memberAddress common.Address, fineAmountWei *big.Int) (api.ProposeTNDAOKickResponse, error) {
+func (c *Client) ProposeKickFromTNDAO(memberAddress common.Address, fineAmountWei units.Wei) (api.ProposeTNDAOKickResponse, error) {
 	return c.callAPI[api.ProposeTNDAOKickResponse]("POST", "/api/odao/propose-kick", url.Values{
 		"address":       {memberAddress.Hex()},
 		"fineAmountWei": {fineAmountWei.String()},
@@ -146,11 +137,11 @@ func (c *Client) LeaveTNDAO(bondRefundAddress common.Address) (api.LeaveTNDAORes
 	return c.callAPI[api.LeaveTNDAOResponse]("POST", "/api/odao/leave", url.Values{"bondRefundAddress": {bondRefundAddress.Hex()}}, "Could not leave oracle DAO")
 }
 
-func (c *Client) CanProposeTNDAOSettingMembersQuorum(quorum float64) (api.CanProposeTNDAOSettingResponse, error) {
-	return c.callAPI[api.CanProposeTNDAOSettingResponse]("GET", "/api/odao/can-propose-members-quorum", url.Values{"quorum": {strconv.FormatFloat(quorum, 'f', -1, 64)}}, "Could not get can propose setting members.quorum")
+func (c *Client) CanProposeTNDAOSettingMembersQuorum(quorum units.Ratio) (api.CanProposeTNDAOSettingResponse, error) {
+	return c.callAPI[api.CanProposeTNDAOSettingResponse]("GET", "/api/odao/can-propose-members-quorum", url.Values{"quorum": {quorum.String()}}, "Could not get can propose setting members.quorum")
 }
 
-func (c *Client) CanProposeTNDAOSettingMembersRplBond(bondAmountWei *big.Int) (api.CanProposeTNDAOSettingResponse, error) {
+func (c *Client) CanProposeTNDAOSettingMembersRplBond(bondAmountWei units.Wei) (api.CanProposeTNDAOSettingResponse, error) {
 	return c.callAPI[api.CanProposeTNDAOSettingResponse]("GET", "/api/odao/can-propose-members-rplbond", url.Values{"bondAmountWei": {bondAmountWei.String()}}, "Could not get can propose setting members.rplbond")
 }
 
@@ -199,11 +190,11 @@ func (c *Client) CanProposeTNDAOSettingBondReductionWindowLength(windowLength ui
 }
 
 // Propose a setting update
-func (c *Client) ProposeTNDAOSettingMembersQuorum(quorum float64) (api.ProposeTNDAOSettingMembersQuorumResponse, error) {
-	return c.callAPI[api.ProposeTNDAOSettingMembersQuorumResponse]("POST", "/api/odao/propose-members-quorum", url.Values{"quorum": {strconv.FormatFloat(quorum, 'f', -1, 64)}}, "Could not propose oracle DAO setting members.quorum")
+func (c *Client) ProposeTNDAOSettingMembersQuorum(quorum units.Ratio) (api.ProposeTNDAOSettingMembersQuorumResponse, error) {
+	return c.callAPI[api.ProposeTNDAOSettingMembersQuorumResponse]("POST", "/api/odao/propose-members-quorum", url.Values{"quorum": {quorum.String()}}, "Could not propose oracle DAO setting members.quorum")
 }
 
-func (c *Client) ProposeTNDAOSettingMembersRplBond(bondAmountWei *big.Int) (api.ProposeTNDAOSettingMembersRplBondResponse, error) {
+func (c *Client) ProposeTNDAOSettingMembersRplBond(bondAmountWei units.Wei) (api.ProposeTNDAOSettingMembersRplBondResponse, error) {
 	return c.callAPI[api.ProposeTNDAOSettingMembersRplBondResponse]("POST", "/api/odao/propose-members-rplbond", url.Values{"bondAmountWei": {bondAmountWei.String()}}, "Could not propose oracle DAO setting members.rplbond")
 }
 
@@ -253,17 +244,7 @@ func (c *Client) ProposeTNDAOSettingBondReductionWindowLength(windowLength uint6
 
 // Get the member settings
 func (c *Client) GetTNDAOMemberSettings() (api.GetTNDAOMemberSettingsResponse, error) {
-	response, err := c.callAPI[api.GetTNDAOMemberSettingsResponse]("GET", "/api/odao/get-member-settings", nil, "Could not get oracle DAO member settings")
-	if err != nil {
-		return response, err
-	}
-	if response.RPLBond == nil {
-		response.RPLBond = big.NewInt(0)
-	}
-	if response.ChallengeCost == nil {
-		response.ChallengeCost = big.NewInt(0)
-	}
-	return response, nil
+	return c.callAPI[api.GetTNDAOMemberSettingsResponse]("GET", "/api/odao/get-member-settings", nil, "Could not get oracle DAO member settings")
 }
 
 // Get the proposal settings
@@ -277,7 +258,7 @@ func (c *Client) GetTNDAOMinipoolSettings() (api.GetTNDAOMinipoolSettingsRespons
 }
 
 // Check whether the node can penalise a megapool
-func (c *Client) CanPenaliseMegapool(megapoolAddress common.Address, block *big.Int, amountWei *big.Int) (api.CanPenaliseMegapoolResponse, error) {
+func (c *Client) CanPenaliseMegapool(megapoolAddress common.Address, block *big.Int, amountWei units.Wei) (api.CanPenaliseMegapoolResponse, error) {
 	return c.callAPI[api.CanPenaliseMegapoolResponse]("GET", "/api/odao/can-penalise-megapool", url.Values{
 		"megapoolAddress": {megapoolAddress.Hex()},
 		"block":           {block.String()},
@@ -286,7 +267,7 @@ func (c *Client) CanPenaliseMegapool(megapoolAddress common.Address, block *big.
 }
 
 // Penalise a megapool
-func (c *Client) PenaliseMegapool(megapoolAddress common.Address, block *big.Int, amountWei *big.Int) (api.RepayDebtResponse, error) {
+func (c *Client) PenaliseMegapool(megapoolAddress common.Address, block *big.Int, amountWei units.Wei) (api.RepayDebtResponse, error) {
 	return c.callAPI[api.RepayDebtResponse]("POST", "/api/odao/penalise-megapool", url.Values{
 		"megapoolAddress": {megapoolAddress.Hex()},
 		"block":           {block.String()},

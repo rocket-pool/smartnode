@@ -3,7 +3,6 @@ package minipool
 import (
 	"bytes"
 	"fmt"
-	"math/big"
 	"sort"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -14,17 +13,18 @@ import (
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const (
-	finalizationThreshold float64 = 8
+	finalizationThresholdEth uint64 = 8
 )
 
-func distributeBalance(minipool string, threshold float64, yes bool) error {
+// A zero threshold disables threshold filtering
+func distributeBalance(minipool string, threshold units.Eth, yes bool) error {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
@@ -44,7 +44,7 @@ func distributeBalance(minipool string, threshold float64, yes bool) error {
 	versionTooLowMinipools := []api.MinipoolBalanceDistributionDetails{}
 	balanceLessThanRefundMinipools := []api.MinipoolBalanceDistributionDetails{}
 	balanceTooBigMinipools := []api.MinipoolBalanceDistributionDetails{}
-	finalizationAmount := math.EthToWei(finalizationThreshold)
+	finalizationAmount := units.NewEth(finalizationThresholdEth).ToWei()
 
 	for _, mp := range details.Details {
 		if mp.CanDistribute {
@@ -56,7 +56,7 @@ func distributeBalance(minipool string, threshold float64, yes bool) error {
 			if mp.Balance.Cmp(mp.Refund) == -1 {
 				balanceLessThanRefundMinipools = append(balanceLessThanRefundMinipools, mp)
 			}
-			effectiveBalance := big.NewInt(0).Sub(mp.Balance, mp.Refund)
+			effectiveBalance := mp.Balance.Sub(mp.Refund)
 			if effectiveBalance.Cmp(finalizationAmount) >= 0 {
 				balanceTooBigMinipools = append(balanceTooBigMinipools, mp)
 			}
@@ -98,24 +98,18 @@ func distributeBalance(minipool string, threshold float64, yes bool) error {
 	}
 
 	// Filter on the threshold if applicable
-	if threshold != 0 {
+	if threshold.IsPositive() {
 		filteredMps := []api.MinipoolBalanceDistributionDetails{}
+		thresholdWei := threshold.ToWei()
 
 		for _, mp := range eligibleMinipools {
-			var amount float64
-			if mp.Status == types.Dissolved {
-				amount = math.RoundDown(math.WeiToEth(mp.Balance), 6)
-			} else {
-				amount = math.RoundDown(math.WeiToEth(mp.NodeShareOfBalance), 6) + math.RoundDown(math.WeiToEth(mp.Refund), 6)
-			}
-
-			if amount > threshold {
+			if distributableAmount(mp).Cmp(thresholdWei) > 0 {
 				filteredMps = append(filteredMps, mp)
 			}
 		}
 
 		if len(filteredMps) == 0 {
-			fmt.Printf("No minipools have a node operatore share larger than the threshold of %.6f ETH.\n", threshold)
+			fmt.Printf("No minipools have a node operator share larger than the threshold of %s ETH.\n", threshold)
 			return nil
 		}
 		eligibleMinipools = filteredMps
@@ -126,22 +120,8 @@ func distributeBalance(minipool string, threshold float64, yes bool) error {
 		firstDetails := eligibleMinipools[i]
 		secondDetails := eligibleMinipools[j]
 
-		var firstAmount float64
-		if firstDetails.Status == types.Dissolved {
-			firstAmount = math.RoundDown(math.WeiToEth(firstDetails.Balance), 6)
-		} else {
-			firstAmount = math.RoundDown(math.WeiToEth(firstDetails.NodeShareOfBalance), 6) + math.RoundDown(math.WeiToEth(firstDetails.Refund), 6)
-		}
-
-		var secondAmount float64
-		if secondDetails.Status == types.Dissolved {
-			secondAmount = math.RoundDown(math.WeiToEth(secondDetails.Balance), 6)
-		} else {
-			secondAmount = math.RoundDown(math.WeiToEth(secondDetails.NodeShareOfBalance), 6) + math.RoundDown(math.WeiToEth(secondDetails.Refund), 6)
-		}
-
 		// Sort highest-to-lowest
-		return firstAmount > secondAmount
+		return distributableAmount(firstDetails).Cmp(distributableAmount(secondDetails)) > 0
 	})
 
 	// Get selected minipools
@@ -149,29 +129,29 @@ func distributeBalance(minipool string, threshold float64, yes bool) error {
 	if minipool == "" {
 
 		// Get total rewards
-		totalEthAvailable := big.NewInt(0)
-		totalEthShare := big.NewInt(0)
-		totalRefund := big.NewInt(0)
+		totalEthAvailable := units.Wei{}
+		totalEthShare := units.Wei{}
+		totalRefund := units.Wei{}
 		for _, minipool := range eligibleMinipools {
 			if minipool.Status == types.Dissolved {
 				// Dissolved minipools are a special case
-				totalEthShare.Add(totalEthShare, minipool.Balance)
+				totalEthShare = totalEthShare.Add(minipool.Balance)
 			} else {
-				totalEthAvailable.Add(totalEthAvailable, minipool.Balance)
-				totalEthShare.Add(totalEthShare, minipool.NodeShareOfBalance)
-				totalRefund.Add(totalRefund, minipool.Refund)
+				totalEthAvailable = totalEthAvailable.Add(minipool.Balance)
+				totalEthShare = totalEthShare.Add(minipool.NodeShareOfBalance)
+				totalRefund = totalRefund.Add(minipool.Refund)
 			}
 		}
 
 		// Prompt for minipool selection
 		options := make([]string, len(eligibleMinipools)+1)
-		options[0] = fmt.Sprintf("All available minipools (%.6f ETH available, %.6f ETH goes to you plus a refund of %.6f ETH)", math.RoundDown(math.WeiToEth(totalEthAvailable), 6), math.RoundDown(math.WeiToEth(totalEthShare), 6), math.RoundDown(math.WeiToEth(totalRefund), 6))
+		options[0] = fmt.Sprintf("All available minipools (%.6f ETH available, %.6f ETH goes to you plus a refund of %.6f ETH)", totalEthAvailable.ToEth().Truncate(6), totalEthShare.ToEth().Truncate(6), totalRefund.ToEth().Truncate(6))
 		for mi, minipool := range eligibleMinipools {
 			if minipool.Status == types.Dissolved {
 				// Dissolved minipools are a special case
-				options[mi+1] = fmt.Sprintf("%s (%.6f ETH available, all of which goes to you)", minipool.Address.Hex(), math.RoundDown(math.WeiToEth(minipool.Balance), 6))
+				options[mi+1] = fmt.Sprintf("%s (%.6f ETH available, all of which goes to you)", minipool.Address.Hex(), minipool.Balance.ToEth().Truncate(6))
 			} else {
-				options[mi+1] = fmt.Sprintf("%s (%.6f ETH available, %.6f ETH goes to you plus a refund of %.6f ETH)", minipool.Address.Hex(), math.RoundDown(math.WeiToEth(minipool.Balance), 6), math.RoundDown(math.WeiToEth(minipool.NodeShareOfBalance), 6), math.RoundDown(math.WeiToEth(minipool.Refund), 6))
+				options[mi+1] = fmt.Sprintf("%s (%.6f ETH available, %.6f ETH goes to you plus a refund of %.6f ETH)", minipool.Address.Hex(), minipool.Balance.ToEth().Truncate(6), minipool.NodeShareOfBalance.ToEth().Truncate(6), minipool.Refund.ToEth().Truncate(6))
 			}
 		}
 		selected, _ := prompt.Select("Please select a minipool to distribute the balance of:", options)
@@ -248,4 +228,12 @@ func distributeBalance(minipool string, threshold float64, yes bool) error {
 	// Return
 	return nil
 
+}
+
+// The amount of a minipool's balance that would go to the node operator on distribution
+func distributableAmount(mp api.MinipoolBalanceDistributionDetails) units.Wei {
+	if mp.Status == types.Dissolved {
+		return mp.Balance
+	}
+	return mp.NodeShareOfBalance.Add(mp.Refund)
 }

@@ -2,15 +2,14 @@ package auction
 
 import (
 	"fmt"
-	"math/big"
 	"strconv"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func bidOnLot(lot, amount string, yes bool) error {
@@ -70,7 +69,7 @@ func bidOnLot(lot, amount string, yes bool) error {
 		// Prompt for lot selection
 		options := make([]string, len(openLots))
 		for li, lot := range openLots {
-			options[li] = fmt.Sprintf("lot %d (%.6f RPL available @ %.6f ETH per RPL)", lot.Details.Index, math.RoundDown(math.WeiToEth(lot.Details.RemainingRPLAmount), 6), math.RoundDown(math.WeiToEth(lot.Details.CurrentPrice), 6))
+			options[li] = fmt.Sprintf("lot %d (%.6f RPL available @ %.6f ETH per RPL)", lot.Details.Index, lot.Details.RemainingRPLAmount.ToEth().Truncate(6), lot.Details.CurrentPrice.ToEth().Truncate(6))
 		}
 		selected, _ := prompt.Select("Please select a lot to bid on:", options)
 		selectedLot = openLots[selected]
@@ -78,45 +77,37 @@ func bidOnLot(lot, amount string, yes bool) error {
 	}
 
 	// Get bid amount
-	var amountWei *big.Int
+	// The maximum bid is the remaining RPL at the current price (in ETH per RPL), rounded down to a whole wei
+	maxAmount := units.RatioFromWei(selectedLot.Details.CurrentPrice).Of(selectedLot.Details.RemainingRPLAmount)
+	var amountWei units.Wei
 	if amount == "max" {
 
 		// Set bid amount to maximum
-		var tmp big.Int
-		var maxAmount big.Int
-		tmp.Mul(selectedLot.Details.RemainingRPLAmount, selectedLot.Details.CurrentPrice)
-		maxAmount.Quo(&tmp, math.EthToWei(1))
-		amountWei = &maxAmount
+		amountWei = maxAmount
 
 	} else if amount != "" {
 
 		// Parse amount
-		bidAmount, err := strconv.ParseFloat(amount, 64)
+		bidAmount, err := cliutils.ValidatePositiveEthAmount("bid amount", amount)
 		if err != nil {
-			return fmt.Errorf("Invalid bid amount '%s': %w", amount, err)
+			return err
 		}
-		amountWei = math.EthToWei(bidAmount)
+		amountWei = bidAmount.ToWei()
 
 	} else {
 
-		// Calculate maximum bid amount
-		var tmp big.Int
-		var maxAmount big.Int
-		tmp.Mul(selectedLot.Details.RemainingRPLAmount, selectedLot.Details.CurrentPrice)
-		maxAmount.Quo(&tmp, math.EthToWei(1))
-
 		// Prompt for maximum amount
-		if prompt.Confirm("Would you like to bid the maximum amount of ETH (%.6f ETH)?", math.RoundDown(math.WeiToEth(&maxAmount), 6)) {
-			amountWei = &maxAmount
+		if prompt.Confirm("Would you like to bid the maximum amount of ETH (%s ETH)?", maxAmount.ToEth()) {
+			amountWei = maxAmount
 		} else {
 
 			// Prompt for custom amount
 			inputAmount := prompt.Prompt("Please enter an amount of ETH to bid:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-			bidAmount, err := strconv.ParseFloat(inputAmount, 64)
+			bidAmount, err := cliutils.ValidatePositiveEthAmount("bid amount", inputAmount)
 			if err != nil {
-				return fmt.Errorf("Invalid bid amount '%s': %w", inputAmount, err)
+				return err
 			}
-			amountWei = math.EthToWei(bidAmount)
+			amountWei = bidAmount.ToWei()
 
 		}
 
@@ -142,7 +133,7 @@ func bidOnLot(lot, amount string, yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to bid %.6f ETH on lot %d? Bids are final and non-refundable.", math.RoundDown(math.WeiToEth(amountWei), 6), selectedLot.Details.Index) {
+	if prompt.Declined(yes, "Are you sure you want to bid %s ETH on lot %d? Bids are final and non-refundable.", amountWei.ToEth(), selectedLot.Details.Index) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -160,7 +151,7 @@ func bidOnLot(lot, amount string, yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully bid %.6f ETH on lot %d.\n", math.RoundDown(math.WeiToEth(amountWei), 6), selectedLot.Details.Index)
+	fmt.Printf("Successfully bid %s ETH on lot %d.\n", amountWei.ToEth(), selectedLot.Details.Index)
 	return nil
 
 }

@@ -189,17 +189,24 @@ docker-prune:
 	rm ${BUILD_DIR}/docker-buildx-builder
 
 golangci_lint_version = v2.14.0
-docker_lint_cmd = docker run -e XDG_CACHE_HOME=/go/.cache -e GOMODCACHE=/go/.cache/pkg/mod -e GOCACHE=/go/.cache/go-build -e GOLANGCI_LINT_CACHE=/go/.cache/golangci-lint \
-	--user $(shell id -u):$(shell id -g) --rm -v ~/.cache:/go/.cache -v .:/smartnode --workdir /smartnode/ golangci/golangci-lint:${golangci_lint_version}-alpine golangci-lint
+docker_lint_image_cmd = docker run -e XDG_CACHE_HOME=/go/.cache -e GOMODCACHE=/go/.cache/pkg/mod -e GOCACHE=/go/.cache/go-build -e GOLANGCI_LINT_CACHE=/go/.cache/golangci-lint \
+	--user $(shell id -u):$(shell id -g) --rm -v ~/.cache:/go/.cache -v .:/smartnode --workdir /smartnode/ golangci/golangci-lint:${golangci_lint_version}-alpine
+docker_lint_cmd = $(docker_lint_image_cmd) golangci-lint
+docker_go_cmd = $(docker_lint_image_cmd) go
 local_lint_cmd = GOTOOLCHAIN=go1.27.4 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${golangci_lint_version}
+local_go_cmd = GOTOOLCHAIN=go1.27.4 go
+# Reports discarded results of shared/units arithmetic, e.g. `x.Add(y)` instead of `x = x.Add(y)`
+units_result_check = run ./shared/units/cmd/unitsresult ./...
 .PHONY: lint
 lint:
 ifdef NO_DOCKER
 	$(local_lint_cmd) run
 	$(local_lint_cmd) fmt --diff
+	$(local_go_cmd) $(units_result_check)
 else
 	$(docker_lint_cmd) run
 	$(docker_lint_cmd) fmt --diff
+	$(docker_go_cmd) $(units_result_check)
 endif
 
 .PHONY: test

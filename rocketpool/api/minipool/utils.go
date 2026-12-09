@@ -20,9 +20,9 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/utils/multicall"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
 
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Settings
@@ -152,16 +152,16 @@ func GetNodeMinipoolDetails(rp *rocketpool.RocketPool, bc beacon.Client, nodeAdd
 	}
 
 	// Compute the Beacon-chain share of balance for staking minipools with an activated validator
-	beaconBalances := make([]*big.Int, len(nativeMinipoolDetails))
+	beaconBalances := make([]units.Wei, len(nativeMinipoolDetails))
 	minipoolPtrs := make([]*rpstate.NativeMinipoolDetails, len(nativeMinipoolDetails))
 	for i := range nativeMinipoolDetails {
 		nmd := &nativeMinipoolDetails[i]
 		minipoolPtrs[i] = nmd
-		beaconBalances[i] = big.NewInt(0)
+		beaconBalances[i] = units.Wei{}
 		if nmd.Status == types.Staking || (nmd.Status == types.Dissolved && !nmd.Finalised) {
 			validator := validators[nmd.MinipoolAddress]
 			if validator.Exists && validator.ActivationEpoch < currentEpoch {
-				beaconBalances[i] = math.GweiToWei(float64(validator.Balance))
+				beaconBalances[i] = units.NewGwei(validator.Balance).ToWei()
 			}
 		}
 	}
@@ -258,7 +258,7 @@ func buildMinipoolDetails(nmd *rpstate.NativeMinipoolDetails, validator beacon.V
 		},
 		Node: minipool.NodeDetails{
 			Address:         nmd.NodeAddress,
-			Fee:             math.WeiToEth(nmd.NodeFee),
+			Fee:             nmd.NodeFee.ToEth(),
 			DepositBalance:  nmd.NodeDepositBalance,
 			RefundBalance:   nmd.NodeRefundBalance,
 			DepositAssigned: nmd.NodeDepositAssigned,
@@ -270,14 +270,14 @@ func buildMinipoolDetails(nmd *rpstate.NativeMinipoolDetails, validator beacon.V
 		},
 		Balances: tokens.Balances{
 			ETH:            nmd.Balance,
-			RETH:           rethBalance,
-			RPL:            rplBalance,
-			FixedSupplyRPL: fixedSupplyRplBalance,
+			RETH:           units.NewWei(rethBalance),
+			RPL:            units.NewWei(rplBalance),
+			FixedSupplyRPL: units.NewWei(fixedSupplyRplBalance),
 		},
 		NodeShareOfETHBalance: nmd.NodeShareOfBalance,
 	}
 
-	details.RefundAvailable = (details.Node.RefundBalance.Cmp(big.NewInt(0)) > 0) && (details.Balances.ETH.Cmp(details.Node.RefundBalance) >= 0)
+	details.RefundAvailable = details.Node.RefundBalance.IsPositive() && (details.Balances.ETH.Cmp(details.Node.RefundBalance) >= 0)
 	details.CloseAvailable = (details.Status.Status == types.Dissolved)
 	if details.Status.Status == types.Withdrawable {
 		details.WithdrawalAvailable = true
@@ -307,15 +307,13 @@ func buildMinipoolValidatorDetails(nmd *rpstate.NativeMinipoolDetails, validator
 
 	// use deposit balances if validator not activated
 	if !validatorActivated {
-		details.Balance = new(big.Int)
-		details.Balance.Add(nmd.NodeDepositBalance, nmd.UserDepositBalance)
-		details.NodeBalance = new(big.Int)
-		details.NodeBalance.Set(nmd.NodeDepositBalance)
+		details.Balance = nmd.NodeDepositBalance.Add(nmd.UserDepositBalance)
+		details.NodeBalance = nmd.NodeDepositBalance
 		return details
 	}
 
 	// Set validator balance
-	details.Balance = math.GweiToWei(float64(validator.Balance))
+	details.Balance = units.NewGwei(validator.Balance).ToWei()
 
 	// Node's share of the Beacon balance, already computed via multicall (CalculateCompleteMinipoolShares)
 	details.NodeBalance = nmd.NodeShareOfBeaconBalance

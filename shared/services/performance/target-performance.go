@@ -17,15 +17,15 @@ import (
 	"strconv"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/shopspring/decimal"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
-	"github.com/rocket-pool/smartnode/shared/math"
-
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Beacon participation flag indices, see the Ethereum consensus spec
@@ -37,22 +37,24 @@ const (
 	TimelyHeadFlagIndex   = 2
 )
 
-// defaultPerformanceThresholdPct is the RPIP-73 initial pDAO value
-const defaultPerformanceThresholdPct = 94.0
+// defaultPerformanceThreshold is the RPIP-73 initial pDAO value (94%)
+var defaultPerformanceThreshold = units.NewRatio(94, 100)
 
-func GetPerformanceThresholdPct(rp *rocketpool.RocketPool) (float64, error) {
+// GetPerformanceThreshold returns the pDAO performance_threshold: the minimum
+// fraction of target votes a validator must get right.
+func GetPerformanceThreshold(rp *rocketpool.RocketPool) (units.Ratio, error) {
 	saturn2Deployed, err := state.IsSaturn2Deployed(rp, nil)
 	if err != nil {
-		return 0, fmt.Errorf("error checking if Saturn 2 is deployed: %w", err)
+		return units.Ratio{}, fmt.Errorf("error checking if Saturn 2 is deployed: %w", err)
 	}
 	if !saturn2Deployed {
-		return defaultPerformanceThresholdPct, nil
+		return defaultPerformanceThreshold, nil
 	}
 	thresholdWei, err := protocol.GetPerformanceThreshold(rp, nil)
 	if err != nil {
-		return 0, fmt.Errorf("error getting performance threshold: %w", err)
+		return units.Ratio{}, fmt.Errorf("error getting performance threshold: %w", err)
 	}
-	return math.WeiToEth(thresholdWei) * 100.0, nil
+	return units.RatioFromBigInt(thresholdWei), nil
 }
 
 // DefaultPerformancePeriodEpochs is used by verify-performance when Saturn 2
@@ -129,16 +131,10 @@ func ExceedsChallengeThreshold(resp *api.VerifyPerformanceResponse) bool {
 	if resp.TotalEpochs == 0 {
 		return false
 	}
-	// Decimal conversion avoids binary floating-point errors at an exact threshold.
-	threshold, ok := new(big.Rat).SetString(strconv.FormatFloat(resp.PerformanceThresholdPct, 'f', -1, 64))
-	if !ok {
-		return false
-	}
-	missed := new(big.Rat).SetInt(new(big.Int).SetUint64(resp.MissedEpochs))
-	required := new(big.Rat).Sub(big.NewRat(100, 1), threshold)
-	required.Mul(required, new(big.Rat).SetInt(new(big.Int).SetUint64(resp.TotalEpochs)))
-	missed.Mul(missed, big.NewRat(100, 1))
-	return missed.Cmp(required) >= 0
+	// missed / total >= (100 - threshold%) / 100, compared exactly (no division)
+	missed := decimal.NewFromUint64(resp.MissedEpochs).Mul(decimal.NewFromInt(100))
+	required := decimal.NewFromInt(100).Sub(resp.PerformanceThresholdPct.Decimal).Mul(decimal.NewFromUint64(resp.TotalEpochs))
+	return missed.GreaterThanOrEqual(required)
 }
 
 // IsChallengeable reports whether a performance check over the inclusive
@@ -269,16 +265,16 @@ type EpochPerformance struct {
 // exited) are counted in InactiveEpochs and excluded from PerformancePct's
 // denominator.
 type PerformanceSummary struct {
-	ValidatorIndex  uint64   `json:"validatorIndex"`
-	StartEpoch      uint64   `json:"startEpoch"`
-	EndEpoch        uint64   `json:"endEpoch"`
-	TotalEpochs     uint64   `json:"totalEpochs"`
-	TimelyEpochs    uint64   `json:"timelyEpochs"`
-	MissedEpochs    uint64   `json:"missedEpochs"`
-	InactiveEpochs  uint64   `json:"inactiveEpochs"`
-	PerformancePct  float64  `json:"performancePct"`
-	MissedEpochList []uint64 `json:"missedEpochList"`
-	TimelyEpochList []uint64 `json:"timelyEpochList"`
+	ValidatorIndex  uint64       `json:"validatorIndex"`
+	StartEpoch      uint64       `json:"startEpoch"`
+	EndEpoch        uint64       `json:"endEpoch"`
+	TotalEpochs     uint64       `json:"totalEpochs"`
+	TimelyEpochs    uint64       `json:"timelyEpochs"`
+	MissedEpochs    uint64       `json:"missedEpochs"`
+	InactiveEpochs  uint64       `json:"inactiveEpochs"`
+	PerformancePct  units.Number `json:"performancePct"`
+	MissedEpochList []uint64     `json:"missedEpochList"`
+	TimelyEpochList []uint64     `json:"timelyEpochList"`
 }
 
 // PerformanceBeaconClient is the minimal beacon client surface used by the
@@ -331,7 +327,7 @@ func VerifyPerformance(
 		return nil, fmt.Errorf("error parsing validator index %q: %w", indexStr, err)
 	}
 
-	thresholdPct, err := GetPerformanceThresholdPct(rp)
+	threshold, err := GetPerformanceThreshold(rp)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +337,7 @@ func VerifyPerformance(
 		return nil, err
 	}
 
-	return summaryToResponse(pubkey, summary, thresholdPct), nil
+	return summaryToResponse(pubkey, summary, threshold), nil
 }
 
 // BatchValidatorResult is one validator's outcome from VerifyPerformanceBatch.
@@ -406,7 +402,7 @@ func VerifyPerformanceBatch(
 	}
 
 	// Fetch the pDAO performance threshold once for the whole batch.
-	thresholdPct, err := GetPerformanceThresholdPct(rp)
+	threshold, err := GetPerformanceThreshold(rp)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +466,7 @@ func VerifyPerformanceBatch(
 			results[i].Err = err
 			continue
 		}
-		results[i].Response = summaryToResponse(pk, summary, thresholdPct)
+		results[i].Response = summaryToResponse(pk, summary, threshold)
 	}
 
 	return results, nil
@@ -670,7 +666,8 @@ func (c *epochCache) computeSummary(indexStr string, indexU64 uint64, startEpoch
 
 	activeEpochs := summary.TimelyEpochs + summary.MissedEpochs
 	if activeEpochs > 0 {
-		summary.PerformancePct = float64(summary.TimelyEpochs) / float64(activeEpochs) * 100.0
+		performance := decimal.NewFromUint64(summary.TimelyEpochs).DivRound(decimal.NewFromUint64(activeEpochs), 18)
+		summary.PerformancePct = units.Percent(performance)
 	}
 
 	return summary, nil
@@ -935,9 +932,18 @@ func EncodeParticipationBitset(startEpoch, endEpoch uint64, missedEpochs []uint6
 	return words
 }
 
+// meetsThreshold reports whether timely/active >= threshold, compared exactly
+// (no division). With no active epochs, performance counts as zero.
+func meetsThreshold(timely uint64, active uint64, threshold units.Ratio) bool {
+	if active == 0 {
+		return !threshold.IsPositive()
+	}
+	return decimal.NewFromUint64(timely).GreaterThanOrEqual(threshold.Decimal.Mul(decimal.NewFromUint64(active)))
+}
+
 // summaryToResponse packages a PerformanceSummary into the API response,
 // attaching the pDAO performance_threshold and pass/fail verdict.
-func summaryToResponse(pubkey rptypes.ValidatorPubkey, summary *PerformanceSummary, thresholdPct float64) *api.VerifyPerformanceResponse {
+func summaryToResponse(pubkey rptypes.ValidatorPubkey, summary *PerformanceSummary, threshold units.Ratio) *api.VerifyPerformanceResponse {
 	return &api.VerifyPerformanceResponse{
 		ValidatorPubkey:         pubkey,
 		ValidatorIndex:          summary.ValidatorIndex,
@@ -948,8 +954,8 @@ func summaryToResponse(pubkey rptypes.ValidatorPubkey, summary *PerformanceSumma
 		MissedEpochs:            summary.MissedEpochs,
 		InactiveEpochs:          summary.InactiveEpochs,
 		PerformancePct:          summary.PerformancePct,
-		PerformanceThresholdPct: thresholdPct,
-		PassesThreshold:         summary.PerformancePct >= thresholdPct,
+		PerformanceThresholdPct: units.Percent(threshold.Decimal),
+		PassesThreshold:         meetsThreshold(summary.TimelyEpochs, summary.TimelyEpochs+summary.MissedEpochs, threshold),
 		MissedEpochList:         summary.MissedEpochList,
 		TimelyEpochList:         summary.TimelyEpochList,
 		Participation:           EncodeParticipationBitset(summary.StartEpoch, summary.EndEpoch, summary.MissedEpochList),

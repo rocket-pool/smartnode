@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/shopspring/decimal"
 
 	"github.com/rocket-pool/smartnode/shared"
 	"github.com/rocket-pool/smartnode/shared/types/config"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Constants
@@ -197,8 +199,9 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			ID:                 "manualMaxFee",
 			Name:               "Manual Max Fee",
 			Description:        "Set this if you want all of the Smart Node's transactions to use this specific max fee value (in gwei), which is the most you'd be willing to pay (*including the priority fee*).\n\nA value of 0 will show you the current suggested max fee based on the current network conditions and let you specify it each time you do a transaction.\n\nAny other value will ignore the recommended max fee and explicitly use this value instead.\n\nThis applies to automated transactions (such as claiming RPL and staking minipools) as well.",
-			Type:               config.ParameterType_Float,
-			Default:            map[config.Network]interface{}{config.Network_All: float64(0)},
+			Type:               config.ParameterType_Decimal,
+			DecimalPlaces:      9,
+			Default:            map[config.Network]interface{}{config.Network_All: decimal.Zero},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Node, config.ContainerID_Watchtower},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
@@ -208,8 +211,9 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			ID:                 "priorityFee",
 			Name:               "Priority Fee",
 			Description:        "The default value for the priority fee (in gwei) for all of your transactions. This describes how much you're willing to pay *above the network's current base fee* - the higher this is, the more ETH you give to the validators for including your transaction, which generally means it will be included in a block faster (as long as your max fee is sufficiently high to cover the current network conditions).\n\nMust be larger than 0.",
-			Type:               config.ParameterType_Float,
-			Default:            map[config.Network]interface{}{config.Network_All: float64(2)},
+			Type:               config.ParameterType_Decimal,
+			DecimalPlaces:      9,
+			Default:            map[config.Network]interface{}{config.Network_All: decimal.NewFromInt(2)},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Node, config.ContainerID_Watchtower},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
@@ -221,8 +225,9 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			Description: "Occasionally, the Smart Node will attempt to perform some automatic transactions (such as the second `stake` transaction to finish launching a minipool or the `reduce bond` transaction to convert a 16-ETH minipool to an 8-ETH one). During these, your node will use the `Rapid` suggestion from the gas estimator as its max fee.\n\nThis threshold is a limit (in gwei) you can put on that suggestion; your node will not `stake` the new minipool until the suggestion is below this limit.\n\n" +
 				"A value of 0 will disable non-essential automatic transactions (such as minipool balance distribution and bond reduction), but essential transactions (such as minipool staking and solo migration promotion) will not be disabled.\n\n" +
 				"NOTE: the node will ignore this limit and automatically execute transactions at whatever the suggested fee happens to be once too much time has passed since those transactions were first eligible. You may end up paying more than you wanted to if you set this too low!",
-			Type:               config.ParameterType_Float,
-			Default:            map[config.Network]interface{}{config.Network_All: float64(150)},
+			Type:               config.ParameterType_Decimal,
+			DecimalPlaces:      9,
+			Default:            map[config.Network]interface{}{config.Network_All: decimal.NewFromInt(150)},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Node},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
@@ -232,8 +237,9 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			ID:                 "distributeThreshold",
 			Name:               "Auto-Distribute Threshold",
 			Description:        "The Smart Node will regularly check the balance of each of your minipools on the Execution Layer (**not** the Beacon Chain).\nIf any of them have a balance greater than this threshold (in ETH), the Smart Node will automatically distribute the balance. This will send your share of the balance to your withdrawal address.\n\nMust be less than 8 ETH.\n\nSet this to 0 to disable automatic distributes.\n[orange]WARNING: if you disable automatic distribution, you **must** ensure you distribute your minipool's balance before it reaches 8 ETH or you will no longer be able to distribute your rewards until you exit the minipool!",
-			Type:               config.ParameterType_Float,
-			Default:            map[config.Network]interface{}{config.Network_All: float64(1)},
+			Type:               config.ParameterType_Decimal,
+			DecimalPlaces:      18,
+			Default:            map[config.Network]interface{}{config.Network_All: decimal.NewFromInt(1)},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Node},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
@@ -340,8 +346,9 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			ID:                 "watchtowerMaxFeeOverride",
 			Name:               "Watchtower Max Fee Override",
 			Description:        fmt.Sprintf("[orange]**For Oracle DAO members only.**\n\n[white]Use this to override the max fee (in gwei) for watchtower transactions. Note that if you set it below %d, the setting will be ignored; it can only be used to set the max fee higher than %d during times of extreme network stress.", WatchtowerMaxFeeDefault, WatchtowerMaxFeeDefault),
-			Type:               config.ParameterType_Float,
-			Default:            map[config.Network]interface{}{config.Network_All: float64(WatchtowerMaxFeeDefault)},
+			Type:               config.ParameterType_Decimal,
+			DecimalPlaces:      9,
+			Default:            map[config.Network]interface{}{config.Network_All: decimal.NewFromUint64(WatchtowerMaxFeeDefault)},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Watchtower},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: true,
@@ -351,8 +358,9 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			ID:                 "watchtowerPrioFeeOverride",
 			Name:               "Watchtower Priority Fee Override",
 			Description:        fmt.Sprintf("[orange]**For Oracle DAO members only.**\n\n[white]Use this to override the priority fee (in gwei) for watchtower transactions. Note that if you set it below %d, the setting will be ignored; it can only be used to set the priority fee higher than %d during times of extreme network stress.", WatchtowerPrioFeeDefault, WatchtowerPrioFeeDefault),
-			Type:               config.ParameterType_Float,
-			Default:            map[config.Network]interface{}{config.Network_All: float64(WatchtowerPrioFeeDefault)},
+			Type:               config.ParameterType_Decimal,
+			DecimalPlaces:      9,
+			Default:            map[config.Network]interface{}{config.Network_All: decimal.NewFromUint64(WatchtowerPrioFeeDefault)},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Watchtower},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: true,
@@ -785,4 +793,36 @@ func getNetworkOptions(cfg *RocketPoolConfig) []config.ParameterOption {
 		})
 	}
 	return options
+}
+
+// Typed accessors for the decimal settings
+
+// The manual max fee for automatic transactions; zero means use the network's suggested fee
+func (cfg *SmartnodeConfig) GetManualMaxFee() units.Gwei {
+	return units.GweiFromDecimal(cfg.ManualMaxFee.DecimalValue())
+}
+
+// The priority fee for automatic transactions
+func (cfg *SmartnodeConfig) GetPriorityFee() units.Gwei {
+	return units.GweiFromDecimal(cfg.PriorityFee.DecimalValue())
+}
+
+// The max fee above which automatic transactions are skipped; zero disables automatic transactions
+func (cfg *SmartnodeConfig) GetAutoTxGasThreshold() units.Gwei {
+	return units.GweiFromDecimal(cfg.AutoTxGasThreshold.DecimalValue())
+}
+
+// The minipool balance above which minipools are distributed automatically; zero disables auto-distribution
+func (cfg *SmartnodeConfig) GetDistributeThreshold() units.Eth {
+	return units.EthFromDecimal(cfg.DistributeThreshold.DecimalValue())
+}
+
+// The watchtower's max fee override
+func (cfg *SmartnodeConfig) GetWatchtowerMaxFeeOverride() units.Gwei {
+	return units.GweiFromDecimal(cfg.WatchtowerMaxFeeOverride.DecimalValue())
+}
+
+// The watchtower's priority fee override
+func (cfg *SmartnodeConfig) GetWatchtowerPrioFeeOverride() units.Gwei {
+	return units.GweiFromDecimal(cfg.WatchtowerPrioFeeOverride.DecimalValue())
 }

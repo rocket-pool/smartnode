@@ -33,7 +33,7 @@ func canClaimUnclaimedRewards(c *cli.Command, nodeAddress common.Address) (*api.
 		return nil, err
 	}
 
-	response.CanClaim = unclaimedRewards != nil && unclaimedRewards.Sign() > 0
+	response.CanClaim = unclaimedRewards.IsPositive()
 	if !response.CanClaim {
 		return &response, nil
 	}

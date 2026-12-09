@@ -3,7 +3,6 @@ package network
 import (
 	"fmt"
 
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
 
@@ -23,7 +22,7 @@ func getRplPrice() error {
 	}
 
 	// Print & return
-	fmt.Printf("The current network RPL price is %.6f ETH.\n", math.RoundDown(math.WeiToEth(response.RplPrice), 6))
+	fmt.Printf("The current network RPL price is %.6f ETH.\n", response.RplPrice.ToEth().Truncate(6))
 	fmt.Printf("Prices last updated at block: %d\n", response.RplPriceBlock)
 	return nil
 
