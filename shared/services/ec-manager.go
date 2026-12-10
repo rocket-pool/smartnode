@@ -23,6 +23,8 @@ import (
 	"github.com/rocket-pool/smartnode/shared/units"
 )
 
+var _ rocketpool.ExecutionClient = (*ExecutionClientManager)(nil)
+
 // This is a proxy for multiple ETH clients, providing natural fallback support if one of them fails.
 type ExecutionClientManager struct {
 	primaryEcUrl    string

@@ -19,6 +19,8 @@ import (
 
 const bnContainerName string = "eth2"
 
+var _ beacon.Client = (*BeaconClientManager)(nil)
+
 // This is a proxy for multiple Beacon clients, providing natural fallback support if one of them fails.
 type BeaconClientManager struct {
 	primaryBc       beacon.Client
