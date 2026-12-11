@@ -16,10 +16,10 @@ import (
 
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/rewards/test"
 	"github.com/rocket-pool/smartnode/shared/services/rewards/test/assets"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func TestMockIntervalDefaultsTreegenv11(tt *testing.T) {
@@ -64,15 +64,15 @@ func TestMockIntervalDefaultsTreegenv11(tt *testing.T) {
 	nodeSummary := history.GetNodeSummary()
 	customBalanceNodes := nodeSummary.MustGetClass(tt, "single_eight_eth_opted_in_quarter")
 	for _, node := range customBalanceNodes {
-		node.Minipools[0].SPWithdrawals = math.EthToWei(0.75)
+		node.Minipools[0].SPWithdrawals = big.NewInt(0.75e18)
 	}
 	customBalanceNodes = nodeSummary.MustGetClass(tt, "single_eight_eth_opted_out_three_quarters")
 	for _, node := range customBalanceNodes {
-		node.Minipools[0].SPWithdrawals = math.EthToWei(0.75)
+		node.Minipools[0].SPWithdrawals = big.NewInt(0.75e18)
 	}
 	customBalanceNodes = nodeSummary.MustGetClass(tt, "single_bond_reduction")
 	for _, node := range customBalanceNodes {
-		node.Minipools[0].SPWithdrawals = math.EthToWei(0.5)
+		node.Minipools[0].SPWithdrawals = big.NewInt(0.5e18)
 	}
 
 	history.SetWithdrawals(t.bc)
@@ -848,9 +848,9 @@ func TestInsufficientEthForBonusesesV11(tt *testing.T) {
 	history.Nodes = append(history.Nodes, odaoNodes...)
 
 	// Overwrite the SP balance to a value under the bonus commission
-	history.NetworkDetails.SmoothingPoolBalance = big.NewInt(1100)
+	history.NetworkDetails.SmoothingPoolBalance = units.NewWei(big.NewInt(1100))
 	// Set the SP voter share to 0
-	history.NetworkDetails.PendingVoterShareEth = big.NewInt(100)
+	history.NetworkDetails.PendingVoterShareEth = units.NewWei(big.NewInt(100))
 	// Set the pdao share to 0
 	state := history.GetEndNetworkState().ToIndexedNetworkState()
 

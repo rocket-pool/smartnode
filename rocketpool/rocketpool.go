@@ -38,11 +38,11 @@ func main() {
 			Usage:   "Rocket Pool service user config absolute `path`",
 			Value:   "/.rocketpool/user-settings.yml",
 		},
-		&cli.Float64Flag{
+		&cli.StringFlag{
 			Name:  "maxFee",
 			Usage: "Desired max fee in gwei",
 		},
-		&cli.Float64Flag{
+		&cli.StringFlag{
 			Name:  "maxPrioFee",
 			Usage: "Desired max priority fee in gwei",
 		},

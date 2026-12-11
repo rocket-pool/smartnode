@@ -1,14 +1,14 @@
 package api
 
 import (
-	"math/big"
-
 	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type GasPriceFromLatestBlockResponse struct {
 	APIResponse
-	GasPrice *big.Int `json:"gasPrice"`
+	GasPrice units.Wei `json:"gasPrice"`
 }
 type TerminateDataFolderResponse struct {
 	APIResponse

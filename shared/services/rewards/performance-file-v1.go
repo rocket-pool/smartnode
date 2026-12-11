@@ -93,10 +93,6 @@ func (p *MegapoolValidatorPerformance_v1) GetEffectiveCommission() *big.Int {
 	return nil
 }
 
-func (p *MegapoolValidatorPerformance_v1) GetEthEarned() *big.Int {
-	return &p.EthEarned.Int
-}
-
 func (p *MegapoolValidatorPerformance_v1) GetPubkey() (types.ValidatorPubkey, error) {
 	return types.HexToValidatorPubkey(p.pubkey)
 }

@@ -3,8 +3,6 @@ package minipool
 import (
 	"bytes"
 	"fmt"
-	"math/big"
-	"strconv"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -13,11 +11,11 @@ import (
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func rescueDissolved(minipool string, amount string, noSend bool, yes bool) error {
@@ -40,16 +38,13 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 	fmt.Println()
 
 	// Validate the amount
-	var depositAmount *big.Int
+	var depositAmount units.Wei // Zero means not yet chosen
 	if amount != "" {
-		depositAmountEth, err := strconv.ParseFloat(amount, 64)
+		var err error
+		depositAmount, err = parseRescueAmount(amount)
 		if err != nil {
-			return fmt.Errorf("Invalid deposit amount '%s': %w", amount, err)
+			return err
 		}
-		if depositAmountEth < 1 {
-			return fmt.Errorf("The minimum amount you can deposit to the Beacon deposit contract is 1 ETH.")
-		}
-		depositAmount = math.EthToWei(depositAmountEth)
 	}
 
 	rescuableMinipools := []api.MinipoolRescueDissolvedDetails{}
@@ -57,7 +52,7 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 	balanceCompletedMinipools := []api.MinipoolRescueDissolvedDetails{}
 	invalidBeaconStateMinipools := []api.MinipoolRescueDissolvedDetails{}
 
-	fullDepositAmount := math.EthToWei(32)
+	fullDepositAmount := units.NewEth(32).ToWei()
 	for _, mp := range details.Details {
 		if mp.IsFinalized {
 			// Ignore minipools that are already closed
@@ -125,28 +120,22 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 
 	// Get selected minipools
 	var selectedMinipool *api.MinipoolRescueDissolvedDetails
-	var rescueAmount *big.Int
-	var rescueAmountFloat float64
+	var rescueAmount units.Wei
 	if minipool == "" {
 
 		// Prompt for minipool selection
 		options := make([]string, len(rescuableMinipools))
-		rescueAmounts := make([]*big.Int, len(rescuableMinipools))
-		rescueAmountFloats := make([]float64, len(rescuableMinipools))
+		rescueAmounts := make([]units.Wei, len(rescuableMinipools))
 
 		for mi, minipool := range rescuableMinipools {
-			localRescueAmount := big.NewInt(0)
-			localRescueAmount.Sub(fullDepositAmount, minipool.BeaconBalance)
-			rescueAmounts[mi] = localRescueAmount
-			rescueAmountFloats[mi] = math.RoundDown(math.WeiToEth(localRescueAmount), 6)
-			options[mi] = fmt.Sprintf("%s (requires %.6f more ETH)", minipool.Address.Hex(), rescueAmountFloats[mi])
+			rescueAmounts[mi] = fullDepositAmount.Sub(minipool.BeaconBalance)
+			options[mi] = fmt.Sprintf("%s (requires %s more ETH)", minipool.Address.Hex(), rescueAmounts[mi].ToEth())
 		}
 		selected, _ := prompt.Select("Please select a minipool to refund ETH from:", options)
 
 		// Get minipool
 		selectedMinipool = &rescuableMinipools[selected]
 		rescueAmount = rescueAmounts[selected]
-		rescueAmountFloat = rescueAmountFloats[selected]
 
 	} else {
 
@@ -155,9 +144,7 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 		for i, minipool := range rescuableMinipools {
 			if bytes.Equal(minipool.Address.Bytes(), selectedAddress.Bytes()) {
 				selectedMinipool = &rescuableMinipools[i]
-				rescueAmount = big.NewInt(0)
-				rescueAmount.Sub(fullDepositAmount, selectedMinipool.BeaconBalance)
-				rescueAmountFloat = math.RoundDown(math.WeiToEth(rescueAmount), 6)
+				rescueAmount = fullDepositAmount.Sub(selectedMinipool.BeaconBalance)
 				break
 			}
 		}
@@ -170,12 +157,11 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 	fmt.Println()
 
 	// Get the amount to deposit
-	var depositAmountFloat float64
 	if amount == "" {
 
 		// Prompt for amount selection
 		options := []string{
-			fmt.Sprintf("All %.6f ETH required to complete the minipool", rescueAmountFloat),
+			fmt.Sprintf("All %s ETH required to complete the minipool", rescueAmount.ToEth()),
 			"1 ETH",
 			"A custom amount",
 		}
@@ -184,26 +170,19 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 		switch selected {
 		case 0:
 			depositAmount = rescueAmount
-			depositAmountFloat = rescueAmountFloat
 		case 1:
-			depositAmount = math.EthToWei(1)
-			depositAmountFloat = 1
+			depositAmount = units.NewEth(1).ToWei()
 		}
 
 	}
 
 	// Prompt for custom amount
-	if depositAmount == nil {
+	if depositAmount.IsZero() {
 		inputAmount := prompt.Prompt("Please enter an amount of ETH to deposit:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-		depositAmountEth, err := strconv.ParseFloat(inputAmount, 64)
+		depositAmount, err = parseRescueAmount(inputAmount)
 		if err != nil {
-			return fmt.Errorf("Invalid deposit amount '%s': %w", inputAmount, err)
+			return err
 		}
-		if depositAmountEth < 1 {
-			return fmt.Errorf("The minimum amount you can deposit to the Beacon deposit contract is 1 ETH.")
-		}
-		depositAmount = math.EthToWei(depositAmountEth)
-		depositAmountFloat = depositAmountEth
 	}
 
 	// Assign max fee
@@ -213,7 +192,7 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to deposit %.6f ETH to rescue minipool %s?", math.RoundDown(depositAmountFloat, 6), selectedMinipool.Address.Hex()) {
+	if prompt.Declined(yes, "Are you sure you want to deposit %s ETH to rescue minipool %s?", depositAmount.ToEth(), selectedMinipool.Address.Hex()) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -236,4 +215,16 @@ func rescueDissolved(minipool string, amount string, noSend bool, yes bool) erro
 
 	return nil
 
+}
+
+// Parse a rescue deposit amount in ETH; the Beacon deposit contract requires at least 1 ETH
+func parseRescueAmount(value string) (units.Wei, error) {
+	amount, err := cliutils.ValidatePositiveEthAmount("deposit amount", value)
+	if err != nil {
+		return units.Wei{}, err
+	}
+	if amount.ToWei().Cmp(units.NewEth(1).ToWei()) < 0 {
+		return units.Wei{}, fmt.Errorf("The minimum amount you can deposit to the Beacon deposit contract is 1 ETH.")
+	}
+	return amount.ToWei(), nil
 }

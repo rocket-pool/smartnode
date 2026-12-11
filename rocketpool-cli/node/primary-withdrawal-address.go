@@ -2,7 +2,6 @@ package node
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -67,10 +66,11 @@ func setPrimaryWithdrawalAddress(withdrawalAddressOrENS string, yes, force bool)
 		// Prompt for a test transaction
 		if prompt.Confirm("Would you like to send a test transaction to make sure you have the correct address?") {
 			inputAmount := prompt.Prompt(fmt.Sprintf("Please enter an amount of ETH to send to %s:", withdrawalAddressString), "^\\d+(\\.\\d+)?$", "Invalid amount")
-			testAmount, err := strconv.ParseFloat(inputAmount, 64)
+			testEth, err := cliutils.ValidatePositiveEthAmount("test amount", inputAmount)
 			if err != nil {
-				return fmt.Errorf("Invalid test amount '%s': %w\n", inputAmount, err)
+				return err
 			}
+			testAmount := testEth.Decimal
 			canSendResponse, err := rp.CanNodeSend(testAmount, "eth", withdrawalAddress)
 			if err != nil {
 				return err
@@ -82,7 +82,7 @@ func setPrimaryWithdrawalAddress(withdrawalAddressOrENS string, yes, force bool)
 				return err
 			}
 
-			if !prompt.Confirm("Please confirm you want to send %f ETH to %s.", testAmount, withdrawalAddressString) {
+			if !prompt.Confirm("Please confirm you want to send %s ETH to %s.", testAmount, withdrawalAddressString) {
 				fmt.Println("Cancelled.")
 				return nil
 			}

@@ -8,6 +8,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func releaseChallengeBond(id *big.Int, yes bool) error {
@@ -28,8 +29,8 @@ func releaseChallengeBond(id *big.Int, yes bool) error {
 		fmt.Println(can.Reason)
 		return nil
 	}
-	formatRPL := func(value *big.Int) string {
-		return new(big.Rat).SetFrac(value, big.NewInt(1e18)).FloatString(18)
+	formatRPL := func(value units.Wei) string {
+		return value.ToEth().String()
 	}
 	fmt.Printf("Challenge %s; proposer: %s\nRecorded bond: %s RPL\n", id, can.Proposer.Hex(), formatRPL(can.BondAmount))
 	fmt.Println("This unlocks the proposer's existing staked RPL and does not finalise validator exits.")
@@ -70,8 +71,8 @@ func claimChallengeReward(id *big.Int, yes bool) error {
 		fmt.Println(can.Reason)
 		return nil
 	}
-	formatRPL := func(value *big.Int) string {
-		return new(big.Rat).SetFrac(value, big.NewInt(1e18)).FloatString(18)
+	formatRPL := func(value units.Wei) string {
+		return value.ToEth().String()
 	}
 	fmt.Printf("Challenge %s; proposer: %s\nRecorded bond: %s RPL\n", id, can.Proposer.Hex(), formatRPL(can.BondAmount))
 	fmt.Printf("Estimated reward: %s staked RPL; burn: %s RPL. Amounts depend on the proposer's recoverable stake at execution.\n", formatRPL(can.EstimatedReward), formatRPL(can.EstimatedBurn))

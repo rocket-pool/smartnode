@@ -2,14 +2,12 @@ package node
 
 import (
 	"fmt"
-	"math/big"
-	"strconv"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func nodeSwapRpl(amount string, yes bool) error {
@@ -22,7 +20,7 @@ func nodeSwapRpl(amount string, yes bool) error {
 	defer rp.Close()
 
 	// Get swap amount
-	var amountWei *big.Int
+	var amountWei units.Wei
 	if amount == "all" {
 
 		// Set amount to node's entire fixed-supply RPL balance
@@ -35,11 +33,11 @@ func nodeSwapRpl(amount string, yes bool) error {
 	} else if amount != "" {
 
 		// Parse amount
-		swapAmount, err := strconv.ParseFloat(amount, 64)
+		swapAmount, err := cliutils.ValidatePositiveEthAmount("swap amount", amount)
 		if err != nil {
-			return fmt.Errorf("Invalid swap amount '%s': %w", amount, err)
+			return err
 		}
-		amountWei = math.EthToWei(swapAmount)
+		amountWei = swapAmount.ToWei()
 
 	} else {
 
@@ -51,17 +49,17 @@ func nodeSwapRpl(amount string, yes bool) error {
 		entireAmount := status.AccountBalances.FixedSupplyRPL
 
 		// Prompt for entire amount
-		if prompt.Confirm("Would you like to swap your entire old RPL balance (%.6f RPL)?", math.RoundDown(math.WeiToEth(entireAmount), 6)) {
+		if prompt.Confirm("Would you like to swap your entire old RPL balance (%s RPL)?", entireAmount.ToEth()) {
 			amountWei = entireAmount
 		} else {
 
 			// Prompt for custom amount
 			inputAmount := prompt.Prompt("Please enter an amount of old RPL to swap:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-			swapAmount, err := strconv.ParseFloat(inputAmount, 64)
+			swapAmount, err := cliutils.ValidatePositiveEthAmount("swap amount", inputAmount)
 			if err != nil {
-				return fmt.Errorf("Invalid swap amount '%s': %w", inputAmount, err)
+				return err
 			}
-			amountWei = math.EthToWei(swapAmount)
+			amountWei = swapAmount.ToWei()
 
 		}
 
@@ -83,9 +81,7 @@ func nodeSwapRpl(amount string, yes bool) error {
 		}
 
 		// Calculate max uint256 value
-		maxApproval := big.NewInt(2)
-		maxApproval = maxApproval.Exp(maxApproval, big.NewInt(256), nil)
-		maxApproval = maxApproval.Sub(maxApproval, big.NewInt(1))
+		maxApproval := units.MaxUint256
 
 		// Get approval gas
 		approvalGas, err := rp.NodeSwapRplApprovalGas(maxApproval)
@@ -143,7 +139,7 @@ func nodeSwapRpl(amount string, yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to swap %.6f old RPL for new RPL?", math.RoundDown(math.WeiToEth(amountWei), 6)) {
+	if prompt.Declined(yes, "Are you sure you want to swap %s old RPL for new RPL?", amountWei.ToEth()) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -161,7 +157,7 @@ func nodeSwapRpl(amount string, yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully swapped %.6f old RPL for new RPL.\n", math.RoundDown(math.WeiToEth(amountWei), 6))
+	fmt.Printf("Successfully swapped %s old RPL for new RPL.\n", amountWei.ToEth())
 	return nil
 
 }

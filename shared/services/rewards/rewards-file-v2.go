@@ -109,9 +109,6 @@ func (p *MinipoolPerformance_v2) GetMissedAttestationCount() uint64 {
 func (p *MinipoolPerformance_v2) GetMissingAttestationSlots() []uint64 {
 	return p.MissingAttestationSlots
 }
-func (p *MinipoolPerformance_v2) GetEthEarned() *big.Int {
-	return &p.EthEarned.Int
-}
 func (p *MinipoolPerformance_v2) GetBonusEthEarned() *big.Int {
 	if p.BonusEthEarned == nil {
 		return big.NewInt(0)

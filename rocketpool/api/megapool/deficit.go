@@ -18,6 +18,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getDeficit(c *cli.Command, address common.Address) (*api.MegapoolDeficitResponse, error) {
@@ -53,7 +54,8 @@ func getDeficit(c *cli.Command, address common.Address) (*api.MegapoolDeficitRes
 	if err != nil {
 		return nil, err
 	}
-	var debt, bond, queuedBond, refund, creditAndBalance, threshold *big.Int
+	var debt, bond, queuedBond, refund, creditAndBalance units.Wei
+	var threshold *big.Int
 	var rewards megapool.RewardSplit
 	var active, exiting uint32
 	var wg errgroup.Group
@@ -105,12 +107,12 @@ func getDeficit(c *cli.Command, address common.Address) (*api.MegapoolDeficitRes
 	if err := wg.Wait(); err != nil {
 		return nil, err
 	}
-	assets := new(big.Int).Add(creditAndBalance, rewards.NodeRewards)
-	assets.Add(assets, refund)
+	assets := creditAndBalance.Add(rewards.NodeRewards).Add(refund)
 	bondRequirement := func(remaining uint32) (*big.Int, error) {
-		return node.GetBondRequirement(rp, new(big.Int).SetUint64(uint64(remaining)), opts)
+		requirement, err := node.GetBondRequirement(rp, new(big.Int).SetUint64(uint64(remaining)), opts)
+		return requirement.BigInt(), err
 	}
-	result, err := planDeficitExits(debt, assets, bond, queuedBond, threshold, active, exiting, bondRequirement)
+	result, err := planDeficitExits(debt.BigInt(), assets.BigInt(), bond.BigInt(), queuedBond.BigInt(), threshold, active, exiting, bondRequirement)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +125,7 @@ func getDeficit(c *cli.Command, address common.Address) (*api.MegapoolDeficitRes
 		return nil, err
 	}
 	if err := applyEligibleValidators(result, ids, func(additional uint32) (*big.Int, bool, error) {
-		return projectDeficitExit(debt, assets, bond, queuedBond, threshold, active, exiting, additional, bondRequirement)
+		return projectDeficitExit(debt.BigInt(), assets.BigInt(), bond.BigInt(), queuedBond.BigInt(), threshold, active, exiting, additional, bondRequirement)
 	}); err != nil {
 		return nil, err
 	}
@@ -148,14 +150,14 @@ func planDeficitExits(debt, assets, bond, queuedBond, threshold *big.Int, active
 		current.SetInt64(0)
 	}
 	result := &api.MegapoolDeficitResponse{
-		Deficit: current, ExitDeficit: new(big.Int).Set(threshold), ExistingExits: exiting,
+		Deficit: units.NewWei(current), ExitDeficit: units.NewWei(threshold), ExistingExits: exiting,
 	}
 	pending, pendingBelow, err := project(0)
 	if err != nil {
 		return nil, err
 	}
-	result.DeficitAfterPendingExits = pending
-	result.ProjectedDeficit = pending
+	result.DeficitAfterPendingExits = units.NewWei(pending)
+	result.ProjectedDeficit = units.NewWei(pending)
 	if pendingBelow {
 		result.Reason = "No additional exits are permitted; the deficit is already below the amount required for a permissionless exit."
 		return result, nil
@@ -171,7 +173,7 @@ func planDeficitExits(debt, assets, bond, queuedBond, threshold *big.Int, active
 	}
 	if !lowestBelow {
 		result.ValidatorsRequired = maximum
-		result.ProjectedDeficit = lowest
+		result.ProjectedDeficit = units.NewWei(lowest)
 		result.CanExit = true
 		return result, nil
 	}
@@ -191,10 +193,11 @@ func planDeficitExits(debt, assets, bond, queuedBond, threshold *big.Int, active
 		}
 	}
 	result.ValidatorsRequired = low
-	result.ProjectedDeficit, _, err = project(low)
+	projected, _, err := project(low)
 	if err != nil {
 		return nil, err
 	}
+	result.ProjectedDeficit = units.NewWei(projected)
 	result.CanExit = true
 	return result, nil
 }
@@ -255,7 +258,7 @@ func applyEligibleValidators(result *api.MegapoolDeficitResponse, ids []uint32, 
 				return err
 			}
 			result.ValidatorsRequired = eligible
-			result.ProjectedDeficit = projected
+			result.ProjectedDeficit = units.NewWei(projected)
 			return nil
 		}
 	}

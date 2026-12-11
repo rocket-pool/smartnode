@@ -17,13 +17,13 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/rewards"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/rewards/fees"
 	"github.com/rocket-pool/smartnode/shared/services/rewards/ssz_types"
 	sszbig "github.com/rocket-pool/smartnode/shared/services/rewards/ssz_types/big"
 	"github.com/rocket-pool/smartnode/shared/services/state"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Implementation for tree generator ruleset v9
@@ -261,25 +261,26 @@ func (r *treeGeneratorImpl_v9_v10) calculateNodeRplRewards(
 
 // Calculates the RPL rewards for the given interval
 func (r *treeGeneratorImpl_v9_v10) calculateRplRewards() error {
-	pendingRewards := r.networkState.NetworkDetails.PendingRPLRewards
-	r.log.Printlnf("%s Pending RPL rewards: %s (%.3f)", r.logPrefix, pendingRewards.String(), math.WeiToEth(pendingRewards))
-	if pendingRewards.Cmp(common.Big0) == 0 {
+	pendingRewardsWei := r.networkState.NetworkDetails.PendingRPLRewards
+	pendingRewards := pendingRewardsWei.BigInt()
+	r.log.Printlnf("%s Pending RPL rewards: %s (%.3f)", r.logPrefix, pendingRewards.String(), pendingRewardsWei.ToEth())
+	if pendingRewardsWei.IsZero() {
 		return fmt.Errorf("there are no pending RPL rewards, so this interval cannot be used for rewards submission")
 	}
 
 	// Get baseline Protocol DAO rewards
-	pDaoPercent := r.networkState.NetworkDetails.ProtocolDaoRewardsPercent
+	pDaoPercent := r.networkState.NetworkDetails.ProtocolDaoRewardsPercent.BigInt()
 	pDaoRewards := big.NewInt(0)
 	pDaoRewards.Mul(pendingRewards, pDaoPercent)
 	pDaoRewards.Div(pDaoRewards, oneEth)
-	r.log.Printlnf("%s Expected Protocol DAO rewards: %s (%.3f)", r.logPrefix, pDaoRewards.String(), math.WeiToEth(pDaoRewards))
+	r.log.Printlnf("%s Expected Protocol DAO rewards: %s (%.3f)", r.logPrefix, pDaoRewards.String(), units.NewWei(pDaoRewards).ToEth())
 
 	// Get node operator rewards
-	nodeOpPercent := r.networkState.NetworkDetails.NodeOperatorRewardsPercent
+	nodeOpPercent := r.networkState.NetworkDetails.NodeOperatorRewardsPercent.BigInt()
 	totalNodeRewards := big.NewInt(0)
 	totalNodeRewards.Mul(pendingRewards, nodeOpPercent)
 	totalNodeRewards.Div(totalNodeRewards, oneEth)
-	r.log.Printlnf("%s Approx. total collateral RPL rewards: %s (%.3f)", r.logPrefix, totalNodeRewards.String(), math.WeiToEth(totalNodeRewards))
+	r.log.Printlnf("%s Approx. total collateral RPL rewards: %s (%.3f)", r.logPrefix, totalNodeRewards.String(), units.NewWei(totalNodeRewards).ToEth())
 
 	// Calculate the RPIP-30 weight of each node, scaling by their participation in this interval
 	nodeWeights, totalNodeWeight, err := r.networkState.CalculateNodeWeights()
@@ -349,15 +350,15 @@ func (r *treeGeneratorImpl_v9_v10) calculateRplRewards() error {
 	} else {
 		// In this situation, none of the nodes in the network had eligible rewards so send it all to the pDAO
 		pDaoRewards.Add(pDaoRewards, totalNodeRewards)
-		r.log.Printlnf("%s None of the nodes were eligible for collateral rewards, sending everything to the pDAO; now at %s (%.3f)", r.logPrefix, pDaoRewards.String(), math.WeiToEth(pDaoRewards))
+		r.log.Printlnf("%s None of the nodes were eligible for collateral rewards, sending everything to the pDAO; now at %s (%.3f)", r.logPrefix, pDaoRewards.String(), units.NewWei(pDaoRewards).ToEth())
 	}
 
 	// Handle Oracle DAO rewards
-	oDaoPercent := r.networkState.NetworkDetails.TrustedNodeOperatorRewardsPercent
+	oDaoPercent := r.networkState.NetworkDetails.TrustedNodeOperatorRewardsPercent.BigInt()
 	totalODaoRewards := big.NewInt(0)
 	totalODaoRewards.Mul(pendingRewards, oDaoPercent)
 	totalODaoRewards.Div(totalODaoRewards, oneEth)
-	r.log.Printlnf("%s Total Oracle DAO RPL rewards: %s (%.3f)", r.logPrefix, totalODaoRewards.String(), math.WeiToEth(totalODaoRewards))
+	r.log.Printlnf("%s Total Oracle DAO RPL rewards: %s (%.3f)", r.logPrefix, totalODaoRewards.String(), units.NewWei(totalODaoRewards).ToEth())
 
 	oDaoDetails := r.networkState.OracleDaoMemberDetails
 
@@ -452,8 +453,8 @@ func (r *treeGeneratorImpl_v9_v10) calculateRplRewards() error {
 func (r *treeGeneratorImpl_v9_v10) calculateEthRewards(checkBeaconPerformance bool) error {
 
 	// Get the Smoothing Pool contract's balance
-	r.smoothingPoolBalance = r.networkState.NetworkDetails.SmoothingPoolBalance
-	r.log.Printlnf("%s Smoothing Pool Balance: %s (%.3f)", r.logPrefix, r.smoothingPoolBalance.String(), math.WeiToEth(r.smoothingPoolBalance))
+	r.smoothingPoolBalance = r.networkState.NetworkDetails.SmoothingPoolBalance.BigInt()
+	r.log.Printlnf("%s Smoothing Pool Balance: %s (%.3f)", r.logPrefix, r.smoothingPoolBalance.String(), units.NewWei(r.smoothingPoolBalance).ToEth())
 
 	if r.rewardsFile.Index == 0 {
 		// This is the first interval, Smoothing Pool rewards are ignored on the first interval since it doesn't have a discrete start time
@@ -519,7 +520,8 @@ func (r *treeGeneratorImpl_v9_v10) calculateEthRewards(checkBeaconPerformance bo
 
 					// Make up an attestation
 					details := r.networkState.MinipoolDetailsByAddress[minipool.Address]
-					bond, fee := details.GetMinipoolBondAndNodeFee(r.elEndTime)
+					bondWei, feeWei := details.GetMinipoolBondAndNodeFee(r.elEndTime)
+					bond, fee := bondWei.BigInt(), feeWei.BigInt()
 					if r.rewardsFile.RulesetVersion >= 10 {
 						fee = fees.GetMinipoolFeeWithBonus(bond, fee, percentOfBorrowedEth)
 					}
@@ -639,7 +641,8 @@ func (r *treeGeneratorImpl_v9_v10) calculateNodeBonuses() (*big.Int, error) {
 			if !mpi.IsEligibleForBonuses(eligibleEnd) {
 				continue
 			}
-			bond, fee := mpi.GetMinipoolBondAndNodeFee(eligibleEnd)
+			bondWei, feeWei := mpi.GetMinipoolBondAndNodeFee(eligibleEnd)
+			bond, fee := bondWei.BigInt(), feeWei.BigInt()
 			feeWithBonus := fees.GetMinipoolFeeWithBonus(bond, fee, percentOfBorrowedEth)
 			if fee.Cmp(feeWithBonus) >= 0 {
 				// This minipool won't get any bonuses, so skip it
@@ -659,14 +662,14 @@ func (r *treeGeneratorImpl_v9_v10) calculateNodeBonuses() (*big.Int, error) {
 				return nil, fmt.Errorf("minipool %s has a fee of %s, which is greater than the maximum allowed of 14%%", mpd.Address.Hex(), fee.String())
 			}
 			bonusFee := big.NewInt(0).Set(fee)
-			bonusFee.Sub(bonusFee, mpi.NodeFee)
+			bonusFee.Sub(bonusFee, mpi.NodeFee.BigInt())
 			withdrawalTotal := r.minipoolWithdrawals[mpd.Address]
 			if withdrawalTotal == nil {
 				withdrawalTotal = big.NewInt(0)
 			}
 			consensusIncome := big.NewInt(0).Set(withdrawalTotal)
 			mpd.ConsensusIncome = &QuotedBigInt{Int: *(big.NewInt(0).Set(consensusIncome))}
-			bonusShare := bonusFee.Mul(bonusFee, big.NewInt(0).Sub(thirtyTwoEth, mpi.NodeDepositBalance))
+			bonusShare := bonusFee.Mul(bonusFee, big.NewInt(0).Sub(thirtyTwoEth, mpi.NodeDepositBalance.BigInt()))
 			bonusShare.Div(bonusShare, thirtyTwoEth)
 			minipoolBonus := consensusIncome.Mul(consensusIncome, bonusShare)
 			minipoolBonus.Div(minipoolBonus, oneEth)
@@ -773,10 +776,10 @@ func (r *treeGeneratorImpl_v9_v10) calculateNodeRewards() (*big.Int, *big.Int, *
 	// Calculate the staking pool share and the node op share
 	poolStakerShareBeforeBonuses := big.NewInt(0).Sub(r.smoothingPoolBalance, totalNodeOpShare)
 
-	r.log.Printlnf("%s Pool staker ETH before bonuses:    %s (%.3f)", r.logPrefix, poolStakerShareBeforeBonuses.String(), math.WeiToEth(poolStakerShareBeforeBonuses))
-	r.log.Printlnf("%s Pool staker ETH after bonuses:     %s (%.3f)", r.logPrefix, truePoolStakerAmount.String(), math.WeiToEth(truePoolStakerAmount))
-	r.log.Printlnf("%s Node Op ETH before bonuses:        %s (%.3f)", r.logPrefix, totalNodeOpShare.String(), math.WeiToEth(totalNodeOpShare))
-	r.log.Printlnf("%s Node Op ETH after bonuses:         %s (%.3f)", r.logPrefix, totalEthForMinipools.String(), math.WeiToEth(totalEthForMinipools))
+	r.log.Printlnf("%s Pool staker ETH before bonuses:    %s (%.3f)", r.logPrefix, poolStakerShareBeforeBonuses.String(), units.NewWei(poolStakerShareBeforeBonuses).ToEth())
+	r.log.Printlnf("%s Pool staker ETH after bonuses:     %s (%.3f)", r.logPrefix, truePoolStakerAmount.String(), units.NewWei(truePoolStakerAmount).ToEth())
+	r.log.Printlnf("%s Node Op ETH before bonuses:        %s (%.3f)", r.logPrefix, totalNodeOpShare.String(), units.NewWei(totalNodeOpShare).ToEth())
+	r.log.Printlnf("%s Node Op ETH after bonuses:         %s (%.3f)", r.logPrefix, totalEthForMinipools.String(), units.NewWei(totalEthForMinipools).ToEth())
 	r.log.Printlnf("%s (error = %s wei)", r.logPrefix, delta.String())
 	r.log.Printlnf("%s Adjusting pool staker ETH to %s to account for truncation", r.logPrefix, truePoolStakerAmount.String())
 
@@ -991,7 +994,8 @@ func (r *treeGeneratorImpl_v9_v10) checkAttestations(attestations []beacon.Attes
 
 				// Get the pseudoscore for this attestation
 				details := r.networkState.MinipoolDetailsByAddress[positionInfo.MinipoolInfo.Address]
-				bond, fee := details.GetMinipoolBondAndNodeFee(blockTime)
+				bondWei, feeWei := details.GetMinipoolBondAndNodeFee(blockTime)
+				bond, fee := bondWei.BigInt(), feeWei.BigInt()
 
 				if r.rewardsFile.RulesetVersion >= 10 {
 					fee = fees.GetMinipoolFeeWithBonus(bond, fee, percentOfBorrowedEth)
@@ -1165,7 +1169,7 @@ func (r *treeGeneratorImpl_v9_v10) getSmoothingPoolNodeDetails() error {
 					SmoothingPoolEth: big.NewInt(0),
 					BonusEth:         big.NewInt(0),
 					RewardsNetwork:   nativeNodeDetails.RewardNetwork.Uint64(),
-					LegacyStakedRpl:  big.NewInt(0).Set(nativeNodeDetails.LegacyStakedRPL),
+					LegacyStakedRpl:  big.NewInt(0).Set(nativeNodeDetails.LegacyStakedRPL.BigInt()),
 				}
 
 				nodeDetails.IsOptedIn = nativeNodeDetails.SmoothingPoolRegistrationState
@@ -1198,14 +1202,14 @@ func (r *treeGeneratorImpl_v9_v10) getSmoothingPoolNodeDetails() error {
 							Address:         mpd.MinipoolAddress,
 							ValidatorPubkey: mpd.Pubkey,
 							Node:            nodeDetails,
-							Fee:             nativeMinipoolDetails.NodeFee,
+							Fee:             nativeMinipoolDetails.NodeFee.BigInt(),
 							//MissedAttestations:      0,
 							//GoodAttestations:        0,
 							MissingAttestationSlots: map[uint64]bool{},
 							CompletedAttestations:   map[uint64]bool{},
 							WasActive:               true,
 							AttestationScore:        NewQuotedBigInt(0),
-							NodeOperatorBond:        nativeMinipoolDetails.NodeDepositBalance,
+							NodeOperatorBond:        nativeMinipoolDetails.NodeDepositBalance.BigInt(),
 						})
 					}
 				}

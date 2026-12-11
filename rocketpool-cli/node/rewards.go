@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getRewards(yes bool) error {
@@ -94,20 +97,16 @@ func getRewards(yes bool) error {
 	nextRewardsTimeString := cliutils.GetDateTimeString(uint64(nextRewardsTime.Unix()))
 	timeToCheckpointString := time.Until(nextRewardsTime).Round(time.Second).String()
 
-	// // Assume 365 days in a year, 24 hours per day
-	rplApr := 0.0
-	if rewards.TotalRplStake != 0 && rewards.RewardsInterval.Hours() != 0 {
-		rplApr = rewards.EstimatedRewards / rewards.TotalRplStake / rewards.RewardsInterval.Hours() * (24 * 365) * 100
-	}
+	rplApr := annualizedPercent(rewards.EstimatedRewards, rewards.TotalRplStake, rewards.RewardsInterval)
 
 	fmt.Println("\n=== RPL ===")
 	fmt.Printf("The current rewards cycle started on %s.\n", cliutils.GetDateTimeString(uint64(rewards.LastCheckpoint.Unix())))
 	fmt.Printf("It will end on %s (%s from now).\n", nextRewardsTimeString, timeToCheckpointString)
 
-	if rewards.UnclaimedRplRewards > 0 {
+	if rewards.UnclaimedRplRewards.Sign() > 0 {
 		fmt.Printf("You currently have %f unclaimed RPL from staking rewards.\n", rewards.UnclaimedRplRewards)
 	}
-	if rewards.UnclaimedTrustedRplRewards > 0 {
+	if rewards.UnclaimedTrustedRplRewards.Sign() > 0 {
 		fmt.Printf("You currently have %f unclaimed RPL from Oracle DAO duties.\n", rewards.UnclaimedTrustedRplRewards)
 	}
 
@@ -117,7 +116,7 @@ func getRewards(yes bool) error {
 	fmt.Printf("Your node has received %f RPL staking rewards in total.\n", rewards.CumulativeRplRewards)
 
 	if rewards.Trusted {
-		rplTrustedApr := rewards.EstimatedTrustedRplRewards / rewards.TrustedRplBond / rewards.RewardsInterval.Hours() * (24 * 365) * 100
+		rplTrustedApr := annualizedPercent(rewards.EstimatedTrustedRplRewards, rewards.TrustedRplBond, rewards.RewardsInterval)
 
 		fmt.Println()
 		fmt.Printf("You will receive an estimated %f RPL in rewards for Oracle DAO duties (this may change based on network activity).\n", rewards.EstimatedTrustedRplRewards)
@@ -131,4 +130,14 @@ func getRewards(yes bool) error {
 	// Return
 	return nil
 
+}
+
+// Annualize the return of reward on principal earned over one interval, as a
+// percentage (assuming a 365-day year). Zero when either input is zero.
+func annualizedPercent(reward units.Eth, principal units.Eth, interval time.Duration) units.Number {
+	if principal.IsZero() || interval <= 0 {
+		return units.Number{}
+	}
+	intervalsPerYear := decimal.NewFromInt(int64(365 * 24 * time.Hour)).Div(decimal.NewFromInt(int64(interval)))
+	return units.Percent(reward.Decimal.Div(principal.Decimal).Mul(intervalsPerYear))
 }

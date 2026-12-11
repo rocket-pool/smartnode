@@ -4,7 +4,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 )
 
@@ -95,10 +94,10 @@ func (collector *RplCollector) Collect(channel chan<- prometheus.Metric) {
 		return
 	}
 
-	rplPriceFloat := math.WeiToEth(state.NetworkDetails.RplPrice)
-	totalValueStakedFloat := math.WeiToEth(state.NetworkDetails.TotalRPLStake)
-	totalNetworkLegacyStakedRpl := math.WeiToEth(state.NetworkDetails.TotalLegacyStakedRpl)
-	totalNetworkMegapoolStakedRpl := math.WeiToEth(state.NetworkDetails.TotalNetworkMegapoolStakedRpl)
+	rplPriceFloat := state.NetworkDetails.RplPrice.ToEth().InexactFloat64()
+	totalValueStakedFloat := state.NetworkDetails.TotalRPLStake.ToEth().InexactFloat64()
+	totalNetworkLegacyStakedRpl := state.NetworkDetails.TotalLegacyStakedRpl.ToEth().InexactFloat64()
+	totalNetworkMegapoolStakedRpl := state.NetworkDetails.TotalNetworkMegapoolStakedRpl.ToEth().InexactFloat64()
 	lastCheckpoint := state.NetworkDetails.IntervalStart
 	rewardsInterval := state.NetworkDetails.IntervalDuration
 	nextRewardsTime := float64(lastCheckpoint.Add(rewardsInterval).Unix()) * 1000

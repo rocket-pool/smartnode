@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 	"reflect"
 	"regexp"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Transaction settings
@@ -32,17 +34,68 @@ type Contract struct {
 	Client   ExecutionClient
 }
 
+// ConvertWeiArgs returns a copy of args with any top-level units.Wei or
+// *units.Wei replaced by *big.Int, so it can be ABI-encoded. units types nested
+// in structs or slices are not converted: ABI-facing structs must use *big.Int.
+func ConvertWeiArgs(args []interface{}) []interface{} {
+	out := make([]interface{}, len(args))
+	for i, arg := range args {
+		switch v := arg.(type) {
+		case units.Wei:
+			out[i] = v.BigInt()
+		case *units.Wei:
+			if v == nil {
+				out[i] = big.NewInt(0)
+			} else {
+				out[i] = v.BigInt()
+			}
+		default:
+			out[i] = arg
+		}
+	}
+	return out
+}
+
 // Call a contract method
 func (c *Contract) Call(opts *bind.CallOpts, result interface{}, method string, params ...interface{}) error {
+	var local *big.Int
+	var outWei *units.Wei
+	var ok bool
+
+	// if someone passes a raw units.Wei, error- we can't populate a non-pointer type
+	if _, ok := result.(units.Wei); ok {
+		return fmt.Errorf("output units.Wei is not a pointer")
+	}
+
+	// if result is a *units.Wei, use a local *big.Int to unpack into
+	if outWei, ok = result.(*units.Wei); ok {
+		if outWei == nil {
+			return fmt.Errorf("output units.Wei is nil")
+		}
+		result = &local
+	}
+
+	params = ConvertWeiArgs(params)
+
 	results := make([]interface{}, 1)
 	results[0] = result
-	return c.Contract.Call(opts, &results, method, params...)
+
+	err := c.Contract.Call(opts, &results, method, params...)
+	if err != nil {
+		return err
+	}
+	if outWei != nil {
+		*outWei = units.NewWei(local)
+	}
+	return nil
 }
 
 // Get Gas Limit for transaction
 func (c *Contract) GetTransactionGasInfo(opts *bind.TransactOpts, method string, params ...interface{}) (gaslimit.Limits, error) {
 
 	response := gaslimit.Limits{}
+
+	params = ConvertWeiArgs(params)
 
 	// Pack transaction Info
 	input, err := c.ABI.Pack(method, params...)
@@ -64,6 +117,8 @@ func (c *Contract) GetTransactionGasInfo(opts *bind.TransactOpts, method string,
 
 // Transact on a contract method and wait for a receipt
 func (c *Contract) Transact(opts *bind.TransactOpts, method string, params ...interface{}) (*types.Transaction, error) {
+
+	params = ConvertWeiArgs(params)
 
 	// Estimate gas limit
 	if opts.GasLimit == 0 {

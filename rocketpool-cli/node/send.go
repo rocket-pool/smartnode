@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/shopspring/decimal"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
@@ -13,7 +14,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
 
-func nodeSend(amountRaw float64, sendAll bool, token string, toAddressOrENS string, yes bool) error {
+func nodeSend(amountRaw decimal.Decimal, sendAll bool, token string, toAddressOrENS string, yes bool) error {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
@@ -69,17 +70,17 @@ func nodeSend(amountRaw float64, sendAll bool, token string, toAddressOrENS stri
 		fmt.Printf("Token address:   %s\n", token)
 		fmt.Printf("Token name:      %s\n", canSend.TokenName)
 		fmt.Printf("Token symbol:    %s\n", canSend.TokenSymbol)
-		fmt.Printf("Node balance:    %.8f %s\n\n", canSend.Balance, canSend.TokenSymbol)
+		fmt.Printf("Node balance:    %s %s\n\n", canSend.Balance, canSend.TokenSymbol)
 		color.YellowPrintln("WARNING: Please confirm that the above token is the one you intend to send before confirming below!")
 		fmt.Println()
 
-		if prompt.Declined(yes, "Are you sure you want to send %.8f of %s to %s? This action cannot be undone!", amountRaw, tokenString, toAddressString) {
+		if prompt.Declined(yes, "Are you sure you want to send %s of %s to %s? This action cannot be undone!", amountRaw, tokenString, toAddressString) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
 	} else {
-		fmt.Printf("Node balance:    %.8f %s\n\n", canSend.Balance, token)
-		if prompt.Declined(yes, "Are you sure you want to send %.8f %s to %s? This action cannot be undone!", amountRaw, token, toAddressString) {
+		fmt.Printf("Node balance:    %s %s\n\n", canSend.Balance, token)
+		if prompt.Declined(yes, "Are you sure you want to send %s %s to %s? This action cannot be undone!", amountRaw, token, toAddressString) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
@@ -109,9 +110,9 @@ func nodeSend(amountRaw float64, sendAll bool, token string, toAddressOrENS stri
 
 	// Log & return
 	if strings.HasPrefix(token, "0x") {
-		fmt.Printf("Successfully sent %.6f of %s to %s.\n", amountRaw, tokenString, toAddressString)
+		fmt.Printf("Successfully sent %s of %s to %s.\n", amountRaw, tokenString, toAddressString)
 	} else {
-		fmt.Printf("Successfully sent %.6f %s to %s.\n", amountRaw, token, toAddressString)
+		fmt.Printf("Successfully sent %s %s to %s.\n", amountRaw, token, toAddressString)
 	}
 	return nil
 
@@ -122,12 +123,13 @@ func nodeSend(amountRaw float64, sendAll bool, token string, toAddressOrENS stri
 func nodeSendAll(rp *rocketpool.Client, token string, toAddress common.Address, toAddressString string, yes bool) error {
 
 	// Query balance and gas info using a zero amount
-	canSend, err := rp.CanNodeSend(0, token, toAddress)
+	canSend, err := rp.CanNodeSend(decimal.Zero, token, toAddress)
 	if err != nil {
 		return err
 	}
 
-	if canSend.Balance <= 0 {
+	balance := canSend.Balance
+	if !balance.IsPositive() {
 		if strings.HasPrefix(token, "0x") {
 			fmt.Printf("The node's balance of %s (%s) is zero, nothing to send.\n", canSend.TokenSymbol, token)
 		} else {
@@ -137,10 +139,10 @@ func nodeSendAll(rp *rocketpool.Client, token string, toAddress common.Address, 
 	}
 
 	tokenString := fmt.Sprintf("%s (%s)", canSend.TokenSymbol, token)
-	amountRaw := canSend.Balance
+	amountRaw := balance
 
 	if strings.EqualFold(token, "eth") {
-		fmt.Printf("Node balance:    %.8f ETH\n", canSend.Balance)
+		fmt.Printf("Node balance:    %s ETH\n", balance)
 		fmt.Printf("For sending all ETH, we need to estimate the gas costs first.\n")
 		// For ETH, determine gas settings first so we can subtract the gas cost from the balance.
 		// This may prompt the user to select a gas price.
@@ -149,19 +151,19 @@ func nodeSendAll(rp *rocketpool.Client, token string, toAddress common.Address, 
 			return err
 		}
 
-		gasCost := g.GetMaxGasCostEth(canSend.GasLimits)
-		amountRaw = canSend.Balance - gasCost
+		gasCost := g.GetMaxGasCost(canSend.GasLimits).ToEth().Decimal
+		amountRaw = balance.Sub(gasCost)
 
-		if amountRaw <= 0 {
-			fmt.Printf("The node's ETH balance (%.8f ETH) is not enough to cover the gas cost (%.8f ETH).\n", canSend.Balance, gasCost)
+		if !amountRaw.IsPositive() {
+			fmt.Printf("The node's ETH balance (%s ETH) is not enough to cover the gas cost (%s ETH).\n", balance, gasCost)
 			return nil
 		}
 
-		fmt.Printf("Node balance:    %.8f ETH\n", canSend.Balance)
-		fmt.Printf("Gas reserve:     %.8f ETH\n", gasCost)
-		fmt.Printf("Send amount:     %.8f ETH\n\n", amountRaw)
+		fmt.Printf("Node balance:    %s ETH\n", balance)
+		fmt.Printf("Gas reserve:     %s ETH\n", gasCost)
+		fmt.Printf("Send amount:     %s ETH\n\n", amountRaw)
 
-		if prompt.Declined(yes, "Are you sure you want to send %.8f ETH to %s? This action cannot be undone!", amountRaw, toAddressString) {
+		if prompt.Declined(yes, "Are you sure you want to send %s ETH to %s? This action cannot be undone!", amountRaw, toAddressString) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
@@ -174,12 +176,12 @@ func nodeSendAll(rp *rocketpool.Client, token string, toAddress common.Address, 
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Sending %.8f ETH to %s...\n", amountRaw, toAddressString)
+		fmt.Printf("Sending %s ETH to %s...\n", amountRaw, toAddressString)
 		cliutils.PrintTransactionHash(rp, response.TxHash)
 		if _, err = rp.WaitForTransaction(response.TxHash); err != nil {
 			return err
 		}
-		fmt.Printf("Successfully sent %.6f ETH to %s.\n", amountRaw, toAddressString)
+		fmt.Printf("Successfully sent %s ETH to %s.\n", amountRaw, toAddressString)
 		return nil
 	}
 
@@ -188,17 +190,17 @@ func nodeSendAll(rp *rocketpool.Client, token string, toAddress common.Address, 
 		fmt.Printf("Token address:   %s\n", token)
 		fmt.Printf("Token name:      %s\n", canSend.TokenName)
 		fmt.Printf("Token symbol:    %s\n", canSend.TokenSymbol)
-		fmt.Printf("Node balance:    %.8f %s\n\n", canSend.Balance, canSend.TokenSymbol)
+		fmt.Printf("Node balance:    %s %s\n\n", canSend.Balance, canSend.TokenSymbol)
 		color.YellowPrintln("WARNING: Please confirm that the above token is the one you intend to send before confirming below!")
 		fmt.Println()
 
-		if prompt.Declined(yes, "Are you sure you want to send all %.8f of %s to %s? This action cannot be undone!", amountRaw, tokenString, toAddressString) {
+		if prompt.Declined(yes, "Are you sure you want to send all %s of %s to %s? This action cannot be undone!", amountRaw, tokenString, toAddressString) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
 	} else {
-		fmt.Printf("Node balance:    %.8f %s\n\n", canSend.Balance, token)
-		if prompt.Declined(yes, "Are you sure you want to send all %.8f %s to %s? This action cannot be undone!", amountRaw, token, toAddressString) {
+		fmt.Printf("Node balance:    %s %s\n\n", canSend.Balance, token)
+		if prompt.Declined(yes, "Are you sure you want to send all %s %s to %s? This action cannot be undone!", amountRaw, token, toAddressString) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
@@ -218,9 +220,9 @@ func nodeSendAll(rp *rocketpool.Client, token string, toAddress common.Address, 
 	}
 
 	if strings.HasPrefix(token, "0x") {
-		fmt.Printf("Sending %.8f of %s to %s...\n", amountRaw, tokenString, toAddressString)
+		fmt.Printf("Sending %s of %s to %s...\n", amountRaw, tokenString, toAddressString)
 	} else {
-		fmt.Printf("Sending %.8f %s to %s...\n", amountRaw, token, toAddressString)
+		fmt.Printf("Sending %s %s to %s...\n", amountRaw, token, toAddressString)
 	}
 	cliutils.PrintTransactionHash(rp, response.TxHash)
 	if _, err = rp.WaitForTransaction(response.TxHash); err != nil {
@@ -229,9 +231,9 @@ func nodeSendAll(rp *rocketpool.Client, token string, toAddress common.Address, 
 
 	// Log & return
 	if strings.HasPrefix(token, "0x") {
-		fmt.Printf("Successfully sent %.6f of %s to %s.\n", amountRaw, tokenString, toAddressString)
+		fmt.Printf("Successfully sent %s of %s to %s.\n", amountRaw, tokenString, toAddressString)
 	} else {
-		fmt.Printf("Successfully sent %.6f %s to %s.\n", amountRaw, token, toAddressString)
+		fmt.Printf("Successfully sent %s %s to %s.\n", amountRaw, token, toAddressString)
 	}
 	return nil
 }

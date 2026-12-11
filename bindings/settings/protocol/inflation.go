@@ -8,7 +8,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/shared/math"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Config
@@ -17,27 +17,27 @@ const (
 )
 
 // RPL inflation rate per interval
-func GetInflationIntervalRate(rp *rocketpool.RocketPool, opts *bind.CallOpts) (float64, error) {
+func GetInflationIntervalRate(rp *rocketpool.RocketPool, opts *bind.CallOpts) (units.Eth, error) {
 	inflationSettingsContract, err := getInflationSettingsContract(rp, opts)
 	if err != nil {
-		return 0, err
+		return units.Eth{}, err
 	}
-	value := new(*big.Int)
-	if err := inflationSettingsContract.Call(opts, value, "getInflationIntervalRate"); err != nil {
-		return 0, fmt.Errorf("error getting inflation rate: %w", err)
+	var value units.Wei
+	if err := inflationSettingsContract.Call(opts, &value, "getInflationIntervalRate"); err != nil {
+		return units.Eth{}, fmt.Errorf("error getting inflation rate: %w", err)
 	}
-	return math.WeiToEth(*value), nil
+	return value.ToEth(), nil
 }
 
 // RPL inflation rate per interval
-func GetInflationIntervalRateRaw(rp *rocketpool.RocketPool, opts *bind.CallOpts) (*big.Int, error) {
+func GetInflationIntervalRateRaw(rp *rocketpool.RocketPool, opts *bind.CallOpts) (units.Wei, error) {
 	inflationSettingsContract, err := getInflationSettingsContract(rp, opts)
 	if err != nil {
-		return nil, err
+		return units.Wei{}, err
 	}
-	value := new(*big.Int)
+	value := new(units.Wei)
 	if err := inflationSettingsContract.Call(opts, value, "getInflationIntervalRate"); err != nil {
-		return nil, fmt.Errorf("error getting inflation rate: %w", err)
+		return units.Wei{}, fmt.Errorf("error getting inflation rate: %w", err)
 	}
 	return *value, nil
 }

@@ -6,12 +6,12 @@ import (
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
-func proposeSettingMembersQuorum(quorumPercent float64, yes bool) error {
+func proposeSettingMembersQuorum(quorum units.Ratio, yes bool) error {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
@@ -21,7 +21,7 @@ func proposeSettingMembersQuorum(quorumPercent float64, yes bool) error {
 	defer rp.Close()
 
 	// Check if proposal can be made
-	canPropose, err := rp.CanProposeTNDAOSettingMembersQuorum(quorumPercent / 100)
+	canPropose, err := rp.CanProposeTNDAOSettingMembersQuorum(quorum)
 	if err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func proposeSettingMembersQuorum(quorumPercent float64, yes bool) error {
 	}
 
 	// Submit proposal
-	response, err := rp.ProposeTNDAOSettingMembersQuorum(quorumPercent / 100)
+	response, err := rp.ProposeTNDAOSettingMembersQuorum(quorum)
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func proposeSettingMembersQuorum(quorumPercent float64, yes bool) error {
 
 }
 
-func proposeSettingMembersRplBond(bondAmountEth float64, yes bool) error {
+func proposeSettingMembersRplBond(bondAmountEth units.Eth, yes bool) error {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
@@ -73,7 +73,7 @@ func proposeSettingMembersRplBond(bondAmountEth float64, yes bool) error {
 	defer rp.Close()
 
 	// Check if proposal can be made
-	canPropose, err := rp.CanProposeTNDAOSettingMembersRplBond(math.EthToWei(bondAmountEth))
+	canPropose, err := rp.CanProposeTNDAOSettingMembersRplBond(bondAmountEth.ToWei())
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func proposeSettingMembersRplBond(bondAmountEth float64, yes bool) error {
 	}
 
 	// Submit proposal
-	response, err := rp.ProposeTNDAOSettingMembersRplBond(math.EthToWei(bondAmountEth))
+	response, err := rp.ProposeTNDAOSettingMembersRplBond(bondAmountEth.ToWei())
 	if err != nil {
 		return err
 	}

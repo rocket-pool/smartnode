@@ -8,6 +8,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func proposeOneTimeSpend(invoiceIDFlag string, recipientFlag string, amountFlag string, customMessageFlag string, rawEnabled bool, yes bool) error {
@@ -62,7 +63,7 @@ func proposeOneTimeSpend(invoiceIDFlag string, recipientFlag string, amountFlag 
 	}
 
 	// Check submissions
-	canResponse, err := rp.PDAOCanProposeOneTimeSpend(invoiceIDFlag, recipient, amount, message)
+	canResponse, err := rp.PDAOCanProposeOneTimeSpend(invoiceIDFlag, recipient, units.NewWei(amount), message)
 	if err != nil {
 		return err
 	}
@@ -87,7 +88,7 @@ func proposeOneTimeSpend(invoiceIDFlag string, recipientFlag string, amountFlag 
 	}
 
 	// Submit
-	response, err := rp.PDAOProposeOneTimeSpend(invoiceIDFlag, recipient, amount, canResponse.BlockNumber, message)
+	response, err := rp.PDAOProposeOneTimeSpend(invoiceIDFlag, recipient, units.NewWei(amount), canResponse.BlockNumber, message)
 	if err != nil {
 		return err
 	}

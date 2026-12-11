@@ -1,10 +1,10 @@
 package api
 
 import (
-	"math/big"
-
 	"github.com/ethereum/go-ethereum/common"
+
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type CanSettleChallengeBondResponse struct {
@@ -14,9 +14,9 @@ type CanSettleChallengeBondResponse struct {
 	Reason          string          `json:"reason"`
 	Proposer        common.Address  `json:"proposer"`
 	Responder       common.Address  `json:"responder"`
-	BondAmount      *big.Int        `json:"bondAmount"`
-	EstimatedReward *big.Int        `json:"estimatedReward"`
-	EstimatedBurn   *big.Int        `json:"estimatedBurn"`
+	BondAmount      units.Wei       `json:"bondAmount"`
+	EstimatedReward units.Wei       `json:"estimatedReward"`
+	EstimatedBurn   units.Wei       `json:"estimatedBurn"`
 	GasLimits       gaslimit.Limits `json:"gasLimits"`
 }
 

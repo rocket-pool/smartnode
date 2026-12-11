@@ -22,6 +22,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type challenge struct {
@@ -68,7 +69,7 @@ type verifyPdaoProps struct {
 	w                   wallet.Wallet
 	rp                  *rocketpool.RocketPool
 	bc                  beacon.Client
-	gasThreshold        float64
+	gasThreshold        units.Gwei
 	maxFee              *big.Int
 	maxPriorityFee      *big.Int
 	gasLimit            uint64
@@ -126,7 +127,7 @@ func newVerifyPdaoProps(c *cli.Command, logger log.ColorLogger) (*verifyPdaoProp
 		w:                   w,
 		rp:                  rp,
 		bc:                  bc,
-		gasThreshold:        gas.thresholdGwei,
+		gasThreshold:        gas.threshold,
 		maxFee:              gas.maxFee,
 		maxPriorityFee:      gas.maxPriorityFee,
 		gasLimit:            0,
@@ -480,7 +481,7 @@ func (t *verifyPdaoProps) submitChallenge(challenge challenge) error {
 	}
 
 	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, maxFee, t.gasLimit) {
+	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, units.NewWei(maxFee), t.gasLimit) {
 		return nil
 	}
 
@@ -536,7 +537,7 @@ func (t *verifyPdaoProps) submitDefeat(defeat defeat) error {
 	}
 
 	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, maxFee, t.gasLimit) {
+	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, units.NewWei(maxFee), t.gasLimit) {
 		return nil
 	}
 

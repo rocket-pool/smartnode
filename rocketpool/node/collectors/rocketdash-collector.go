@@ -13,7 +13,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/network"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/rocketpool/api/pdao"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
@@ -161,7 +160,7 @@ func getVotingPower(propMgr *proposals.ProposalManager, blockNumber uint32, addr
 		return 0, fmt.Errorf("error getting voting power: %w", err)
 	}
 
-	return math.WeiToEth(totalDelegatedVP), nil
+	return totalDelegatedVP.ToEth().InexactFloat64(), nil
 }
 
 func (collector *RocketDashCollector) refresh() error {

@@ -5,7 +5,6 @@ import (
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
@@ -98,16 +97,17 @@ func distribute(yes bool) error {
 		return err
 	}
 
-	balance := math.WeiToEth(canDistributeResponse.Balance)
-	if balance == 0 {
+	balance := canDistributeResponse.Balance.ToEth()
+	if balance.IsZero() {
 		fmt.Printf("Your fee distributor does not have any ETH.")
 		return nil
 	}
 
 	// Print info
-	rEthShare := balance - canDistributeResponse.NodeShare
+	nodeShare := canDistributeResponse.NodeShare
+	rEthShare := balance.Sub(nodeShare)
 	fmt.Printf("Your fee distributor's balance of %.6f ETH will be distributed as follows:\n", balance)
-	fmt.Printf("\tYour withdrawal address will receive %.6f ETH.\n", canDistributeResponse.NodeShare)
+	fmt.Printf("\tYour withdrawal address will receive %.6f ETH.\n", nodeShare)
 	fmt.Printf("\trETH pool stakers will receive %.6f ETH.\n\n", rEthShare)
 
 	// Assign max fees

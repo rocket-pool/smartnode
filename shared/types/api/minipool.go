@@ -11,6 +11,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type MinipoolStatusResponse struct {
@@ -26,7 +27,7 @@ type MinipoolDetails struct {
 	Node                  minipool.NodeDetails   `json:"node"`
 	User                  minipool.UserDetails   `json:"user"`
 	Balances              tokens.Balances        `json:"balances"`
-	NodeShareOfETHBalance *big.Int               `json:"nodeShareOfETHBalance"`
+	NodeShareOfETHBalance units.Wei              `json:"nodeShareOfETHBalance"`
 	Validator             ValidatorDetails       `json:"validator"`
 	CanStake              bool                   `json:"canStake"`
 	CanPromote            bool                   `json:"canPromote"`
@@ -44,17 +45,17 @@ type MinipoolDetails struct {
 	Penalties             uint64                 `json:"penalties"`
 }
 type ValidatorDetails struct {
-	Exists      bool     `json:"exists"`
-	Active      bool     `json:"active"`
-	Index       string   `json:"index"`
-	Balance     *big.Int `json:"balance"`
-	NodeBalance *big.Int `json:"nodeBalance"`
+	Exists      bool      `json:"exists"`
+	Active      bool      `json:"active"`
+	Index       string    `json:"index"`
+	Balance     units.Wei `json:"balance"`
+	NodeBalance units.Wei `json:"nodeBalance"`
 }
 type MinipoolBalanceDistributionDetails struct {
 	Address            common.Address       `json:"address"`
-	Balance            *big.Int             `json:"balance"`
-	Refund             *big.Int             `json:"refund"`
-	NodeShareOfBalance *big.Int             `json:"nodeShareOfBalance"`
+	Balance            units.Wei            `json:"balance"`
+	Refund             units.Wei            `json:"refund"`
+	NodeShareOfBalance units.Wei            `json:"nodeShareOfBalance"`
 	MinipoolVersion    uint8                `json:"minipoolVersion"`
 	Status             types.MinipoolStatus `json:"status"`
 	IsFinalized        bool                 `json:"isFinalized"`
@@ -134,11 +135,11 @@ type MinipoolCloseDetails struct {
 	MinipoolVersion    uint8                 `json:"minipoolVersion"`
 	Distributed        bool                  `json:"distributed"`
 	CanClose           bool                  `json:"canClose"`
-	Balance            *big.Int              `json:"balance"`
-	Refund             *big.Int              `json:"refund"`
-	UserDepositBalance *big.Int              `json:"userDepositBalance"`
+	Balance            units.Wei             `json:"balance"`
+	Refund             units.Wei             `json:"refund"`
+	UserDepositBalance units.Wei             `json:"userDepositBalance"`
 	BeaconState        beacon.ValidatorState `json:"beaconState"`
-	NodeShare          *big.Int              `json:"nodeShare"`
+	NodeShare          units.Wei             `json:"nodeShare"`
 	GasLimits          gaslimit.Limits       `json:"gasLimits"`
 }
 
@@ -161,7 +162,7 @@ type CanDistributeBalanceResponse struct {
 	APIResponse
 	MinipoolVersion uint8                `json:"minipoolVersion"`
 	MinipoolStatus  types.MinipoolStatus `json:"minipoolStatus"`
-	Balance         *big.Int             `json:"balance"`
+	Balance         units.Wei            `json:"balance"`
 	CanDistribute   bool                 `json:"canDistribute"`
 	GasLimits       gaslimit.Limits      `json:"gasLimits"`
 }
@@ -255,7 +256,7 @@ type CanBeginReduceBondAmountResponse struct {
 	MinipoolVersionTooLow bool                  `json:"minipoolVersionTooLow"`
 	Balance               uint64                `json:"balance"`
 	BalanceTooLow         bool                  `json:"balanceTooLow"`
-	BorrowRequest         *big.Int              `json:"borrowRequest"`
+	BorrowRequest         units.Wei             `json:"borrowRequest"`
 	BeaconState           beacon.ValidatorState `json:"beaconState"`
 	InvalidBeaconState    bool                  `json:"invalidBeaconState"`
 	CanReduce             bool                  `json:"canReduce"`
@@ -283,7 +284,7 @@ type MinipoolRescueDissolvedDetails struct {
 	IsFinalized     bool                  `json:"isFinalized"`
 	MinipoolStatus  types.MinipoolStatus  `json:"minipoolStatus"`
 	MinipoolVersion uint8                 `json:"minipoolVersion"`
-	BeaconBalance   *big.Int              `json:"beaconBalance"`
+	BeaconBalance   units.Wei             `json:"beaconBalance"`
 	BeaconState     beacon.ValidatorState `json:"beaconState"`
 	GasLimits       gaslimit.Limits       `json:"gasLimits"`
 }
@@ -305,21 +306,22 @@ type GetBondReductionEnabledResponse struct {
 // VerifyPerformanceResponse reports the result of an RPIP-73 target-vote
 // performance check for a single validator over a range of epochs.
 type VerifyPerformanceResponse struct {
-	Status                  string                `json:"status"`
-	Error                   string                `json:"error"`
-	ValidatorPubkey         types.ValidatorPubkey `json:"validatorPubkey"`
-	ValidatorIndex          uint64                `json:"validatorIndex"`
-	StartEpoch              uint64                `json:"startEpoch"`
-	EndEpoch                uint64                `json:"endEpoch"`
-	TotalEpochs             uint64                `json:"totalEpochs"`
-	TimelyEpochs            uint64                `json:"timelyEpochs"`
-	MissedEpochs            uint64                `json:"missedEpochs"`
-	InactiveEpochs          uint64                `json:"inactiveEpochs"`
-	PerformancePct          float64               `json:"performancePct"`
-	PerformanceThresholdPct float64               `json:"performanceThresholdPct"`
-	PassesThreshold         bool                  `json:"passesThreshold"`
-	MissedEpochList         []uint64              `json:"missedEpochList"`
-	TimelyEpochList         []uint64              `json:"timelyEpochList"`
+	Status          string                `json:"status"`
+	Error           string                `json:"error"`
+	ValidatorPubkey types.ValidatorPubkey `json:"validatorPubkey"`
+	ValidatorIndex  uint64                `json:"validatorIndex"`
+	StartEpoch      uint64                `json:"startEpoch"`
+	EndEpoch        uint64                `json:"endEpoch"`
+	TotalEpochs     uint64                `json:"totalEpochs"`
+	TimelyEpochs    uint64                `json:"timelyEpochs"`
+	MissedEpochs    uint64                `json:"missedEpochs"`
+	InactiveEpochs  uint64                `json:"inactiveEpochs"`
+	// Percentages, e.g. 94 for 94%. Older daemons send these as JSON numbers.
+	PerformancePct          units.Number `json:"performancePct"`
+	PerformanceThresholdPct units.Number `json:"performanceThresholdPct"`
+	PassesThreshold         bool         `json:"passesThreshold"`
+	MissedEpochList         []uint64     `json:"missedEpochList"`
+	TimelyEpochList         []uint64     `json:"timelyEpochList"`
 	// Participation is challenge calldata (uint256[]): measured epochs as a
 	// bitset, 1 = missed target vote, padded to the configured challenge period.
 	Participation []*big.Int `json:"participation"`

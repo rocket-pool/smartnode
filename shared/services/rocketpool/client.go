@@ -34,6 +34,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool/template"
 	"github.com/rocket-pool/smartnode/shared/types/api"
 	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Config
@@ -66,8 +67,8 @@ func SyncRatioToPercent(in float64) float64 {
 type Globals struct {
 	ConfigPath  string
 	DaemonPath  string
-	MaxFee      float64
-	MaxPrioFee  float64
+	MaxFee      units.Gwei // Zero means unset
+	MaxPrioFee  units.Gwei // Zero means unset
 	GasLimit    uint64
 	DebugPrint  bool
 	CustomNonce *big.Int
@@ -1153,12 +1154,12 @@ func (c *Client) PurgeAllKeys(composeFiles []string) error {
 }
 
 // Get the gas settings
-func (c *Client) GetGasSettings() (float64, float64, uint64) {
+func (c *Client) GetGasSettings() (units.Gwei, units.Gwei, uint64) {
 	return c.globals.MaxFee, c.globals.MaxPrioFee, c.globals.GasLimit
 }
 
 // Get the gas fees
-func (c *Client) AssignGasSettings(maxFee float64, maxPrioFee float64, gasLimit uint64) {
+func (c *Client) AssignGasSettings(maxFee units.Gwei, maxPrioFee units.Gwei, gasLimit uint64) {
 	c.globals.MaxFee = maxFee
 	c.globals.MaxPrioFee = maxPrioFee
 	c.globals.GasLimit = gasLimit
@@ -1531,11 +1532,11 @@ func (c *Client) callHTTPAPICtx(ctx context.Context, method, path string, params
 			params = url.Values{}
 		}
 		// Propagate the gas settings
-		if c.globals.MaxFee > 0 {
-			params.Set("maxFee", strconv.FormatFloat(c.globals.MaxFee, 'f', -1, 64))
+		if c.globals.MaxFee.IsPositive() {
+			params.Set("maxFee", c.globals.MaxFee.String())
 		}
-		if c.globals.MaxPrioFee > 0 {
-			params.Set("maxPrioFee", strconv.FormatFloat(c.globals.MaxPrioFee, 'f', -1, 64))
+		if c.globals.MaxPrioFee.IsPositive() {
+			params.Set("maxPrioFee", c.globals.MaxPrioFee.String())
 		}
 		if c.globals.GasLimit > 0 {
 			params.Set("gasLimit", strconv.FormatFloat(float64(c.globals.GasLimit), 'f', 0, 64))

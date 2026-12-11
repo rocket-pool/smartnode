@@ -20,6 +20,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func checkSaturn2Deployed(rp *rocketpool.RocketPool, opts *bind.CallOpts) error {
@@ -95,7 +96,7 @@ func estimateDeficitExit(rp *rocketpool.RocketPool, address common.Address, vali
 	if err := prepareDeficitExit(rp, address, validatorIds, opts); err != nil {
 		return nil, err
 	}
-	result.ExitFee = opts.Value
+	result.ExitFee = units.NewWei(opts.Value)
 	// The contract checks registration, validator eligibility, and the projected
 	// deficit including existing exits and the requested list size.
 	var err error

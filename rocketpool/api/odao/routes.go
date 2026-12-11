@@ -9,6 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // RegisterRoutes registers the odao module's HTTP routes onto router.
@@ -79,26 +80,31 @@ func parseUint64(r *http.Request, name string) (uint64, error) {
 	return val, nil
 }
 
-func parseFloat64(r *http.Request, name string) (float64, error) {
+func parseEth(r *http.Request, name string) (units.Eth, error) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
 		raw = r.FormValue(name)
 	}
-	val, err := strconv.ParseFloat(raw, 64)
+	// Reject rather than round values with more than 18 decimal places
+	val, err := units.ParseEth(raw)
 	if err != nil {
-		return 0, fmt.Errorf("invalid %s: %s", name, raw)
+		return units.Eth{}, fmt.Errorf("invalid %s '%s': %w", name, raw, err)
 	}
 	return val, nil
 }
 
-func parseBigInt(r *http.Request, name string) (*big.Int, error) {
+func parseWei(r *http.Request, name string) (units.Wei, error) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
 		raw = r.FormValue(name)
 	}
-	val, ok := new(big.Int).SetString(raw, 10)
-	if !ok {
-		return nil, fmt.Errorf("invalid %s: %s", name, raw)
+	// Reject rather than round fractional wei
+	val, err := units.ParseWei(raw)
+	if err != nil {
+		return units.Wei{}, fmt.Errorf("invalid %s '%s': %w", name, raw, err)
+	}
+	if val.IsNegative() {
+		return units.Wei{}, fmt.Errorf("invalid %s '%s': must not be negative", name, raw)
 	}
 	return val, nil
 }
@@ -122,26 +128,22 @@ func parseInviteParams(r *http.Request) (common.Address, string, string, error) 
 	return common.HexToAddress(addrStr), memberId, memberUrl, nil
 }
 
-func parseKickParams(r *http.Request) (common.Address, *big.Int, error) {
+func parseKickParams(r *http.Request) (common.Address, units.Wei, error) {
 	addrStr := r.URL.Query().Get("address")
 	if addrStr == "" {
 		addrStr = r.FormValue("address")
 	}
 	if addrStr == "" {
-		return common.Address{}, nil, fmt.Errorf("missing required parameter: address")
+		return common.Address{}, units.Wei{}, fmt.Errorf("missing required parameter: address")
 	}
-	fineStr := r.URL.Query().Get("fineAmountWei")
-	if fineStr == "" {
-		fineStr = r.FormValue("fineAmountWei")
-	}
-	fine, ok := new(big.Int).SetString(fineStr, 10)
-	if !ok {
-		return common.Address{}, nil, fmt.Errorf("invalid fineAmountWei: %s", fineStr)
+	fine, err := parseWei(r, "fineAmountWei")
+	if err != nil {
+		return common.Address{}, units.Wei{}, err
 	}
 	return common.HexToAddress(addrStr), fine, nil
 }
 
-func parsePenaliseParams(r *http.Request) (common.Address, *big.Int, *big.Int, error) {
+func parsePenaliseParams(r *http.Request) (common.Address, *big.Int, units.Wei, error) {
 	addrStr := r.URL.Query().Get("megapoolAddress")
 	if addrStr == "" {
 		addrStr = r.FormValue("megapoolAddress")
@@ -150,17 +152,13 @@ func parsePenaliseParams(r *http.Request) (common.Address, *big.Int, *big.Int, e
 	if blockStr == "" {
 		blockStr = r.FormValue("block")
 	}
-	amountStr := r.URL.Query().Get("amountWei")
-	if amountStr == "" {
-		amountStr = r.FormValue("amountWei")
-	}
 	block, ok := new(big.Int).SetString(blockStr, 10)
 	if !ok {
-		return common.Address{}, nil, nil, fmt.Errorf("invalid block: %s", blockStr)
+		return common.Address{}, nil, units.Wei{}, fmt.Errorf("invalid block: %s", blockStr)
 	}
-	amount, ok := new(big.Int).SetString(amountStr, 10)
-	if !ok {
-		return common.Address{}, nil, nil, fmt.Errorf("invalid amountWei: %s", amountStr)
+	amount, err := parseWei(r, "amountWei")
+	if err != nil {
+		return common.Address{}, nil, units.Wei{}, err
 	}
 	return common.HexToAddress(addrStr), block, amount, nil
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool-cli/wallet"
 	"github.com/rocket-pool/smartnode/shared"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const (
@@ -67,12 +68,12 @@ func newApp() *cli.Command {
 			Aliases: []string{"d"},
 			Usage:   "Interact with a Rocket Pool service daemon at a `path` on the host OS, running outside of docker",
 		},
-		&cli.Float64Flag{
+		&cli.StringFlag{
 			Name:    "maxFee",
 			Aliases: []string{"f"},
 			Usage:   "The max fee (including the priority fee) you want a transaction to cost, in gwei",
 		},
-		&cli.Float64Flag{
+		&cli.StringFlag{
 			Name:    "maxPrioFee",
 			Aliases: []string{"i"},
 			Usage:   "The max priority fee you want a transaction to use, in gwei",
@@ -151,11 +152,20 @@ func newApp() *cli.Command {
 			os.Exit(1)
 		}
 
+		maxFee, err := parseOptionalGwei("maxFee", c.Root().String("maxFee"))
+		if err != nil {
+			return ctx, err
+		}
+		maxPrioFee, err := parseOptionalGwei("maxPrioFee", c.Root().String("maxPrioFee"))
+		if err != nil {
+			return ctx, err
+		}
+
 		Defaults := rocketpool.Globals{
 			ConfigPath: os.ExpandEnv(c.Root().String("config-path")),
 			DaemonPath: os.ExpandEnv(c.Root().String("daemon-path")),
-			MaxFee:     c.Root().Float64("maxFee"),
-			MaxPrioFee: c.Root().Float64("maxPrioFee"),
+			MaxFee:     maxFee,
+			MaxPrioFee: maxPrioFee,
 			GasLimit:   c.Root().Uint64("gasLimit"),
 			DebugPrint: c.Root().Bool("debug"),
 		}
@@ -255,4 +265,19 @@ func main() {
 		fmt.Printf("Use `%s [subcommand] --help` to check usage.\n", os.Args[0])
 	}
 	os.Exit(1)
+}
+
+// parseOptionalGwei parses an optional gwei flag exactly. An empty value means unset (zero).
+func parseOptionalGwei(name string, value string) (units.Gwei, error) {
+	if value == "" {
+		return units.Gwei{}, nil
+	}
+	gwei, err := units.ParseGwei(value)
+	if err != nil {
+		return units.Gwei{}, fmt.Errorf("invalid --%s '%s': %w", name, value, err)
+	}
+	if gwei.IsNegative() {
+		return units.Gwei{}, fmt.Errorf("invalid --%s '%s': must not be negative", name, value)
+	}
+	return gwei, nil
 }

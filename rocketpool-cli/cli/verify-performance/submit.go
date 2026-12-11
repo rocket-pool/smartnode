@@ -2,7 +2,6 @@ package verifyperformance
 
 import (
 	"fmt"
-	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
@@ -31,7 +30,7 @@ func SubmitChallenges(rp *rocketpool.Client, address common.Address, results api
 			fmt.Printf("Skipping %v: %s\n", targets, can.Reason)
 			continue
 		}
-		bond := new(big.Rat).SetFrac(can.ChallengeBond, big.NewInt(1e18)).FloatString(6)
+		bond := can.ChallengeBond.ToEth()
 		fmt.Printf("\nChallenge targets: %v\nOne bond of %s staked RPL covers this entire list.\n", targets, bond)
 		if err := gas.AssignMaxFeeAndLimit(can.GasLimits, rp, yes); err != nil {
 			return err
