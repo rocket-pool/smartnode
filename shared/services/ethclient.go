@@ -7,8 +7,11 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/units"
 )
+
+var _ rocketpool.ExecutionClient = (*EthClient)(nil)
 
 type EthClient struct {
 	*ethclient.Client
