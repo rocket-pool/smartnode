@@ -28,7 +28,7 @@ require (
 	github.com/ipfs/boxo v0.8.0
 	github.com/ipfs/go-cid v0.6.1
 	github.com/ipfs/go-datastore v0.6.0
-	github.com/klauspost/compress v1.20.1
+	github.com/klauspost/compress v1.20.2
 	github.com/mitchellh/go-homedir v1.1.0
 	github.com/moby/moby/client v0.6.2
 	github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
