@@ -9,6 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func deficitTestWei(eth string) *big.Int {
@@ -57,7 +58,7 @@ func TestPlanDeficitExits(t *testing.T) {
 			if plan.CanExit != tc.wantCanExit || plan.ValidatorsRequired != tc.wantCount {
 				t.Fatalf("got canExit=%v count=%d, want %v %d (%s)", plan.CanExit, plan.ValidatorsRequired, tc.wantCanExit, tc.wantCount, plan.Reason)
 			}
-			if plan.DeficitAfterPendingExits.Cmp(deficitTestWei(tc.wantBefore)) != 0 || plan.ProjectedDeficit.Cmp(deficitTestWei(tc.wantAfter)) != 0 {
+			if plan.DeficitAfterPendingExits.Cmp(units.NewWei(deficitTestWei(tc.wantBefore))) != 0 || plan.ProjectedDeficit.Cmp(units.NewWei(deficitTestWei(tc.wantAfter))) != 0 {
 				t.Fatalf("got before=%s after=%s, want %s ETH and %s ETH", plan.DeficitAfterPendingExits, plan.ProjectedDeficit, tc.wantBefore, tc.wantAfter)
 			}
 			if debt.Cmp(deficitTestWei(tc.debt)) != 0 || assets.Cmp(deficitTestWei(tc.assets)) != 0 || bond.Cmp(deficitTestWei(tc.bond)) != 0 || queued.Cmp(deficitTestWei(tc.queued)) != 0 {
@@ -99,23 +100,23 @@ func TestApplyEligibleValidators(t *testing.T) {
 		return deficitTestWei("6"), false, nil
 	}
 	result := &api.MegapoolDeficitResponse{
-		CanExit: true, ValidatorsRequired: 3, ProjectedDeficit: deficitTestWei("0"), DeficitAfterPendingExits: deficitTestWei("10"),
+		CanExit: true, ValidatorsRequired: 3, ProjectedDeficit: units.NewWei(deficitTestWei("0")), DeficitAfterPendingExits: units.NewWei(deficitTestWei("10")),
 	}
 	if err := applyEligibleValidators(result, []uint32{4}, project); err != nil {
 		t.Fatal(err)
 	}
-	if !result.CanExit || result.ValidatorsRequired != 1 || len(result.ValidatorIds) != 1 || result.ValidatorIds[0] != 4 || result.ProjectedDeficit.Cmp(deficitTestWei("6")) != 0 {
+	if !result.CanExit || result.ValidatorsRequired != 1 || len(result.ValidatorIds) != 1 || result.ValidatorIds[0] != 4 || result.ProjectedDeficit.Cmp(units.NewWei(deficitTestWei("6"))) != 0 {
 		t.Fatalf("shorter list was not accepted: %+v", result)
 	}
 
-	refused := &api.MegapoolDeficitResponse{CanExit: true, ValidatorsRequired: 2, ProjectedDeficit: deficitTestWei("0")}
+	refused := &api.MegapoolDeficitResponse{CanExit: true, ValidatorsRequired: 2, ProjectedDeficit: units.NewWei(deficitTestWei("0"))}
 	if err := applyEligibleValidators(refused, []uint32{}, func(uint32) (*big.Int, bool, error) {
 		return deficitTestWei("0"), true, nil
 	}); err != nil || refused.CanExit || refused.ValidatorsRequired != 2 {
 		t.Fatalf("empty eligible set should refuse the planned count, got %+v, %v", refused, err)
 	}
 
-	disallowed := &api.MegapoolDeficitResponse{CanExit: true, ValidatorsRequired: 3, ProjectedDeficit: deficitTestWei("0")}
+	disallowed := &api.MegapoolDeficitResponse{CanExit: true, ValidatorsRequired: 3, ProjectedDeficit: units.NewWei(deficitTestWei("0"))}
 	if err := applyEligibleValidators(disallowed, []uint32{1}, func(additional uint32) (*big.Int, bool, error) {
 		return deficitTestWei("0.1"), additional == 0, nil
 	}); err != nil || disallowed.CanExit || disallowed.ValidatorsRequired != 3 {

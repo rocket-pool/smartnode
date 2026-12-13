@@ -20,13 +20,13 @@ import (
 	rpvalidator "github.com/rocket-pool/smartnode/rocketpool/validator"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const megapoolExitRetryInterval = 24 * time.Hour
@@ -40,7 +40,7 @@ type checkMegapoolExitRequests struct {
 	rp             *rocketpool.RocketPool
 	bc             beacon.Client
 	d              *client.Client
-	gasThreshold   float64
+	gasThreshold   units.Gwei
 	maxFee         *big.Int
 	maxPriorityFee *big.Int
 	gasLimit       uint64
@@ -72,26 +72,8 @@ func newCheckMegapoolExitRequests(c *cli.Command, logger log.ColorLogger) (*chec
 		return nil, err
 	}
 
-	gasThreshold := cfg.Smartnode.AutoTxGasThreshold.Value.(float64)
-
-	// Get the user-requested max fee
-	maxFeeGwei := cfg.Smartnode.ManualMaxFee.Value.(float64)
-	var maxFee *big.Int
-	if maxFeeGwei == 0 {
-		maxFee = nil
-	} else {
-		maxFee = math.GweiToWei(maxFeeGwei)
-	}
-
-	// Get the user-requested priority fee
-	priorityFeeGwei := cfg.Smartnode.PriorityFee.Value.(float64)
-	var priorityFee *big.Int
-	if priorityFeeGwei == 0 {
-		logger.Printlnf("WARNING: priority fee was missing or 0, setting a default of %.2f.", rpgas.DefaultPriorityFeeGwei)
-		priorityFee = math.GweiToWei(rpgas.DefaultPriorityFeeGwei)
-	} else {
-		priorityFee = math.GweiToWei(priorityFeeGwei)
-	}
+	gas := loadAutoTxGas(cfg, &logger)
+	gasThreshold, maxFee, priorityFee := gas.threshold, gas.maxFee, gas.maxPriorityFee
 
 	// Get the event log interval
 	eventLogInterval, err := cfg.GetEventLogInterval()
@@ -382,7 +364,7 @@ func (t *checkMegapoolExitRequests) submitMegapoolExit(request network.MegapoolE
 	}
 
 	// Print the gas info
-	if !gasInfo.PrintAndCheck(true, t.gasThreshold, &t.log, maxFee, t.gasLimit) {
+	if !gasInfo.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
 		return nil
 	}
 

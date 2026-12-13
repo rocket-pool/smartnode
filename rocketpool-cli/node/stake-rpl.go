@@ -3,14 +3,13 @@ package node
 import (
 	"fmt"
 	"math/big"
-	"strconv"
 	"strings"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Config
@@ -38,9 +37,9 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 	fmt.Println()
 
 	// Show current RPL balances
-	fmt.Printf("The node has a balance of %.6f RPL.\n\n", math.RoundDown(math.WeiToEth(status.AccountBalances.RPL), 6))
-	if status.AccountBalances.FixedSupplyRPL.Cmp(big.NewInt(0)) > 0 {
-		fmt.Printf("The node has a balance of %.6f old RPL which can be swapped for new RPL.\n\n", math.RoundDown(math.WeiToEth(status.AccountBalances.FixedSupplyRPL), 6))
+	fmt.Printf("The node has a balance of %.6f RPL.\n\n", status.AccountBalances.RPL.ToEth().Truncate(6))
+	if status.AccountBalances.FixedSupplyRPL.Cmp(units.Wei{}) > 0 {
+		fmt.Printf("The node has a balance of %.6f old RPL which can be swapped for new RPL.\n\n", status.AccountBalances.FixedSupplyRPL.ToEth().Truncate(6))
 	}
 
 	// If a custom nonce is set, print the multi-transaction warning
@@ -49,11 +48,11 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 	}
 
 	// Check for fixed-supply RPL balance
-	rplBalance := *(status.AccountBalances.RPL)
-	if status.AccountBalances.FixedSupplyRPL.Cmp(big.NewInt(0)) > 0 {
+	rplBalance := status.AccountBalances.RPL
+	if status.AccountBalances.FixedSupplyRPL.Cmp(units.Wei{}) > 0 {
 
 		// Confirm swapping RPL
-		if swap || prompt.Confirm("The node has a balance of %.6f old RPL. Would you like to swap it for new RPL before staking?", math.RoundDown(math.WeiToEth(status.AccountBalances.FixedSupplyRPL), 6)) {
+		if swap || prompt.Confirm("The node has a balance of %s old RPL. Would you like to swap it for new RPL before staking?", status.AccountBalances.FixedSupplyRPL.ToEth()) {
 
 			// Check allowance
 			allowance, err := rp.GetNodeSwapRplAllowance()
@@ -71,9 +70,7 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 				}
 
 				// Calculate max uint256 value
-				maxApproval := big.NewInt(2)
-				maxApproval = maxApproval.Exp(maxApproval, big.NewInt(256), nil)
-				maxApproval = maxApproval.Sub(maxApproval, big.NewInt(1))
+				maxApproval := units.MaxUint256
 
 				// Get approval gas
 				approvalGas, err := rp.NodeSwapRplApprovalGas(maxApproval)
@@ -131,7 +128,7 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 			}
 
 			// Prompt for confirmation
-			if prompt.Declined(yes, "Are you sure you want to swap %.6f old RPL for new RPL?", math.RoundDown(math.WeiToEth(status.AccountBalances.FixedSupplyRPL), 6)) {
+			if prompt.Declined(yes, "Are you sure you want to swap %s old RPL for new RPL?", status.AccountBalances.FixedSupplyRPL.ToEth()) {
 				fmt.Println("Cancelled.")
 				return nil
 			}
@@ -149,7 +146,7 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 			}
 
 			// Log
-			fmt.Printf("Successfully swapped %.6f old RPL for new RPL.\n", math.RoundDown(math.WeiToEth(status.AccountBalances.FixedSupplyRPL), 6))
+			fmt.Printf("Successfully swapped %.6f old RPL for new RPL.\n", status.AccountBalances.FixedSupplyRPL.ToEth().Truncate(6))
 			fmt.Println("")
 
 			// If a custom nonce is set, increment it for the next transaction
@@ -158,7 +155,7 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 			}
 
 			// Get new account RPL balance
-			rplBalance.Add(status.AccountBalances.RPL, status.AccountBalances.FixedSupplyRPL)
+			rplBalance = status.AccountBalances.RPL.Add(status.AccountBalances.FixedSupplyRPL)
 
 		}
 
@@ -169,45 +166,43 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 	if err != nil {
 		return err
 	}
-	var amountWei *big.Int
-	var stakePercent float64
+	var amountWei units.Wei
 	// Borrow amount for a new megapool validator
-	ethBorrowed := new(big.Int).Sub(math.EthToWei(32), status.ReducedBond)
+	ethBorrowed := units.NewEth(32).ToWei().Sub(status.ReducedBond)
 
 	// Amount flag custom percentage input
 	if strings.HasSuffix(amount, "%") {
-		_, err := fmt.Sscanf(amount, "%f%%", &stakePercent)
+		stakePercent, err := parseStakePercent(amount)
 		if err != nil {
-			return fmt.Errorf("Invalid stake amount '%s': %w", amount, err)
+			return err
 		}
-		amountWei = rplStakePerValidator(ethBorrowed, math.EthToWei(stakePercent/100), rplPrice.RplPrice)
+		amountWei = rplStakePerValidator(ethBorrowed, stakePercent, rplPrice.RplPrice)
 
 	} else if amount == "all" {
 		// Set amount to node's entire RPL balance
-		amountWei = &rplBalance
+		amountWei = rplBalance
 
 	} else if amount != "" {
 		// Parse amount
-		stakeAmount, err := strconv.ParseFloat(amount, 64)
+		stakeAmount, err := cliutils.ValidatePositiveEthAmount("stake amount", amount)
 		if err != nil {
-			return fmt.Errorf("Invalid stake amount '%s': %w", amount, err)
+			return err
 		}
-		amountWei = math.EthToWei(stakeAmount)
+		amountWei = stakeAmount.ToWei()
 
 	} else {
 		// Get the RPL stake amounts for 5,10,15% borrowed ETH per Validator
-		fivePercentBorrowedPerValidator := new(big.Int)
-		fivePercentBorrowedPerValidator.SetString("50000000000000000", 10)
+		fivePercentBorrowedPerValidator := units.NewRatio(5, 100)
 		fivePercentBorrowedRplStake := rplStakePerValidator(ethBorrowed, fivePercentBorrowedPerValidator, rplPrice.RplPrice)
-		tenPercentBorrowedRplStake := new(big.Int).Mul(fivePercentBorrowedRplStake, big.NewInt(2))
-		fifteenPercentBorrowedRplStake := new(big.Int).Mul(fivePercentBorrowedRplStake, big.NewInt(3))
+		tenPercentBorrowedRplStake := fivePercentBorrowedRplStake.Mul(units.NewWei(big.NewInt(2)))
+		fifteenPercentBorrowedRplStake := fivePercentBorrowedRplStake.Mul(units.NewWei(big.NewInt(3)))
 
 		// Prompt for amount option
 		amountOptions := []string{
-			fmt.Sprintf("5%% of borrowed ETH (%.6f RPL) for one validator?", math.RoundUp(math.WeiToEth(fivePercentBorrowedRplStake), 6)),
-			fmt.Sprintf("10%% of borrowed ETH (%.6f RPL) for one validator?", math.RoundUp(math.WeiToEth(tenPercentBorrowedRplStake), 6)),
-			fmt.Sprintf("15%% of borrowed ETH (%.6f RPL) for one validator?", math.RoundUp(math.WeiToEth(fifteenPercentBorrowedRplStake), 6)),
-			fmt.Sprintf("Your entire RPL balance (%.6f RPL)?", math.RoundDown(math.WeiToEth(&rplBalance), 6)),
+			fmt.Sprintf("5%% of borrowed ETH (%.6f RPL) for one validator?", fivePercentBorrowedRplStake.ToEth().Ceil(6)),
+			fmt.Sprintf("10%% of borrowed ETH (%.6f RPL) for one validator?", tenPercentBorrowedRplStake.ToEth().Ceil(6)),
+			fmt.Sprintf("15%% of borrowed ETH (%.6f RPL) for one validator?", fifteenPercentBorrowedRplStake.ToEth().Ceil(6)),
+			fmt.Sprintf("Your entire RPL balance (%.6f RPL)?", rplBalance.ToEth().Truncate(6)),
 			"A custom amount",
 		}
 		selected, _ := prompt.Select("Please choose an amount of RPL to stake:", amountOptions)
@@ -220,24 +215,24 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 		case 2:
 			amountWei = fifteenPercentBorrowedRplStake
 		case 3:
-			amountWei = &rplBalance
+			amountWei = rplBalance
 		}
 
 		// Prompt for custom amount or percentage
-		if amountWei == nil {
+		if amountWei.IsZero() && selected == 4 {
 			inputAmountOrPercent := prompt.Prompt("Please enter an amount of RPL or percentage of borrowed ETH to stake. (e.g '50' for 50 RPL or '5%' for 5% borrowed ETH as RPL):", "^(0|[1-9]\\d*)(\\.\\d+)?%?$", "Invalid amount")
 			if strings.HasSuffix(inputAmountOrPercent, "%") {
-				_, err := fmt.Sscanf(inputAmountOrPercent, "%f%%", &stakePercent)
+				stakePercent, err := parseStakePercent(inputAmountOrPercent)
 				if err != nil {
-					return fmt.Errorf("Invalid stake amount '%s': %w", inputAmountOrPercent, err)
+					return err
 				}
-				amountWei = rplStakePerValidator(ethBorrowed, math.EthToWei(stakePercent/100), rplPrice.RplPrice)
+				amountWei = rplStakePerValidator(ethBorrowed, stakePercent, rplPrice.RplPrice)
 			} else {
-				stakeAmount, err := strconv.ParseFloat(inputAmountOrPercent, 64)
+				stakeAmount, err := cliutils.ValidatePositiveEthAmount("stake amount", inputAmountOrPercent)
 				if err != nil {
-					return fmt.Errorf("Invalid stake amount '%s': %w", inputAmountOrPercent, err)
+					return err
 				}
-				amountWei = math.EthToWei(stakeAmount)
+				amountWei = stakeAmount.ToWei()
 			}
 		}
 	}
@@ -258,9 +253,7 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 		}
 
 		// Calculate max uint256 value
-		maxApproval := big.NewInt(2)
-		maxApproval = maxApproval.Exp(maxApproval, big.NewInt(256), nil)
-		maxApproval = maxApproval.Sub(maxApproval, big.NewInt(1))
+		maxApproval := units.MaxUint256
 
 		// Get approval gas
 		approvalGas, err := rp.NodeStakeRplApprovalGas(maxApproval)
@@ -319,8 +312,8 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to stake %.6f RPL? You may request to unstake your staked RPL at any time. The unstaked RPL will be withdrawable after an unstaking period of %s.",
-		math.RoundDown(math.WeiToEth(amountWei), 6),
+	if prompt.Declined(yes, "Are you sure you want to stake %s RPL? You may request to unstake your staked RPL at any time. The unstaked RPL will be withdrawable after an unstaking period of %s.",
+		amountWei.ToEth(),
 		status.UnstakingPeriodDuration) {
 		fmt.Println("Cancelled.")
 		return nil
@@ -339,17 +332,23 @@ func nodeStakeRpl(amount string, swap bool, yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully staked %.6f RPL.\n", math.RoundDown(math.WeiToEth(amountWei), 6))
+	fmt.Printf("Successfully staked %s RPL.\n", amountWei.ToEth())
 	return nil
 
 }
 
-func rplStakePerValidator(ethBorrowed *big.Int, percentBorrowedPerValidator *big.Int, rplPrice *big.Int) *big.Int {
-	percentBorrowedRplStake := big.NewInt(0)
-	percentBorrowedRplStake.Mul(ethBorrowed, percentBorrowedPerValidator)
-	percentBorrowedRplStake.Div(percentBorrowedRplStake, rplPrice)
-	amountWei := percentBorrowedRplStake
+func rplStakePerValidator(ethBorrowed units.Wei, percentBorrowedPerValidator units.Ratio, rplPrice units.Wei) units.Wei {
+	return ethBorrowed.Mul(percentBorrowedPerValidator.ToWei()).Div(rplPrice)
+}
 
-	return amountWei
-
+// Parse a positive percentage of borrowed ETH, e.g. "5%"
+func parseStakePercent(value string) (units.Ratio, error) {
+	percent, err := units.ParsePercent(strings.TrimSuffix(value, "%"))
+	if err != nil {
+		return units.Ratio{}, fmt.Errorf("Invalid stake percentage '%s': %w", value, err)
+	}
+	if !percent.IsPositive() {
+		return units.Ratio{}, fmt.Errorf("Invalid stake percentage '%s' - must be greater than 0", value)
+	}
+	return percent, nil
 }

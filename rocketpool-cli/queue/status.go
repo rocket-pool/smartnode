@@ -3,7 +3,6 @@ package queue
 import (
 	"fmt"
 
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/types/api"
 )
@@ -24,7 +23,7 @@ func getStatus() error {
 	}
 
 	// Print & return
-	fmt.Printf("The deposit pool has a balance of %.6f ETH.\n", math.RoundDown(math.WeiToEth(status.DepositPoolBalance), 6))
+	fmt.Printf("The deposit pool has a balance of %.6f ETH.\n", status.DepositPoolBalance.ToEth().Truncate(6))
 
 	var queueDetails api.GetQueueDetailsResponse
 	// Get the express ticket count

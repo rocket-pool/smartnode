@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/shopspring/decimal"
+
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // RegisterRoutes registers the node module's HTTP routes onto router.
@@ -181,8 +184,8 @@ func RegisterRoutes(router *snroute.Router) {
 
 type depositParams struct {
 	count            uint64
-	amountWei        *big.Int
-	minFee           float64
+	amountWei        units.Wei
+	minFee           units.Ratio
 	salt             *big.Int
 	expressTickets   int64
 	useCreditBalance bool
@@ -193,7 +196,7 @@ func parseDepositParams(r *http.Request, includeExecuteParams bool) (depositPara
 	var p depositParams
 	var err error
 
-	p.amountWei, err = parseNodeBigInt(r, "amountWei")
+	p.amountWei, err = parseNodeWei(r, "amountWei")
 	if err != nil {
 		return p, fmt.Errorf("invalid amountWei: %w", err)
 	}
@@ -202,7 +205,7 @@ func parseDepositParams(r *http.Request, includeExecuteParams bool) (depositPara
 	if minFeeStr == "" {
 		minFeeStr = r.FormValue("minFee")
 	}
-	p.minFee, err = strconv.ParseFloat(minFeeStr, 64)
+	p.minFee, err = units.ParseRatio(minFeeStr)
 	if err != nil {
 		return p, fmt.Errorf("invalid minFee: %w", err)
 	}
@@ -239,8 +242,8 @@ func parseDepositParams(r *http.Request, includeExecuteParams bool) (depositPara
 }
 
 type vacantMinipoolParams struct {
-	amountWei *big.Int
-	minFee    float64
+	amountWei units.Wei
+	minFee    units.Eth
 	salt      *big.Int
 	pubkey    rptypes.ValidatorPubkey
 }
@@ -253,18 +256,18 @@ func parseVacantMinipoolParams(r *http.Request) (vacantMinipoolParams, error) {
 	if raw == "" {
 		raw = r.FormValue("amountWei")
 	}
-	p.amountWei, _ = new(big.Int).SetString(raw, 10)
-	if p.amountWei == nil {
-		return p, fmt.Errorf("invalid amountWei: %s", raw)
+	p.amountWei, err = units.ParseWei(raw)
+	if err != nil {
+		return p, fmt.Errorf("invalid amountWei: %s: %w", raw, err)
 	}
 
 	minFeeStr := r.URL.Query().Get("minFee")
 	if minFeeStr == "" {
 		minFeeStr = r.FormValue("minFee")
 	}
-	p.minFee, err = strconv.ParseFloat(minFeeStr, 64)
+	p.minFee, err = units.ParseEth(minFeeStr)
 	if err != nil {
-		return p, fmt.Errorf("invalid minFee: %w", err)
+		return p, fmt.Errorf("invalid minFee: %s: %w", minFeeStr, err)
 	}
 
 	saltStr := r.URL.Query().Get("salt")
@@ -304,10 +307,28 @@ func parseNodeBigInt(r *http.Request, name string) (*big.Int, error) {
 	return v, nil
 }
 
-func parseNodeFloat64(r *http.Request, name string) (float64, error) {
+// Parse a whole number of wei; fractional values are rejected rather than rounded
+func parseNodeWei(r *http.Request, name string) (units.Wei, error) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
 		raw = r.FormValue(name)
 	}
-	return strconv.ParseFloat(raw, 64)
+	out, err := units.ParseWei(raw)
+	if err != nil {
+		return units.Wei{}, fmt.Errorf("invalid %s '%s': %w", name, raw, err)
+	}
+	return out, nil
+}
+
+// Parse an exact decimal value
+func parseNodeDecimal(r *http.Request, name string) (decimal.Decimal, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		raw = r.FormValue(name)
+	}
+	out, err := decimal.NewFromString(raw)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("invalid %s '%s': %w", name, raw, err)
+	}
+	return out, nil
 }

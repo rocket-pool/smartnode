@@ -9,7 +9,6 @@ import (
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
 
@@ -112,15 +111,15 @@ func getActiveDAOProposals() error {
 	default:
 		fmt.Println("The node has a voting delegate of", color.LightBlue(proposalsResponse.OnchainVotingDelegateFormatted), "which can represent it when voting on Rocket Pool onchain governance proposals.")
 	}
-	fmt.Printf("The node's local voting power: %.10f\n", math.WeiToEth(proposalsResponse.VotingPower))
+	fmt.Printf("The node's local voting power: %.10f\n", proposalsResponse.VotingPower.ToEth())
 
 	if proposalsResponse.IsNodeRegistered {
-		fmt.Printf("Total voting power delegated to the node: %.10f\n", math.WeiToEth(proposalsResponse.TotalDelegatedVp))
+		fmt.Printf("Total voting power delegated to the node: %.10f\n", proposalsResponse.TotalDelegatedVp.ToEth())
 	} else {
 		fmt.Println("The node must register using 'rocketpool node register' to be eligible to receive delegated voting power.")
 	}
 
-	fmt.Printf("Network total initialized voting power: %.4f\n", math.WeiToEth(proposalsResponse.SumVotingPower))
+	fmt.Printf("Network total initialized voting power: %.4f\n", proposalsResponse.SumVotingPower.ToEth())
 	fmt.Println()
 
 	return nil

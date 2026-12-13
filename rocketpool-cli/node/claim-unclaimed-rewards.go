@@ -2,12 +2,10 @@ package node
 
 import (
 	"fmt"
-	"math/big"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
@@ -29,8 +27,8 @@ func claimUnclaimedRewards(yes bool) error {
 
 	// Show unclaimed rewards status
 	fmt.Printf("The node's withdrawal address is %s\n", status.PrimaryWithdrawalAddress)
-	if status.UnclaimedRewards != nil && status.UnclaimedRewards.Cmp(big.NewInt(0)) > 0 {
-		fmt.Printf("You have %.6f ETH in unclaimed rewards.\n", math.RoundDown(math.WeiToEth(status.UnclaimedRewards), 6))
+	if status.UnclaimedRewards.IsPositive() {
+		fmt.Printf("You have %.6f ETH in unclaimed rewards.\n", status.UnclaimedRewards.ToEth().Truncate(6))
 		fmt.Printf("Your node %s has rewards that were distributed to its unclaimed rewards balance instead of its withdrawal address. ",
 			color.LightBlue(status.AccountAddress.String()))
 		fmt.Println("This happens whenever your fee distributor is distributed by anyone other than your node or withdrawal address.")
@@ -60,7 +58,7 @@ func claimUnclaimedRewards(yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to claim %.6f ETH in unclaimed rewards?", math.RoundDown(math.WeiToEth(status.UnclaimedRewards), 6)) {
+	if prompt.Declined(yes, "Are you sure you want to claim %s ETH in unclaimed rewards?", status.UnclaimedRewards.ToEth()) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -78,7 +76,7 @@ func claimUnclaimedRewards(yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully claimed %.6f ETH in unclaimed rewards.\n", math.RoundDown(math.WeiToEth(status.UnclaimedRewards), 6))
+	fmt.Printf("Successfully claimed %.6f ETH in unclaimed rewards.\n", status.UnclaimedRewards.ToEth().Truncate(6))
 	return nil
 
 }

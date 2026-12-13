@@ -14,35 +14,35 @@ import (
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // pendingClaim represents a single category of rewards that can be claimed.
 type pendingClaim struct {
 	id        int
 	name      string
-	ethValue  *big.Int // node's ETH value (wei), nil if none
-	rplValue  *big.Int // node's RPL value (wei), nil if none
+	ethValue  units.Wei // node's ETH value, zero if none
+	rplValue  units.Wei // node's RPL value, zero if none
 	gasLimits gaslimit.Limits
 	execute   func() error
 }
 
 // valueString returns a human-readable summary of the claim's ETH and/or RPL value.
 func (c pendingClaim) valueString() string {
-	hasEth := c.ethValue != nil && c.ethValue.Cmp(big.NewInt(0)) > 0
-	hasRpl := c.rplValue != nil && c.rplValue.Cmp(big.NewInt(0)) > 0
+	hasEth := c.ethValue.IsPositive()
+	hasRpl := c.rplValue.IsPositive()
 	switch {
 	case hasRpl && hasEth:
 		return fmt.Sprintf("%.6f RPL + %.6f ETH",
-			math.RoundDown(math.WeiToEth(c.rplValue), 6),
-			math.RoundDown(math.WeiToEth(c.ethValue), 6))
+			c.rplValue.ToEth().Truncate(6),
+			c.ethValue.ToEth().Truncate(6))
 	case hasEth:
-		return fmt.Sprintf("%.6f ETH", math.RoundDown(math.WeiToEth(c.ethValue), 6))
+		return fmt.Sprintf("%.6f ETH", c.ethValue.ToEth().Truncate(6))
 	case hasRpl:
-		return fmt.Sprintf("%.6f RPL", math.RoundDown(math.WeiToEth(c.rplValue), 6))
+		return fmt.Sprintf("%.6f RPL", c.rplValue.ToEth().Truncate(6))
 	default:
 		return ""
 	}
@@ -58,16 +58,16 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 	defer rp.Close()
 
 	// Track totals
-	totalEthWei := new(big.Int)
-	totalRplWei := new(big.Int)
+	var totalEthWei, totalRplWei units.Wei
 	sectionID := 0
 
 	// Collect claims for the execution phase
 	var claims []pendingClaim
 
 	// Periodic rewards restake tracking (resolved after claim selection)
-	var periodicRestakeAmount *big.Int
-	var periodicClaimRpl *big.Int
+	var periodicRestakeAmount units.Wei // Zero means don't restake
+	var periodicClaimRpl units.Wei
+	hasPeriodicClaim := false
 	var periodicIntervalIndices []uint64
 	periodicRestakeResolved := false
 
@@ -114,16 +114,16 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 			color.YellowPrintf("  Could not calculate pending rewards: %s\n", err)
 			fmt.Println()
 		} else {
-			megapoolTotal := new(big.Int).Add(pendingRewards.RewardSplit.NodeRewards, pendingRewards.RefundValue)
-			if megapoolTotal.Cmp(big.NewInt(0)) > 0 {
-				fmt.Printf("  Node share:    %.6f ETH\n", math.RoundDown(math.WeiToEth(pendingRewards.RewardSplit.NodeRewards), 6))
-				if pendingRewards.RefundValue.Cmp(big.NewInt(0)) > 0 {
-					fmt.Printf("  Refund value:  %.6f ETH\n", math.RoundDown(math.WeiToEth(pendingRewards.RefundValue), 6))
-					fmt.Printf("  Total:         %.6f ETH\n", math.RoundDown(math.WeiToEth(megapoolTotal), 6))
+			megapoolTotal := pendingRewards.RewardSplit.NodeRewards.Add(pendingRewards.RefundValue)
+			if megapoolTotal.Cmp(units.Wei{}) > 0 {
+				fmt.Printf("  Node share:    %.6f ETH\n", pendingRewards.RewardSplit.NodeRewards.ToEth().Truncate(6))
+				if pendingRewards.RefundValue.Cmp(units.Wei{}) > 0 {
+					fmt.Printf("  Refund value:  %.6f ETH\n", pendingRewards.RefundValue.ToEth().Truncate(6))
+					fmt.Printf("  Total:         %.6f ETH\n", megapoolTotal.ToEth().Truncate(6))
 				}
 				fmt.Println()
 
-				totalEthWei.Add(totalEthWei, megapoolTotal)
+				totalEthWei = totalEthWei.Add(megapoolTotal)
 
 				gasLimits := canDistribute.GasLimits
 				claims = append(claims, pendingClaim{
@@ -173,19 +173,20 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 			color.YellowPrintf("  Could not check fee distributor balance: %s\n", err)
 			fmt.Println()
 		} else {
-			balance := math.WeiToEth(canDistResp.Balance)
-			if balance == 0 {
+			balance := canDistResp.Balance.ToEth()
+			if balance.IsZero() {
 				fmt.Println("  No balance in fee distributor.")
 				fmt.Println()
 			} else {
-				rEthShare := balance - canDistResp.NodeShare
-				fmt.Printf("  Distributor balance: %.6f ETH\n", math.RoundDown(balance, 6))
-				fmt.Printf("  Your share:          %.6f ETH\n", math.RoundDown(canDistResp.NodeShare, 6))
-				fmt.Printf("  rETH stakers share:  %.6f ETH\n", math.RoundDown(rEthShare, 6))
+				nodeShare := canDistResp.NodeShare
+				rEthShare := balance.Sub(nodeShare)
+				fmt.Printf("  Distributor balance: %.6f ETH\n", balance.Truncate(6))
+				fmt.Printf("  Your share:          %.6f ETH\n", nodeShare.Truncate(6))
+				fmt.Printf("  rETH stakers share:  %.6f ETH\n", rEthShare.Truncate(6))
 				fmt.Println()
 
-				nodeShareWei := math.EthToWei(canDistResp.NodeShare)
-				totalEthWei.Add(totalEthWei, nodeShareWei)
+				nodeShareWei := canDistResp.NodeShare.ToWei()
+				totalEthWei = totalEthWei.Add(nodeShareWei)
 
 				gasLimits := canDistResp.GasLimits
 				claims = append(claims, pendingClaim{
@@ -239,37 +240,37 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 			sort.Slice(eligibleMinipools, func(i, j int) bool {
 				first := eligibleMinipools[i]
 				second := eligibleMinipools[j]
-				var firstAmt, secondAmt float64
+				var firstAmt, secondAmt units.Wei
 				if first.Status == types.Dissolved {
-					firstAmt = math.WeiToEth(first.Balance)
+					firstAmt = first.Balance
 				} else {
-					firstAmt = math.WeiToEth(first.NodeShareOfBalance) + math.WeiToEth(first.Refund)
+					firstAmt = first.NodeShareOfBalance.Add(first.Refund)
 				}
 				if second.Status == types.Dissolved {
-					secondAmt = math.WeiToEth(second.Balance)
+					secondAmt = second.Balance
 				} else {
-					secondAmt = math.WeiToEth(second.NodeShareOfBalance) + math.WeiToEth(second.Refund)
+					secondAmt = second.NodeShareOfBalance.Add(second.Refund)
 				}
-				return firstAmt > secondAmt
+				return firstAmt.Cmp(secondAmt) > 0
 			})
 
-			mpTotalEth := new(big.Int)
+			mpTotalEth := units.Wei{}
 			for _, mp := range eligibleMinipools {
 				if mp.Status == types.Dissolved {
-					fmt.Printf("  %s: %.6f ETH (dissolved, all to you)\n", mp.Address.Hex(), math.RoundDown(math.WeiToEth(mp.Balance), 6))
-					mpTotalEth.Add(mpTotalEth, mp.Balance)
+					fmt.Printf("  %s: %.6f ETH (dissolved, all to you)\n", mp.Address.Hex(), mp.Balance.ToEth().Truncate(6))
+					mpTotalEth = mpTotalEth.Add(mp.Balance)
 				} else {
-					nodeAmount := new(big.Int).Add(mp.NodeShareOfBalance, mp.Refund)
+					nodeAmount := mp.NodeShareOfBalance.Add(mp.Refund)
 					fmt.Printf("  %s: %.6f ETH (your share) + %.6f ETH (refund)\n",
 						mp.Address.Hex(),
-						math.RoundDown(math.WeiToEth(mp.NodeShareOfBalance), 6),
-						math.RoundDown(math.WeiToEth(mp.Refund), 6))
-					mpTotalEth.Add(mpTotalEth, nodeAmount)
+						mp.NodeShareOfBalance.ToEth().Truncate(6),
+						mp.Refund.ToEth().Truncate(6))
+					mpTotalEth = mpTotalEth.Add(nodeAmount)
 				}
 			}
-			fmt.Printf("  Total from %d minipool(s): %.6f ETH\n", len(eligibleMinipools), math.RoundDown(math.WeiToEth(mpTotalEth), 6))
+			fmt.Printf("  Total from %d minipool(s): %.6f ETH\n", len(eligibleMinipools), mpTotalEth.ToEth().Truncate(6))
 			fmt.Println()
-			totalEthWei.Add(totalEthWei, mpTotalEth)
+			totalEthWei = totalEthWei.Add(mpTotalEth)
 
 			// Accumulate gas
 			var mpGasLimits gaslimit.Limits
@@ -365,15 +366,12 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 		if err == nil && len(rewardsInfo.UnclaimedIntervals) == 0 {
 			fmt.Printf("  No unclaimed reward intervals.\n\n")
 		} else if err == nil {
-			prTotalRpl := new(big.Int)
-			prTotalEth := new(big.Int)
+			var prTotalRpl, prTotalEth units.Wei
 			var intervalIndices []uint64
 			for _, interval := range rewardsInfo.UnclaimedIntervals {
 				intervalIndices = append(intervalIndices, interval.Index)
-				prTotalRpl.Add(prTotalRpl, &interval.CollateralRplAmount.Int)
-				prTotalRpl.Add(prTotalRpl, &interval.ODaoRplAmount.Int)
-				prTotalEth.Add(prTotalEth, &interval.SmoothingPoolEthAmount.Int)
-				prTotalEth.Add(prTotalEth, &interval.VoterShareEth.Int)
+				prTotalRpl = prTotalRpl.Add(units.NewWei(&interval.CollateralRplAmount.Int)).Add(units.NewWei(&interval.ODaoRplAmount.Int))
+				prTotalEth = prTotalEth.Add(units.NewWei(&interval.SmoothingPoolEthAmount.Int)).Add(units.NewWei(&interval.VoterShareEth.Int))
 			}
 
 			fmt.Printf("  Unclaimed intervals: %d\n", len(rewardsInfo.UnclaimedIntervals))
@@ -381,34 +379,36 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 				rpl := new(big.Int).Add(&interval.CollateralRplAmount.Int, &interval.ODaoRplAmount.Int)
 				ethAmt := new(big.Int).Add(&interval.SmoothingPoolEthAmount.Int, &interval.VoterShareEth.Int)
 				fmt.Printf("    Interval %d: %.6f RPL, %.6f ETH\n", interval.Index,
-					math.RoundDown(math.WeiToEth(rpl), 6),
-					math.RoundDown(math.WeiToEth(ethAmt), 6))
+					units.NewWei(rpl).ToEth().Truncate(6),
+					units.NewWei(ethAmt).ToEth().Truncate(6))
 			}
 			fmt.Printf("  Total: %.6f RPL + %.6f ETH\n\n",
-				math.RoundDown(math.WeiToEth(prTotalRpl), 6),
-				math.RoundDown(math.WeiToEth(prTotalEth), 6))
+				prTotalRpl.ToEth().Truncate(6),
+				prTotalEth.ToEth().Truncate(6))
 
-			totalRplWei.Add(totalRplWei, prTotalRpl)
-			totalEthWei.Add(totalEthWei, prTotalEth)
+			totalRplWei = totalRplWei.Add(prTotalRpl)
+			totalEthWei = totalEthWei.Add(prTotalEth)
 
 			// Parse restake flag (interactive prompt deferred until after claim selection)
 			periodicClaimRpl = prTotalRpl
+			hasPeriodicClaim = true
 			periodicIntervalIndices = intervalIndices
 			if restakeAmount == "all" {
 				periodicRestakeAmount = prTotalRpl
 				periodicRestakeResolved = true
 			} else if restakeAmount != "" {
-				stakeAmt, parseErr := strconv.ParseFloat(restakeAmount, 64)
-				if parseErr == nil && stakeAmt > 0 {
-					periodicRestakeAmount = math.EthToWei(stakeAmt)
-					if periodicRestakeAmount.Cmp(prTotalRpl) > 0 {
-						periodicRestakeAmount = prTotalRpl
-					}
+				stakeAmt, err := cliutils.ValidateEthAmount("restake amount", restakeAmount)
+				if err != nil {
+					return err
+				}
+				periodicRestakeAmount = stakeAmt.ToWei()
+				if periodicRestakeAmount.Cmp(prTotalRpl) > 0 {
+					periodicRestakeAmount = prTotalRpl
 				}
 				periodicRestakeResolved = true
 			} else if yes {
 				// Ignore restaking if -y is specified but restake-amount isn't
-				periodicRestakeAmount = nil
+				periodicRestakeAmount = units.Wei{}
 				periodicRestakeResolved = true
 			}
 
@@ -430,7 +430,7 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 				execute: func() error {
 					fmt.Println("  Submitting transaction...")
 					var txHash common.Hash
-					if periodicRestakeAmount == nil {
+					if periodicRestakeAmount.IsZero() {
 						response, err := rp.NodeClaimRewards(periodicIntervalIndices)
 						if err != nil {
 							return fmt.Errorf("transaction could not be submitted: %w", err)
@@ -448,8 +448,8 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 					if _, err := rp.WaitForTransaction(txHash); err != nil {
 						return fmt.Errorf("transaction was submitted but failed on-chain: %w", err)
 					}
-					if periodicRestakeAmount != nil {
-						color.GreenPrintf("Successfully claimed rewards and restaked %.6f RPL.\n", math.WeiToEth(periodicRestakeAmount))
+					if !periodicRestakeAmount.IsZero() {
+						color.GreenPrintf("Successfully claimed rewards and restaked %s RPL.\n", periodicRestakeAmount.ToEth())
 					} else {
 						color.GreenPrintln("Successfully claimed periodic rewards.")
 					}
@@ -484,14 +484,14 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 		unclaimedID := sectionID
 		color.GreenPrintf("--- [%d] Unclaimed Rewards ---\n", unclaimedID)
 
-		if nodeStatus.UnclaimedRewards == nil || nodeStatus.UnclaimedRewards.Cmp(big.NewInt(0)) <= 0 {
+		if nodeStatus.UnclaimedRewards.IsZero() {
 			fmt.Println("  No unclaimed rewards.")
 			fmt.Println()
 		} else {
-			fmt.Printf("  Unclaimed rewards: %.6f ETH\n", math.RoundDown(math.WeiToEth(nodeStatus.UnclaimedRewards), 6))
+			fmt.Printf("  Unclaimed rewards: %.6f ETH\n", nodeStatus.UnclaimedRewards.ToEth().Truncate(6))
 			fmt.Println("  (Rewards distributed previously but not yet sent to withdrawal address)")
 			fmt.Println()
-			totalEthWei.Add(totalEthWei, nodeStatus.UnclaimedRewards)
+			totalEthWei = totalEthWei.Add(nodeStatus.UnclaimedRewards)
 
 			nodeAddr := nodeStatus.AccountAddress
 			canClaim, canErr := rp.CanClaimUnclaimedRewards(nodeAddr)
@@ -535,14 +535,14 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 		creditID := sectionID
 		color.GreenPrintf("--- [%d] Credit Balance Withdrawal ---\n", creditID)
 
-		if nodeStatus.CreditBalance == nil || nodeStatus.CreditBalance.Cmp(big.NewInt(0)) <= 0 {
+		if nodeStatus.CreditBalance.IsZero() {
 			fmt.Println("  No credit balance available.")
 			fmt.Println()
 		} else {
 			creditBalance := nodeStatus.CreditBalance
 			fmt.Printf("  Credit balance: %.6f ETH (the equivalent amount in rETH will be transferred to %s)\n",
-				math.RoundDown(math.WeiToEth(creditBalance), 6), nodeStatus.PrimaryWithdrawalAddress)
-			totalEthWei.Add(totalEthWei, creditBalance)
+				creditBalance.ToEth().Truncate(6), nodeStatus.PrimaryWithdrawalAddress)
+			totalEthWei = totalEthWei.Add(creditBalance)
 
 			canWithdraw, canErr := rp.CanNodeWithdrawCredit(creditBalance)
 			var gasInfo gaslimit.Limits
@@ -578,7 +578,7 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 						if _, err = rp.WaitForTransaction(response.TxHash); err != nil {
 							return fmt.Errorf("transaction was submitted but failed on-chain: %w", err)
 						}
-						color.GreenPrintf("Successfully withdrew %.6f credit as rETH.\n", math.RoundDown(math.WeiToEth(withdrawAmount), 6))
+						color.GreenPrintf("Successfully withdrew %.6f credit as rETH.\n", withdrawAmount.ToEth().Truncate(6))
 						return nil
 					},
 				})
@@ -590,14 +590,14 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 		ethOnBehalfID := sectionID
 		color.GreenPrintf("--- [%d] Staked ETH on Behalf Withdrawal ---\n", ethOnBehalfID)
 
-		if nodeStatus.EthOnBehalfBalance == nil || nodeStatus.EthOnBehalfBalance.Cmp(big.NewInt(0)) <= 0 {
+		if nodeStatus.EthOnBehalfBalance.IsZero() {
 			fmt.Println("  No ETH staked on behalf of the node.")
 			fmt.Println()
 		} else {
 			ethOnBehalf := nodeStatus.EthOnBehalfBalance
-			fmt.Printf("  Staked ETH on behalf: %.6f ETH\n", math.RoundDown(math.WeiToEth(ethOnBehalf), 6))
+			fmt.Printf("  Staked ETH on behalf: %.6f ETH\n", ethOnBehalf.ToEth().Truncate(6))
 			fmt.Println()
-			totalEthWei.Add(totalEthWei, ethOnBehalf)
+			totalEthWei = totalEthWei.Add(ethOnBehalf)
 
 			canWithdraw, canErr := rp.CanNodeWithdrawEth(ethOnBehalf)
 			var gasInfo gaslimit.Limits
@@ -635,7 +635,7 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 						if _, err = rp.WaitForTransaction(response.TxHash); err != nil {
 							return fmt.Errorf("transaction was submitted but failed on-chain: %w", err)
 						}
-						color.GreenPrintf("Successfully withdrew %.6f staked ETH.\n", math.RoundDown(math.WeiToEth(withdrawAmount), 6))
+						color.GreenPrintf("Successfully withdrew %.6f staked ETH.\n", withdrawAmount.ToEth().Truncate(6))
 						return nil
 					},
 				})
@@ -658,18 +658,17 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 		fmt.Println("  No claimable bonds or rewards.")
 		fmt.Println()
 	} else {
-		pdaoRplTotal := new(big.Int)
+		var pdaoRplTotal units.Wei
 		for _, bond := range bondsResponse.ClaimableBonds {
-			bondTotal := new(big.Int).Add(bond.UnlockAmount, bond.RewardAmount)
-			pdaoRplTotal.Add(pdaoRplTotal, bondTotal)
+			pdaoRplTotal = pdaoRplTotal.Add(bond.UnlockAmount).Add(bond.RewardAmount)
 			fmt.Printf("  Proposal %d: %.6f RPL (unlock) + %.6f RPL (reward)\n",
 				bond.ProposalID,
-				math.RoundDown(math.WeiToEth(bond.UnlockAmount), 6),
-				math.RoundDown(math.WeiToEth(bond.RewardAmount), 6))
+				bond.UnlockAmount.ToEth().Truncate(6),
+				bond.RewardAmount.ToEth().Truncate(6))
 		}
 		fmt.Printf("  Total: %.6f RPL from %d proposal(s)\n\n",
-			math.RoundDown(math.WeiToEth(pdaoRplTotal), 6), len(bondsResponse.ClaimableBonds))
-		totalRplWei.Add(totalRplWei, pdaoRplTotal)
+			pdaoRplTotal.ToEth().Truncate(6), len(bondsResponse.ClaimableBonds))
+		totalRplWei = totalRplWei.Add(pdaoRplTotal)
 
 		// Accumulate gas
 		var bondGasLimits gaslimit.Limits
@@ -727,8 +726,8 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 	color.GreenPrintf("============================================================\n")
 	color.GreenPrintf("                       Totals                               \n")
 	color.GreenPrintf("============================================================\n")
-	fmt.Printf("  ETH: %.6f\n", math.RoundDown(math.WeiToEth(totalEthWei), 6))
-	fmt.Printf("  RPL: %.6f\n\n", math.RoundDown(math.WeiToEth(totalRplWei), 6))
+	fmt.Printf("  ETH: %.6f\n", totalEthWei.ToEth().Truncate(6))
+	fmt.Printf("  RPL: %.6f\n\n", totalRplWei.ToEth().Truncate(6))
 
 	if statusOnly {
 		if len(claims) > 0 {
@@ -803,39 +802,37 @@ func claimAll(restakeAmount string, statusOnly bool, yes bool) error {
 	fmt.Println()
 
 	// If the periodic rewards claim is selected and restake hasn't been resolved yet, prompt now
-	if !periodicRestakeResolved && periodicClaimRpl != nil {
+	if !periodicRestakeResolved && hasPeriodicClaim {
 		for i := range selectedClaims {
 			if selectedClaims[i].id == periodicID {
-				availableRpl := math.WeiToEth(periodicClaimRpl)
+				availableRpl := periodicClaimRpl
 				amountOptions := []string{
 					"None (do not restake any RPL)",
-					fmt.Sprintf("All %.6f RPL", availableRpl),
+					fmt.Sprintf("All %s RPL", availableRpl.ToEth()),
 					"A custom amount",
 				}
 				selected, _ := prompt.Select("Please choose an amount of RPL to restake:", amountOptions)
 				switch selected {
 				case 0:
-					periodicRestakeAmount = nil
+					periodicRestakeAmount = units.Wei{}
 				case 1:
-					periodicRestakeAmount = periodicClaimRpl
+					periodicRestakeAmount = availableRpl
 				case 2:
 					for {
 						inputAmount := prompt.Prompt("Please enter an amount of RPL to restake:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-						stakeAmount, err := strconv.ParseFloat(inputAmount, 64)
+						stakeAmount, err := cliutils.ValidateEthAmount("restake amount", inputAmount)
 						if err != nil {
-							fmt.Printf("Invalid amount '%s': %s\n", inputAmount, err.Error())
-						} else if stakeAmount < 0 {
-							fmt.Println("Amount must be greater than zero.")
-						} else if stakeAmount > availableRpl {
+							fmt.Println(err.Error())
+						} else if stakeAmount.ToWei().Cmp(availableRpl) > 0 {
 							fmt.Println("Amount must be less than or equal to the RPL available to claim.")
 						} else {
-							periodicRestakeAmount = math.EthToWei(stakeAmount)
+							periodicRestakeAmount = stakeAmount.ToWei()
 							break
 						}
 					}
 				}
 				// Re-estimate gas if restaking was chosen
-				if periodicRestakeAmount != nil {
+				if !periodicRestakeAmount.IsZero() {
 					canClaim, canErr := rp.CanNodeClaimAndStakeRewards(periodicIntervalIndices, periodicRestakeAmount)
 					if canErr == nil {
 						selectedClaims[i].gasLimits = canClaim.GasLimits

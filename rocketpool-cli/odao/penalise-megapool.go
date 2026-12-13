@@ -3,13 +3,11 @@ package odao
 import (
 	"fmt"
 	"math/big"
-	"strconv"
 
 	"github.com/ethereum/go-ethereum/common"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
@@ -25,12 +23,12 @@ func penaliseMegapool(megapoolAddress common.Address, block *big.Int, yes bool) 
 	// Get amount to repay
 	amountStr := prompt.Prompt("Enter the amount to penalise the megapool (in ETH):", "^\\d+(\\.\\d+)?$", "Invalid amount")
 
-	amount, err := strconv.ParseFloat(amountStr, 64)
+	amount, err := cliutils.ValidatePositiveEthAmount("amount", amountStr)
 	if err != nil {
-		return fmt.Errorf("Invalid amount '%s': %w\n", amountStr, err)
+		return err
 	}
 
-	amountWei := math.EthToWei(amount)
+	amountWei := amount.ToWei()
 	// Check megapool debt can be repaid
 	canPenalise, err := rp.CanPenaliseMegapool(megapoolAddress, block, amountWei)
 	if err != nil {
@@ -48,7 +46,7 @@ func penaliseMegapool(megapoolAddress common.Address, block *big.Int, yes bool) 
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to penalise %.6f megapool %s at block %s?", math.RoundDown(math.WeiToEth(amountWei), 6), megapoolAddress, block) {
+	if prompt.Declined(yes, "Are you sure you want to penalise %s megapool %s at block %s?", amountWei.ToEth(), megapoolAddress, block) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -66,7 +64,7 @@ func penaliseMegapool(megapoolAddress common.Address, block *big.Int, yes bool) 
 	}
 
 	// Log & return
-	fmt.Printf("Successfully penalised megapool %s with %.6f debt.\n", megapoolAddress, math.RoundDown(math.WeiToEth(amountWei), 6))
+	fmt.Printf("Successfully penalised megapool %s with %s debt.\n", megapoolAddress, amountWei.ToEth())
 	return nil
 
 }

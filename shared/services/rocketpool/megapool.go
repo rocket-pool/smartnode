@@ -12,6 +12,7 @@ import (
 	"github.com/goccy/go-json"
 
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // VerifyMegapoolValidatorPerformance computes RPIP-73 target-vote performance
@@ -82,7 +83,7 @@ func (c *Client) CanChallengeMegapoolPerformance(megapoolAddress common.Address,
 // against a megapool validator list. This call has no client-side
 // deadline because the transaction requires downloading a beacon state to
 // build the slot proof.
-func (c *Client) ChallengeMegapoolPerformance(megapoolAddress common.Address, validatorIds []uint32, startEpoch uint64, participation []*big.Int, maxBond *big.Int) (api.ChallengeMegapoolPerformanceResponse, error) {
+func (c *Client) ChallengeMegapoolPerformance(megapoolAddress common.Address, validatorIds []uint32, startEpoch uint64, participation []*big.Int, maxBond units.Wei) (api.ChallengeMegapoolPerformanceResponse, error) {
 	values := challengePerformanceValues(megapoolAddress, validatorIds, startEpoch, participation)
 	values.Set("maxBond", maxBond.String())
 	return c.callAPICtx[api.ChallengeMegapoolPerformanceResponse](context.Background(), "POST", "/api/megapool/challenge-performance", values, "Could not challenge megapool performance")
@@ -107,8 +108,8 @@ func (c *Client) CanExitMegapoolDeficit(megapoolAddress common.Address, validato
 
 // ExitMegapoolDeficit submits a deficit exit, capped at the total EIP-7002 fee
 // approved during preflight. Transaction gas is configured separately.
-func (c *Client) ExitMegapoolDeficit(megapoolAddress common.Address, validatorIds string, maxExitFee *big.Int) (api.ExitMegapoolDeficitResponse, error) {
-	if maxExitFee == nil || maxExitFee.Sign() < 0 {
+func (c *Client) ExitMegapoolDeficit(megapoolAddress common.Address, validatorIds string, maxExitFee units.Wei) (api.ExitMegapoolDeficitResponse, error) {
+	if maxExitFee.IsNegative() {
 		return api.ExitMegapoolDeficitResponse{}, fmt.Errorf("a non-negative maximum exit fee is required")
 	}
 	return c.callAPI[api.ExitMegapoolDeficitResponse]("POST", "/api/megapool/exit-deficit", url.Values{
@@ -153,22 +154,22 @@ func (c *Client) ClaimMegapoolRefund() (api.ClaimRefundResponse, error) {
 }
 
 // Check whether the node can repay megapool debt
-func (c *Client) CanRepayDebt(amountWei *big.Int) (api.CanRepayDebtResponse, error) {
+func (c *Client) CanRepayDebt(amountWei units.Wei) (api.CanRepayDebtResponse, error) {
 	return c.callAPI[api.CanRepayDebtResponse]("GET", "/api/megapool/can-repay-debt", url.Values{"amountWei": {amountWei.String()}}, "Could not get can repay debt status")
 }
 
 // Repay megapool debt
-func (c *Client) RepayDebt(amountWei *big.Int) (api.RepayDebtResponse, error) {
+func (c *Client) RepayDebt(amountWei units.Wei) (api.RepayDebtResponse, error) {
 	return c.callAPI[api.RepayDebtResponse]("POST", "/api/megapool/repay-debt", url.Values{"amountWei": {amountWei.String()}}, "Could not repay megapool debt")
 }
 
 // Check whether the node can reduce the megapool bond
-func (c *Client) CanReduceBond(amountWei *big.Int) (api.CanReduceBondResponse, error) {
+func (c *Client) CanReduceBond(amountWei units.Wei) (api.CanReduceBondResponse, error) {
 	return c.callAPI[api.CanReduceBondResponse]("GET", "/api/megapool/can-reduce-bond", url.Values{"amountWei": {amountWei.String()}}, "Could not get can reduce bond status")
 }
 
 // Reduce megapool bond
-func (c *Client) ReduceBond(amountWei *big.Int) (api.ReduceBondResponse, error) {
+func (c *Client) ReduceBond(amountWei units.Wei) (api.ReduceBondResponse, error) {
 	return c.callAPI[api.ReduceBondResponse]("POST", "/api/megapool/reduce-bond", url.Values{"amountWei": {amountWei.String()}}, "Could not reduce bond")
 }
 
@@ -300,7 +301,7 @@ func (c *Client) CalculatePendingRewards() (api.MegapoolRewardSplitResponse, err
 }
 
 // Calculate rewards split given an arbitrary amount
-func (c *Client) CalculateRewards(amountWei *big.Int) (api.MegapoolRewardSplitResponse, error) {
+func (c *Client) CalculateRewards(amountWei units.Wei) (api.MegapoolRewardSplitResponse, error) {
 	return c.callAPI[api.MegapoolRewardSplitResponse]("GET", "/api/megapool/calculate-rewards", url.Values{"amountWei": {amountWei.String()}}, "Could not calculate rewards")
 }
 

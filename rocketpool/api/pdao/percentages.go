@@ -2,7 +2,6 @@ package pdao
 
 import (
 	"fmt"
-	"math/big"
 
 	"github.com/urfave/cli/v3"
 
@@ -11,9 +10,9 @@ import (
 	psettings "github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getRewardsPercentages(c *cli.Command) (*api.PDAOGetRewardsPercentagesResponse, error) {
@@ -36,18 +35,16 @@ func getRewardsPercentages(c *cli.Command) (*api.PDAOGetRewardsPercentagesRespon
 	}
 
 	// Return them
-	response.Node = rewardsPercents.NodePercentage
-	response.OracleDao = rewardsPercents.OdaoPercentage
-	response.ProtocolDao = rewardsPercents.PdaoPercentage
+	response.Node = units.NewWei(rewardsPercents.NodePercentage)
+	response.OracleDao = units.NewWei(rewardsPercents.OdaoPercentage)
+	response.ProtocolDao = units.NewWei(rewardsPercents.PdaoPercentage)
 	return &response, nil
 }
 
-func canProposeRewardsPercentages(c *cli.Command, node *big.Int, odao *big.Int, pdao *big.Int) (*api.PDAOCanProposeRewardsPercentagesResponse, error) {
+func canProposeRewardsPercentages(c *cli.Command, node units.Wei, odao units.Wei, pdao units.Wei) (*api.PDAOCanProposeRewardsPercentagesResponse, error) {
 	// Validate sum of percentages == 100%
-	one := math.EthToWei(1)
-	sum := big.NewInt(0).Set(node)
-	sum.Add(sum, odao)
-	sum.Add(sum, pdao)
+	one := units.NewEth(1).ToWei()
+	sum := node.Add(odao).Add(pdao)
 	if sum.Cmp(one) != 0 {
 		return nil, fmt.Errorf("values don't add up to 100%%")
 	}
@@ -127,7 +124,7 @@ func canProposeRewardsPercentages(c *cli.Command, node *big.Int, odao *big.Int, 
 	return &response, nil
 }
 
-func proposeRewardsPercentages(c *cli.Command, node *big.Int, odao *big.Int, pdao *big.Int, blockNumber uint32, t *snroute.TransactOpts) (*api.PDAOProposeRewardsPercentagesResponse, error) {
+func proposeRewardsPercentages(c *cli.Command, node units.Wei, odao units.Wei, pdao units.Wei, blockNumber uint32, t *snroute.TransactOpts) (*api.PDAOProposeRewardsPercentagesResponse, error) {
 	opts := t.Opts()
 
 	// Get services

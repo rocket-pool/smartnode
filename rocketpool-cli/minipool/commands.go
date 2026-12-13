@@ -6,6 +6,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Register commands
@@ -183,7 +184,7 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						Aliases: []string{"m"},
 						Usage:   "The minipool/s to distribute the balance of (address or 'all')",
 					},
-					&cli.Float64Flag{
+					&cli.StringFlag{
 						Name:    "threshold",
 						Aliases: []string{"t"},
 						Usage:   "Filter on a minimum amount of ETH that can be distributed - minipools below this amount won't be shown",
@@ -209,7 +210,15 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 					}
 
 					// Run
-					return distributeBalance(c.String("minipool"), c.Float64("threshold"), c.Bool("yes"))
+					var threshold units.Eth
+					if thresholdStr := c.String("threshold"); thresholdStr != "" {
+						var err error
+						threshold, err = cliutils.ValidateEthAmount("threshold", thresholdStr)
+						if err != nil {
+							return err
+						}
+					}
+					return distributeBalance(c.String("minipool"), threshold, c.Bool("yes"))
 
 				},
 			},

@@ -11,6 +11,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/logs"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Get whether node reward claims are enabled
@@ -32,10 +33,10 @@ func GetNodeClaimPossible(rp *rocketpool.RocketPool, claimerAddress common.Addre
 }
 
 // Get the percentage of rewards available for a node rewards claimer
-func GetNodeClaimRewardsPerc(rp *rocketpool.RocketPool, claimerAddress common.Address, opts *bind.CallOpts, legacyRocketClaimNodeAddress *common.Address) (float64, error) {
+func GetNodeClaimRewardsPerc(rp *rocketpool.RocketPool, claimerAddress common.Address, opts *bind.CallOpts, legacyRocketClaimNodeAddress *common.Address) (units.Eth, error) {
 	rocketClaimNode, err := getRocketClaimNode(rp, legacyRocketClaimNodeAddress, opts)
 	if err != nil {
-		return 0, err
+		return units.Eth{}, err
 	}
 	return getClaimRewardsPerc(rocketClaimNode, "node", claimerAddress, opts)
 }

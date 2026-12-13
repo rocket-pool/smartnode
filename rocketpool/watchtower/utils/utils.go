@@ -11,30 +11,40 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/shopspring/decimal"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const (
-	MinWatchtowerMaxFee        float64 = 20
-	MinWatchtowerPriorityFee   float64 = 0.01
-	BalanceSubmissionForcedGas uint64  = 300000
-	RewardsSubmissionForcedGas uint64  = 300000
+	BalanceSubmissionForcedGas uint64 = 300000
+	RewardsSubmissionForcedGas uint64 = 300000
+)
+
+var (
+	MinWatchtowerMaxFee      = units.NewGwei(20)
+	MinWatchtowerPriorityFee = units.GweiFromDecimal(decimal.New(1, -2)) // 0.01 gwei
 )
 
 // Get the max fee for watchtower transactions
-func GetWatchtowerMaxFee(cfg *config.RocketPoolConfig) float64 {
-	setting := cfg.Smartnode.WatchtowerMaxFeeOverride.Value.(float64)
-	return max(MinWatchtowerMaxFee, setting)
+func GetWatchtowerMaxFee(cfg *config.RocketPoolConfig) units.Gwei {
+	return maxGwei(MinWatchtowerMaxFee, cfg.Smartnode.GetWatchtowerMaxFeeOverride())
 }
 
 // Get the priority fee for watchtower transactions
-func GetWatchtowerPrioFee(cfg *config.RocketPoolConfig) float64 {
-	setting := cfg.Smartnode.WatchtowerPrioFeeOverride.Value.(float64)
-	return max(MinWatchtowerPriorityFee, setting)
+func GetWatchtowerPrioFee(cfg *config.RocketPoolConfig) units.Gwei {
+	return maxGwei(MinWatchtowerPriorityFee, cfg.Smartnode.GetWatchtowerPrioFeeOverride())
+}
+
+func maxGwei(a, b units.Gwei) units.Gwei {
+	if a.Cmp(b.Decimal) >= 0 {
+		return a
+	}
+	return b
 }
 
 // Walks back from slotNumber until it finds a block that actually has an Execution Layer block

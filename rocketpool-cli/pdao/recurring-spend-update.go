@@ -8,6 +8,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func proposeRecurringSpendUpdate(rawEnabled bool, contractName string, recipientString string, amountString string, periodLengthString string, numPeriods uint64, customMessage string, yes bool) error {
@@ -79,7 +80,7 @@ func proposeRecurringSpendUpdate(rawEnabled bool, contractName string, recipient
 	}
 
 	// Check submissions
-	canResponse, err := rp.PDAOCanProposeRecurringSpendUpdate(contractName, recipient, amount, periodLength, numPeriods, customMessage)
+	canResponse, err := rp.PDAOCanProposeRecurringSpendUpdate(contractName, recipient, units.NewWei(amount), periodLength, numPeriods, customMessage)
 	if err != nil {
 		return err
 	}
@@ -104,7 +105,7 @@ func proposeRecurringSpendUpdate(rawEnabled bool, contractName string, recipient
 	}
 
 	// Submit
-	response, err := rp.PDAOProposeRecurringSpendUpdate(contractName, recipient, amount, periodLength, numPeriods, canResponse.BlockNumber, customMessage)
+	response, err := rp.PDAOProposeRecurringSpendUpdate(contractName, recipient, units.NewWei(amount), periodLength, numPeriods, canResponse.BlockNumber, customMessage)
 	if err != nil {
 		return err
 	}

@@ -6,11 +6,13 @@ import (
 	"strings"
 
 	"github.com/mitchellh/go-homedir"
+	"github.com/shopspring/decimal"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool/template"
 	"github.com/rocket-pool/smartnode/shared/types/config"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Constants
@@ -26,7 +28,8 @@ const AlertingRulesConfigFile string = "alerting/rules/default.yml"
 const defaultAlertmanagerPort uint16 = 9093
 const defaultAlertmanagerHost string = "localhost"
 const defaultAlertmanagerOpenPort config.RPCMode = config.RPC_Closed
-const defaultLowETHBalanceThreshold float64 = 0.01
+
+var defaultLowETHBalanceThreshold = decimal.RequireFromString("0.01")
 
 // Configuration for Alertmanager
 type AlertmanagerConfig struct {
@@ -330,7 +333,8 @@ func NewAlertmanagerConfig(cfg *RocketPoolConfig) *AlertmanagerConfig {
 			ID:                 "lowETHBalanceThreshold",
 			Name:               "Low ETH Balance Threshold",
 			Description:        "The threshold for the low ETH balance alert.",
-			Type:               config.ParameterType_Float,
+			Type:               config.ParameterType_Decimal,
+			DecimalPlaces:      18,
 			Default:            map[config.Network]interface{}{config.Network_All: defaultLowETHBalanceThreshold},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Prometheus},
 			CanBeBlank:         false,
@@ -449,4 +453,9 @@ func (cfg *AlertmanagerConfig) processTemplate(configPath string, templateFileNa
 	}
 
 	return t.WriteWithDelims(cfg, leftDelim, rightDelim)
+}
+
+// The ETH balance below which the low-balance alert fires
+func (cfg *AlertmanagerConfig) GetLowETHBalanceThreshold() units.Eth {
+	return units.EthFromDecimal(cfg.LowETHBalanceThreshold.DecimalValue())
 }

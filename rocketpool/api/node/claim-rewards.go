@@ -19,11 +19,11 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getRewardsInfo(c *cli.Command) (*api.NodeGetRewardsInfoResponse, error) {
@@ -172,21 +172,24 @@ func getRewardsInfo(c *cli.Command) (*api.NodeGetRewardsInfoResponse, error) {
 			return nil, err
 		}
 
+		totalBorrowedEth := units.Eth{}
+		totalBorrowedEth = totalBorrowedEth.Add(response.EthBorrowed.ToEth())
+		totalBorrowedEth = totalBorrowedEth.Add(response.PendingBorrowAmount.ToEth())
+
 		// bonded eth = total validators * 32 - borrowed
-		totalBorrowedEth := math.WeiToEth(response.EthBorrowed) + math.WeiToEth(response.PendingBorrowAmount)
-		totalBondedEth := float64(totalActiveValidators)*32.0 - totalBorrowedEth
+		totalBondedEth := units.NewEth(32)
+		totalBondedEth = totalBondedEth.Mul(units.NewEth(uint64(totalActiveValidators)))
+		totalBondedEth = totalBondedEth.Sub(totalBorrowedEth)
 
 		// Calculate collateral ratios
-		if totalBondedEth <= 0 {
-			response.BondedCollateralRatio = 0
-		} else {
-			response.BondedCollateralRatio = math.WeiToEth(response.RplPrice) * math.WeiToEth(response.RplStake) / totalBondedEth
+		if totalBondedEth.IsPositive() {
+			response.BondedCollateralRatio = response.RplPrice.ToEth().Mul(response.RplStake.ToEth())
+			response.BondedCollateralRatio = response.BondedCollateralRatio.Div(totalBondedEth)
 		}
 
-		if totalBorrowedEth <= 0 {
-			response.BorrowedCollateralRatio = 0
-		} else {
-			response.BorrowedCollateralRatio = math.WeiToEth(response.RplPrice) * math.WeiToEth(response.RplStake) / totalBorrowedEth
+		if totalBorrowedEth.IsPositive() {
+			response.BorrowedCollateralRatio = response.RplPrice.ToEth().Mul(response.RplStake.ToEth())
+			response.BorrowedCollateralRatio = response.BorrowedCollateralRatio.Div(totalBorrowedEth)
 		}
 	}
 

@@ -2,13 +2,12 @@ package megapool
 
 import (
 	"fmt"
-	"strconv"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func reduceBond(yes bool) error {
@@ -26,32 +25,31 @@ func reduceBond(yes bool) error {
 	}
 
 	fmt.Printf("Current active validators:                       %d\n", megapoolDetails.Megapool.ActiveValidatorCount)
-	fmt.Printf("Current megapool bond:                           %.6f ETH\n", math.RoundDown(math.WeiToEth(megapoolDetails.Megapool.NodeBond), 6))
-	fmt.Printf("Current bond requirements for active validators: %.6f ETH\n", math.RoundDown(math.WeiToEth(megapoolDetails.Megapool.BondRequirement), 6))
+	fmt.Printf("Current megapool bond:                           %s ETH\n", megapoolDetails.Megapool.NodeBond.ToEth())
+	fmt.Printf("Current bond requirements for active validators: %s ETH\n", megapoolDetails.Megapool.BondRequirement.ToEth())
 	fmt.Println()
 
-	var amount float64
+	var amountWei units.Wei
 	// If current node bond is higher than the bond requirement, ask if the user wants to reduce the bond
 	if megapoolDetails.Megapool.NodeBond.Cmp(megapoolDetails.Megapool.BondRequirement) > 0 {
-		maxAmountInEth := math.WeiToEth(megapoolDetails.Megapool.NodeBond.Sub(megapoolDetails.Megapool.NodeBond, megapoolDetails.Megapool.BondRequirement))
-		fmt.Printf("You have %.6f of excess bond.\n", maxAmountInEth)
-		if prompt.Confirm("Do you want to reduce %.6f ETH of your node bond?", maxAmountInEth) {
-			// Convert maxAmountInEth to string
-			amount = maxAmountInEth
+		maxAmount := megapoolDetails.Megapool.NodeBond.Sub(megapoolDetails.Megapool.BondRequirement)
+		fmt.Printf("You have %s ETH of excess bond.\n", maxAmount.ToEth())
+		if prompt.Confirm("Do you want to reduce %s ETH of your node bond?", maxAmount.ToEth()) {
+			amountWei = maxAmount
 		} else {
 			// Get amount to repay
 			amountStr := prompt.Prompt("Enter the amount you want to reduce your bond (in ETH):", "^\\d+(\\.\\d+)?$", "Invalid amount")
-			amount, err = strconv.ParseFloat(amountStr, 64)
+			amount, err := cliutils.ValidatePositiveEthAmount("amount", amountStr)
 			if err != nil {
-				return fmt.Errorf("Invalid amount '%s': %w\n", amountStr, err)
+				return err
 			}
+			amountWei = amount.ToWei()
 		}
 	} else {
 		fmt.Println("Your megapool bond does not exceed the bond requirement, so a bond reduction is not available.")
 		return nil
 	}
 
-	amountWei := math.EthToWei(amount)
 	// Check megapool debt can be repaid
 	canReduceBond, err := rp.CanReduceBond(amountWei)
 	if err != nil {
@@ -72,7 +70,7 @@ func reduceBond(yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to reduce %.6f of the megapool bond?", math.RoundDown(math.WeiToEth(amountWei), 6)) {
+	if prompt.Declined(yes, "Are you sure you want to reduce %s of the megapool bond?", amountWei.ToEth()) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -90,7 +88,7 @@ func reduceBond(yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully reduced %.6f of megapool bond.\n", math.RoundDown(math.WeiToEth(amountWei), 6))
+	fmt.Printf("Successfully reduced %s of megapool bond.\n", amountWei.ToEth())
 	return nil
 
 }

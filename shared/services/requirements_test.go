@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"errors"
-	"math/big"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -18,6 +17,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/passwords"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type registrationTestWallet struct {
@@ -78,10 +78,10 @@ func TestWaitNodeRegisteredWalletSelection(t *testing.T) {
 					}
 					staticState.NodeDetails = nil
 					if tt.realRegistered {
-						staticState.NodeDetails = append(staticState.NodeDetails, rpstate.NativeNodeDetails{NodeAddress: realAddress, DistributorBalance: new(big.Int)})
+						staticState.NodeDetails = append(staticState.NodeDetails, rpstate.NativeNodeDetails{NodeAddress: realAddress, DistributorBalance: units.Wei{}})
 					}
 					if tt.observedRegistered {
-						staticState.NodeDetails = append(staticState.NodeDetails, rpstate.NativeNodeDetails{NodeAddress: observedAddress, DistributorBalance: new(big.Int)})
+						staticState.NodeDetails = append(staticState.NodeDetails, rpstate.NativeNodeDetails{NodeAddress: observedAddress, DistributorBalance: units.Wei{}})
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 					defer cancel()

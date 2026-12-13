@@ -2,70 +2,20 @@ package rocketpool
 
 import (
 	"fmt"
-	"math/big"
 	"net/url"
 
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Get RPL auction status
 func (c *Client) AuctionStatus() (api.AuctionStatusResponse, error) {
-	response, err := c.callAPI[api.AuctionStatusResponse]("GET", "/api/auction/status", nil, "Could not get auction status")
-	if err != nil {
-		return response, err
-	}
-	if response.TotalRPLBalance == nil {
-		response.TotalRPLBalance = big.NewInt(0)
-	}
-	if response.AllottedRPLBalance == nil {
-		response.AllottedRPLBalance = big.NewInt(0)
-	}
-	if response.RemainingRPLBalance == nil {
-		response.RemainingRPLBalance = big.NewInt(0)
-	}
-	return response, nil
+	return c.callAPI[api.AuctionStatusResponse]("GET", "/api/auction/status", nil, "Could not get auction status")
 }
 
 // Get RPL lots for auction
 func (c *Client) AuctionLots() (api.AuctionLotsResponse, error) {
-	response, err := c.callAPI[api.AuctionLotsResponse]("GET", "/api/auction/lots", nil, "Could not get auction lots")
-	if err != nil {
-		return response, err
-	}
-	for i := 0; i < len(response.Lots); i++ {
-		details := &response.Lots[i].Details
-		if details.StartPrice == nil {
-			details.StartPrice = big.NewInt(0)
-		}
-		if details.ReservePrice == nil {
-			details.ReservePrice = big.NewInt(0)
-		}
-		if details.PriceAtCurrentBlock == nil {
-			details.PriceAtCurrentBlock = big.NewInt(0)
-		}
-		if details.PriceByTotalBids == nil {
-			details.PriceByTotalBids = big.NewInt(0)
-		}
-		if details.CurrentPrice == nil {
-			details.CurrentPrice = big.NewInt(0)
-		}
-		if details.TotalRPLAmount == nil {
-			details.TotalRPLAmount = big.NewInt(0)
-		}
-		if details.ClaimedRPLAmount == nil {
-			details.ClaimedRPLAmount = big.NewInt(0)
-		}
-		if details.RemainingRPLAmount == nil {
-			details.RemainingRPLAmount = big.NewInt(0)
-		}
-		if details.TotalBidAmount == nil {
-			details.TotalBidAmount = big.NewInt(0)
-		}
-		if details.AddressBidAmount == nil {
-			details.AddressBidAmount = big.NewInt(0)
-		}
-	}
-	return response, nil
+	return c.callAPI[api.AuctionLotsResponse]("GET", "/api/auction/lots", nil, "Could not get auction lots")
 }
 
 // Check whether the node can create a new lot
@@ -79,7 +29,7 @@ func (c *Client) CreateLot() (api.CreateLotResponse, error) {
 }
 
 // Check whether the node can bid on a lot
-func (c *Client) CanBidOnLot(lotIndex uint64, amountWei *big.Int) (api.CanBidOnLotResponse, error) {
+func (c *Client) CanBidOnLot(lotIndex uint64, amountWei units.Wei) (api.CanBidOnLotResponse, error) {
 	return c.callAPI[api.CanBidOnLotResponse]("GET", "/api/auction/can-bid-lot", url.Values{
 		"lotIndex":  {fmt.Sprintf("%d", lotIndex)},
 		"amountWei": {amountWei.String()},
@@ -87,7 +37,7 @@ func (c *Client) CanBidOnLot(lotIndex uint64, amountWei *big.Int) (api.CanBidOnL
 }
 
 // Bid on a lot
-func (c *Client) BidOnLot(lotIndex uint64, amountWei *big.Int) (api.BidOnLotResponse, error) {
+func (c *Client) BidOnLot(lotIndex uint64, amountWei units.Wei) (api.BidOnLotResponse, error) {
 	return c.callAPI[api.BidOnLotResponse]("POST", "/api/auction/bid-lot", url.Values{
 		"lotIndex":  {fmt.Sprintf("%d", lotIndex)},
 		"amountWei": {amountWei.String()},

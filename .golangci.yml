@@ -2,7 +2,25 @@ version: "2"
 linters:
   enable:
     - revive
+    - forbidigo
   settings:
+    # Keep ETH/token amounts out of floating point: floats lose precision and
+    # silently round, which breaks wei-exact amounts and oDAO consensus.
+    # Use shared/units (Wei, Eth, Gwei, Ratio) and its strict parsers instead.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^strconv\.ParseFloat$
+          msg: "parse amounts with units.ParseEth/ParseGwei/ParseWei/ParseRatio/ParsePercent instead"
+        - pattern: ^big\.(Float|NewFloat|ParseFloat)$
+          pkg: ^math/big$
+          msg: "use units types or *big.Int / *big.Rat for exact arithmetic"
+        - pattern: ^decimal\.NewFromFloat(32|WithExponent)?$
+          pkg: ^github\.com/shopspring/decimal$
+          msg: "construct exact values with units.Parse*, units.New*, or decimal.NewFromInt/NewFromString"
+        # Matched by name: forbidigo can't resolve methods promoted through units types
+        - pattern: \.InexactFloat64$
+          msg: "units values format exactly with %f/%.Nf; keep arithmetic in decimal"
     revive:
       enable-default-rules: true
       rules:
@@ -33,6 +51,13 @@ linters:
     errcheck:
       exclude-functions:
         - (*os.File).Close
+  exclusions:
+    rules:
+      # Prometheus metrics are float64 by definition, and shared/units is
+      # where conversions to and from float are implemented.
+      - path: (^|/)(rocketpool/node/collectors|shared/units)/
+        linters:
+          - forbidigo
 
 
 formatters:

@@ -2,14 +2,12 @@ package node
 
 import (
 	"fmt"
-	"math/big"
-	"strconv"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func nodeWithdrawEth(amount string, yes bool) error {
@@ -22,7 +20,7 @@ func nodeWithdrawEth(amount string, yes bool) error {
 	defer rp.Close()
 
 	// Get withdrawal amount
-	var amountWei *big.Int
+	var amountWei units.Wei
 	if amount == "max" {
 
 		// Get node status
@@ -37,11 +35,11 @@ func nodeWithdrawEth(amount string, yes bool) error {
 	} else if amount != "" {
 
 		// Parse amount
-		withdrawalAmount, err := strconv.ParseFloat(amount, 64)
+		withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("withdrawal amount", amount)
 		if err != nil {
-			return fmt.Errorf("Invalid withdrawal amount '%s': %w", amount, err)
+			return err
 		}
-		amountWei = math.EthToWei(withdrawalAmount)
+		amountWei = withdrawalAmount.ToWei()
 
 	} else {
 
@@ -54,17 +52,17 @@ func nodeWithdrawEth(amount string, yes bool) error {
 		// Get maximum withdrawable amount
 		maxAmount := status.EthOnBehalfBalance
 		// Prompt for maximum amount
-		if prompt.Confirm("Would you like to withdraw the maximum amount of staked ETH (%.6f ETH)?", math.RoundDown(math.WeiToEth(maxAmount), 6)) {
+		if prompt.Confirm("Would you like to withdraw the maximum amount of staked ETH (%s ETH)?", maxAmount.ToEth()) {
 			amountWei = maxAmount
 		} else {
 
 			// Prompt for custom amount
 			inputAmount := prompt.Prompt("Please enter an amount of staked ETH to withdraw:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-			withdrawalAmount, err := strconv.ParseFloat(inputAmount, 64)
+			withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("withdrawal amount", inputAmount)
 			if err != nil {
-				return fmt.Errorf("Invalid withdrawal amount '%s': %w", inputAmount, err)
+				return err
 			}
-			amountWei = math.EthToWei(withdrawalAmount)
+			amountWei = withdrawalAmount.ToWei()
 
 		}
 
@@ -92,7 +90,7 @@ func nodeWithdrawEth(amount string, yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to withdraw %.6f ETH?", math.RoundDown(math.WeiToEth(amountWei), 6)) {
+	if prompt.Declined(yes, "Are you sure you want to withdraw %s ETH?", amountWei.ToEth()) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -110,7 +108,7 @@ func nodeWithdrawEth(amount string, yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully withdrew %.6f staked ETH.\n", math.RoundDown(math.WeiToEth(amountWei), 6))
+	fmt.Printf("Successfully withdrew %s staked ETH.\n", amountWei.ToEth())
 	return nil
 
 }

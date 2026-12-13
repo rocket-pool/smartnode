@@ -2,17 +2,15 @@ package node
 
 import (
 	"fmt"
-	"math/big"
 	"os"
-	"strconv"
 	"time"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func nodeWithdrawRpl(amount string, yes bool) error {
@@ -49,15 +47,15 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 	fmt.Println()
 
 	fmt.Println()
-	fmt.Printf("Your node has %.6f RPL on its legacy stake (previously associated to minipools) and %.6f RPL staked on its megapool.", math.RoundDown(math.WeiToEth(status.RplStakeLegacy), 6), math.RoundDown(math.WeiToEth(status.RplStakeMegapool), 6))
+	fmt.Printf("Your node has %.6f RPL on its legacy stake (previously associated to minipools) and %.6f RPL staked on its megapool.", status.RplStakeLegacy.ToEth().Truncate(6), status.RplStakeMegapool.ToEth().Truncate(6))
 	fmt.Println()
-	fmt.Printf("Your node currently has %.6f RPL locked on pDAO proposals.", math.RoundDown(math.WeiToEth(status.NodeRPLLocked), 6))
+	fmt.Printf("Your node currently has %.6f RPL locked on pDAO proposals.", status.NodeRPLLocked.ToEth().Truncate(6))
 	fmt.Println()
 	fmt.Printf("Your node's RPL withdrawal address is %s.\n", color.LightBlue(status.RPLWithdrawalAddress.String()))
 	fmt.Println()
 
 	// Check if the node has unstaking RPL and if the unstaking period passed considering the last unstake time
-	hasUnstakingRPL := status.UnstakingRPL.Cmp(big.NewInt(0)) > 0
+	hasUnstakingRPL := status.UnstakingRPL.Cmp(units.Wei{}) > 0
 	unstakingPeriodEnd = status.LastRPLUnstakeTime.Add(status.UnstakingPeriodDuration)
 	var cooldownPassed bool
 	if unstakingPeriodEnd.Before(status.LatestBlockTime) {
@@ -67,9 +65,9 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 
 	// Print unstaking RPL details
 	if !cooldownPassed && hasUnstakingRPL {
-		fmt.Printf("You have %.6f RPL currently unstaking until %s (%s from now).\n", math.RoundDown(math.WeiToEth(status.UnstakingRPL), 6), unstakingPeriodEnd.Format(cliutils.TimeFormat), timeUntilUnstakingPeriodEnd.String())
+		fmt.Printf("You have %.6f RPL currently unstaking until %s (%s from now).\n", status.UnstakingRPL.ToEth().Truncate(6), unstakingPeriodEnd.Format(cliutils.TimeFormat), timeUntilUnstakingPeriodEnd.String())
 	} else {
-		fmt.Printf("You have %.6f RPL unstaked and ready to be withdrawn to your RPL withdrawal address.\n", math.WeiToEth(status.UnstakingRPL))
+		fmt.Printf("You have %.6f RPL unstaked and ready to be withdrawn to your RPL withdrawal address.\n", status.UnstakingRPL.ToEth())
 	}
 
 	// Prompt for a selection
@@ -104,7 +102,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		}
 
 		// Prompt for confirmation
-		if prompt.Declined(yes, "Are you sure you want to withdraw %.6f unstaked RPL?", math.RoundDown(math.WeiToEth(status.UnstakingRPL), 6)) {
+		if prompt.Declined(yes, "Are you sure you want to withdraw %s unstaked RPL?", status.UnstakingRPL.ToEth()) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
@@ -121,7 +119,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 			return err
 		}
 
-		fmt.Printf("Successfully withdrew %.6f unstaked RPL.\n", math.RoundDown(math.WeiToEth(status.UnstakingRPL), 6))
+		fmt.Printf("Successfully withdrew %.6f unstaked RPL.\n", status.UnstakingRPL.ToEth().Truncate(6))
 		return nil
 	}
 
@@ -129,12 +127,12 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 	notifyUnstakingRPLStatus := func() {
 		// Inform users that their unstaked RPL will be withdrawn before staked RPL is moved to unstaking
 		if cooldownPassed && hasUnstakingRPL {
-			fmt.Printf("You have %.6f RPL unstaked and ready to be withdrawn to your RPL withdrawal address. Requesting to unstake more RPL will automatically withdraw %.6f RPL to the RPL withdrawal address.\n", math.WeiToEth(status.UnstakingRPL), math.WeiToEth(status.UnstakingRPL))
+			fmt.Printf("You have %.6f RPL unstaked and ready to be withdrawn to your RPL withdrawal address. Requesting to unstake more RPL will automatically withdraw %.6f RPL to the RPL withdrawal address.\n", status.UnstakingRPL.ToEth(), status.UnstakingRPL.ToEth())
 			fmt.Println()
 		}
 		// Inform users that the unstaking period will reset if they make another unstaking request
 		if !cooldownPassed && hasUnstakingRPL {
-			fmt.Printf("You have %.6f RPL currently unstaking until %s (%s from now).\n", math.RoundDown(math.WeiToEth(status.UnstakingRPL), 6), unstakingPeriodEnd.Format(cliutils.TimeFormat), timeUntilUnstakingPeriodEnd.String())
+			fmt.Printf("You have %.6f RPL currently unstaking until %s (%s from now).\n", status.UnstakingRPL.ToEth().Truncate(6), unstakingPeriodEnd.Format(cliutils.TimeFormat), timeUntilUnstakingPeriodEnd.String())
 			color.YellowPrintln("Requesting to unstake additional RPL will reset the unstaking period.")
 			color.YellowPrintf("The unstaking period is %s.\n", unstakingDurationString)
 
@@ -147,42 +145,40 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 
 	// Selection 2
 	if options[selected] == "request to unstake RPL" {
-		if status.RplStakeMegapool.Cmp(big.NewInt(0)) == 0 {
+		if status.RplStakeMegapool.IsZero() {
 			fmt.Println("You have no staked RPL eligible to be unstaked.")
 			return nil
 		}
 
 		// Get the maximum withdrawable amount for megapool staked rpl
-		var maxAmount big.Int
-		var amountWei *big.Int
-		withdrawableFromLocked := new(big.Int).Sub(status.TotalRplStake, status.NodeRPLLocked)
-		withdrawableFromLegacy := new(big.Int).Sub(status.TotalRplStake, status.RplStakeLegacy)
+		var amountWei units.Wei
+		withdrawableFromLocked := status.TotalRplStake.Sub(status.NodeRPLLocked)
+		withdrawableFromLegacy := status.TotalRplStake.Sub(status.RplStakeLegacy)
 
 		// maxAmount = min(withdrawableFromLocked, withdrawableFromLegacy, RplStakeMegapool)
-		if withdrawableFromLocked.Cmp(withdrawableFromLegacy) < 0 {
-			maxAmount.Set(withdrawableFromLocked)
-		} else {
-			maxAmount.Set(withdrawableFromLegacy)
+		maxAmount := withdrawableFromLocked
+		if withdrawableFromLocked.Cmp(withdrawableFromLegacy) > 0 {
+			maxAmount = withdrawableFromLegacy
 		}
-		if status.RplStakeMegapool.Cmp(&maxAmount) < 0 {
-			maxAmount.Set(status.RplStakeMegapool)
+		if status.RplStakeMegapool.Cmp(maxAmount) < 0 {
+			maxAmount = status.RplStakeMegapool
 		}
 
 		// Print warning messages if applicable
 		notifyUnstakingRPLStatus()
 
-		fmt.Printf("You have %.6f RPL staked on your megapool and can request to unstake up to %.6f RPL.\n", math.RoundDown(math.WeiToEth(status.RplStakeMegapool), 6), math.RoundDown(math.WeiToEth(&maxAmount), 6))
+		fmt.Printf("You have %.6f RPL staked on your megapool and can request to unstake up to %.6f RPL.\n", status.RplStakeMegapool.ToEth().Truncate(6), maxAmount.ToEth().Truncate(6))
 		// Prompt for maximum amount
 		if prompt.Confirm("Would you like to unstake the maximum amount of staked RPL?") {
-			amountWei = &maxAmount
+			amountWei = maxAmount
 		} else {
 			// Prompt for custom amount
 			inputAmount := prompt.Prompt("Please enter an amount of staked RPL to unstake:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-			withdrawalAmount, err := strconv.ParseFloat(inputAmount, 64)
+			withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("unstake amount", inputAmount)
 			if err != nil {
-				return fmt.Errorf("Invalid unstake amount '%s': %w", inputAmount, err)
+				return err
 			}
-			amountWei = math.EthToWei(withdrawalAmount)
+			amountWei = withdrawalAmount.ToWei()
 		}
 
 		// Check if RPL can be unstaked
@@ -207,7 +203,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		}
 
 		// Prompt for confirmation
-		if prompt.Declined(yes, "Are you sure you want to unstake %.6f RPL?", math.RoundDown(math.WeiToEth(amountWei), 6)) {
+		if prompt.Declined(yes, "Are you sure you want to unstake %s RPL?", amountWei.ToEth()) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
@@ -225,13 +221,13 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		}
 
 		// Log & return
-		fmt.Printf("Successfully unstaked %.6f RPL.\n", math.RoundDown(math.WeiToEth(amountWei), 6))
+		fmt.Printf("Successfully unstaked %s RPL.\n", amountWei.ToEth())
 		return nil
 	}
 
 	// Selection 3
 	if options[selected] == "request to unstake legacy RPL" {
-		if status.RplStakeLegacy.Cmp(big.NewInt(0)) == 0 {
+		if status.RplStakeLegacy.IsZero() {
 			fmt.Println("You have no legacy RPL eligible to be unstaked.")
 			return nil
 		}
@@ -241,38 +237,36 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 
 		// Get the maximum withdrawable amount based on constraints
 		// defined by decreaseNodeLegacyRPLStake in RocketNodeStaking.sol
-		var maxAmount big.Int
-		var amountWei *big.Int
-		withdrawableFromLegacy := new(big.Int).Sub(status.RplStakeLegacy, status.RplStakeThreshold)
-		withdrawableFromTotal := new(big.Int).Sub(status.TotalRplStake, status.NodeRPLLocked)
-		if withdrawableFromLegacy.Cmp(withdrawableFromTotal) < 0 {
-			maxAmount.Set(withdrawableFromLegacy)
-		} else {
-			maxAmount.Set(withdrawableFromTotal)
+		var amountWei units.Wei
+		withdrawableFromLegacy := status.RplStakeLegacy.Sub(status.RplStakeThreshold)
+		withdrawableFromTotal := status.TotalRplStake.Sub(status.NodeRPLLocked)
+		maxAmount := withdrawableFromLegacy
+		if withdrawableFromLegacy.Cmp(withdrawableFromTotal) > 0 {
+			maxAmount = withdrawableFromTotal
 		}
 
 		if maxAmount.Sign() == 1 {
 			// Print warning messages if applicable
 			notifyUnstakingRPLStatus()
 
-			fmt.Printf("You have %.6f legacy RPL and can request to unstake up to %.6f RPL.\n", math.RoundDown(math.WeiToEth(status.RplStakeLegacy), 6), math.RoundDown(math.WeiToEth(&maxAmount), 6))
+			fmt.Printf("You have %.6f legacy RPL and can request to unstake up to %.6f RPL.\n", status.RplStakeLegacy.ToEth().Truncate(6), maxAmount.ToEth().Truncate(6))
 			// Prompt for maximum amount
-			if prompt.Confirm("Would you like to unstake the maximum amount of legacy RPL (%.6f RPL)?", math.RoundDown(math.WeiToEth(&maxAmount), 6)) {
-				amountWei = &maxAmount
+			if prompt.Confirm("Would you like to unstake the maximum amount of legacy RPL (%s RPL)?", maxAmount.ToEth()) {
+				amountWei = maxAmount
 			} else {
 				// Prompt for custom amount
 				inputAmount := prompt.Prompt("Please enter an amount of legacy RPL to unstake:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-				withdrawalAmount, err := strconv.ParseFloat(inputAmount, 64)
+				withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("withdrawal amount", inputAmount)
 				if err != nil {
-					return fmt.Errorf("Invalid withdrawal amount '%s': %w", inputAmount, err)
+					return err
 				}
-				amountWei = math.EthToWei(withdrawalAmount)
+				amountWei = withdrawalAmount.ToWei()
 			}
 		} else {
-			fmt.Printf("Cannot unstake legacy RPL - you have %.6f legacy RPL, but are not allowed to unstake below %.6f RPL (%d%% of borrowed ETH).\n",
-				math.RoundDown(math.WeiToEth(status.RplStakeLegacy), 6),
-				math.RoundDown(math.WeiToEth(status.RplStakeThreshold), 6),
-				uint32(status.RplStakeThresholdFraction*100),
+			fmt.Printf("Cannot unstake legacy RPL - you have %.6f legacy RPL, but are not allowed to unstake below %.6f RPL (%.0f%% of borrowed ETH).\n",
+				status.RplStakeLegacy.ToEth().Truncate(6),
+				status.RplStakeThreshold.ToEth().Truncate(6),
+				units.Number{Decimal: units.Percent(status.RplStakeThresholdFraction.Decimal).Truncate(0)},
 			)
 			return nil
 		}
@@ -303,7 +297,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		}
 
 		// Prompt for confirmation
-		if prompt.Declined(yes, "Are you sure you want to unstake %.6f legacy RPL? This may decrease your node's RPL rewards.", math.RoundDown(math.WeiToEth(amountWei), 6)) {
+		if prompt.Declined(yes, "Are you sure you want to unstake %s legacy RPL? This may decrease your node's RPL rewards.", amountWei.ToEth()) {
 			fmt.Println("Cancelled.")
 			return nil
 		}
@@ -321,7 +315,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		}
 
 		// Log & return
-		fmt.Printf("Successfully unstaked %.6f legacy RPL.\n", math.RoundDown(math.WeiToEth(amountWei), 6))
+		fmt.Printf("Successfully unstaked %s legacy RPL.\n", amountWei.ToEth())
 		return nil
 
 	}
@@ -329,24 +323,24 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 	// Saturn not deployed. Run the legacy withdraw command
 
 	// Get withdrawal mount
-	var amountWei *big.Int
+	var amountWei units.Wei
 	if amount == "max" {
 
 		// Set amount to maximum withdrawable amount
-		var maxAmount big.Int
+		var maxAmount units.Wei
 		if status.TotalRplStake.Cmp(status.RplStakeThreshold) > 0 {
-			maxAmount.Sub(status.TotalRplStake, status.RplStakeThreshold)
+			maxAmount = status.TotalRplStake.Sub(status.RplStakeThreshold)
 		}
-		amountWei = &maxAmount
+		amountWei = maxAmount
 
 	} else if amount != "" {
 
 		// Parse amount
-		withdrawalAmount, err := strconv.ParseFloat(amount, 64)
+		withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("withdrawal amount", amount)
 		if err != nil {
-			return fmt.Errorf("Invalid withdrawal amount '%s': %w", amount, err)
+			return err
 		}
-		amountWei = math.EthToWei(withdrawalAmount)
+		amountWei = withdrawalAmount.ToWei()
 
 	} else {
 
@@ -357,29 +351,27 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		}
 
 		// Get maximum withdrawable amount
-		var maxAmount big.Int
-		maxAmount.Sub(status.TotalRplStake, status.RplStakeThreshold)
-		maxAmount.Sub(&maxAmount, status.NodeRPLLocked)
+		maxAmount := status.TotalRplStake.Sub(status.RplStakeThreshold).Sub(status.NodeRPLLocked)
 		if maxAmount.Sign() == 1 {
 			// Prompt for maximum amount
-			if prompt.Confirm("Would you like to withdraw the maximum amount of staked RPL (%.6f RPL)?", math.RoundDown(math.WeiToEth(&maxAmount), 6)) {
-				amountWei = &maxAmount
+			if prompt.Confirm("Would you like to withdraw the maximum amount of staked RPL (%s RPL)?", maxAmount.ToEth()) {
+				amountWei = maxAmount
 			} else {
 
 				// Prompt for custom amount
 				inputAmount := prompt.Prompt("Please enter an amount of staked RPL to withdraw:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-				withdrawalAmount, err := strconv.ParseFloat(inputAmount, 64)
+				withdrawalAmount, err := cliutils.ValidatePositiveEthAmount("withdrawal amount", inputAmount)
 				if err != nil {
-					return fmt.Errorf("Invalid withdrawal amount '%s': %w", inputAmount, err)
+					return err
 				}
-				amountWei = math.EthToWei(withdrawalAmount)
+				amountWei = withdrawalAmount.ToWei()
 
 			}
 		} else {
-			fmt.Printf("Cannot withdraw staked RPL - you have %.6f RPL staked, but are not allowed to withdraw below %.6f RPL (%d%% collateral).\n",
-				math.RoundDown(math.WeiToEth(status.TotalRplStake), 6),
-				math.RoundDown(math.WeiToEth(status.RplStakeThreshold), 6),
-				uint32(status.RplStakeThresholdFraction*100),
+			fmt.Printf("Cannot withdraw staked RPL - you have %.6f RPL staked, but are not allowed to withdraw below %.6f RPL (%.0f%% collateral).\n",
+				status.TotalRplStake.ToEth().Truncate(6),
+				status.RplStakeThreshold.ToEth().Truncate(6),
+				units.Number{Decimal: units.Percent(status.RplStakeThresholdFraction.Decimal).Truncate(0)},
 			)
 			return nil
 		}
@@ -414,7 +406,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 	}
 
 	// Prompt for confirmation
-	if prompt.Declined(yes, "Are you sure you want to withdraw %.6f staked RPL? This may decrease your node's RPL rewards.", math.RoundDown(math.WeiToEth(amountWei), 6)) {
+	if prompt.Declined(yes, "Are you sure you want to withdraw %s staked RPL? This may decrease your node's RPL rewards.", amountWei.ToEth()) {
 		fmt.Println("Cancelled.")
 		return nil
 	}
@@ -432,6 +424,6 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully withdrew %.6f staked RPL.\n", math.RoundDown(math.WeiToEth(amountWei), 6))
+	fmt.Printf("Successfully withdrew %s staked RPL.\n", amountWei.ToEth())
 	return nil
 }

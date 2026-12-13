@@ -8,15 +8,16 @@ import (
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/shopspring/decimal"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func nodeClaimRewards(restakeAmountFlag string, yes bool) error {
@@ -112,13 +113,13 @@ func nodeClaimRewards(restakeAmountFlag string, yes bool) error {
 	totalVoterShareEth := big.NewInt(0)
 	for _, intervalInfo := range rewardsInfoResponse.UnclaimedIntervals {
 		fmt.Printf("Rewards for Interval %d (%s to %s):\n", intervalInfo.Index, intervalInfo.StartTime.Local(), intervalInfo.EndTime.Local())
-		fmt.Printf("\tStaking:        %.6f RPL\n", math.WeiToEth(&intervalInfo.CollateralRplAmount.Int))
+		fmt.Printf("\tStaking:        %.6f RPL\n", units.NewWei(&intervalInfo.CollateralRplAmount.Int).ToEth())
 		if intervalInfo.ODaoRplAmount.Cmp(big.NewInt(0)) == 1 {
-			fmt.Printf("\tOracle DAO:     %.6f RPL\n", math.WeiToEth(&intervalInfo.ODaoRplAmount.Int))
+			fmt.Printf("\tOracle DAO:     %.6f RPL\n", units.NewWei(&intervalInfo.ODaoRplAmount.Int).ToEth())
 		}
-		fmt.Printf("\tSmoothing Pool: %.6f ETH\n\n", math.WeiToEth(&intervalInfo.SmoothingPoolEthAmount.Int))
-		fmt.Printf("\tVoter Share:    %.6f ETH\n", math.WeiToEth(&intervalInfo.VoterShareEth.Int))
-		fmt.Printf("\tTotal:          %.6f ETH\n\n", math.WeiToEth(&intervalInfo.TotalEthAmount.Int))
+		fmt.Printf("\tSmoothing Pool: %.6f ETH\n\n", units.NewWei(&intervalInfo.SmoothingPoolEthAmount.Int).ToEth())
+		fmt.Printf("\tVoter Share:    %.6f ETH\n", units.NewWei(&intervalInfo.VoterShareEth.Int).ToEth())
+		fmt.Printf("\tTotal:          %.6f ETH\n\n", units.NewWei(&intervalInfo.TotalEthAmount.Int).ToEth())
 
 		totalRpl.Add(totalRpl, &intervalInfo.CollateralRplAmount.Int)
 		totalRpl.Add(totalRpl, &intervalInfo.ODaoRplAmount.Int)
@@ -127,9 +128,9 @@ func nodeClaimRewards(restakeAmountFlag string, yes bool) error {
 	}
 
 	fmt.Println("Total Pending Rewards:")
-	fmt.Printf("\t%.6f RPL\n", math.WeiToEth(totalRpl))
-	fmt.Printf("\t%.6f Smoothing Pool ETH\n", math.WeiToEth(totalSmoothingEth))
-	fmt.Printf("\t%.6f Voter Share ETH\n\n", math.WeiToEth(totalVoterShareEth))
+	fmt.Printf("\t%.6f RPL\n", units.NewWei(totalRpl).ToEth())
+	fmt.Printf("\t%.6f Smoothing Pool ETH\n", units.NewWei(totalSmoothingEth).ToEth())
+	fmt.Printf("\t%.6f Voter Share ETH\n\n", units.NewWei(totalVoterShareEth).ToEth())
 
 	// Get the list of intervals to claim
 	var indices []uint64
@@ -193,7 +194,7 @@ func nodeClaimRewards(restakeAmountFlag string, yes bool) error {
 			}
 		}
 	}
-	fmt.Printf("With this selection, you will claim %.6f RPL and %.6f ETH.\n\n", math.WeiToEth(claimRpl), math.WeiToEth(claimEth))
+	fmt.Printf("With this selection, you will claim %.6f RPL and %.6f ETH.\n\n", units.NewWei(claimRpl).ToEth(), units.NewWei(claimEth).ToEth())
 
 	// Get restake amount
 	restakeAmountWei, err := getRestakeAmount(restakeAmountFlag, yes, rewardsInfoResponse, claimRpl)
@@ -202,7 +203,7 @@ func nodeClaimRewards(restakeAmountFlag string, yes bool) error {
 	}
 
 	// Check claim ability
-	if restakeAmountWei == nil {
+	if restakeAmountWei.IsZero() {
 		canClaim, err := rp.CanNodeClaimRewards(indices)
 		if err != nil {
 			return err
@@ -234,7 +235,7 @@ func nodeClaimRewards(restakeAmountFlag string, yes bool) error {
 
 	// Claim rewards
 	var txHash common.Hash
-	if restakeAmountWei == nil {
+	if restakeAmountWei.IsZero() {
 		response, err := rp.NodeClaimRewards(indices)
 		if err != nil {
 			return err
@@ -259,64 +260,58 @@ func nodeClaimRewards(restakeAmountFlag string, yes bool) error {
 	return nil
 }
 
-// Determine how much RPL to restake
-func getRestakeAmount(restakeAmountFlag string, yes bool, rewardsInfoResponse api.NodeGetRewardsInfoResponse, claimRpl *big.Int) (*big.Int, error) {
+// Determine how much RPL to restake. A zero amount means don't restake.
+func getRestakeAmount(restakeAmountFlag string, yes bool, rewardsInfoResponse api.NodeGetRewardsInfoResponse, claimRpl *big.Int) (units.Wei, error) {
 
 	// Get the current collateral
-	currentBondedCollateral := float64(0)
-	currentBorrowedCollateral := float64(0)
-	totalBondedCollateral := float64(0)
-	totalBorrowedCollateral := float64(0)
-	currentRplStake := math.WeiToEth(rewardsInfoResponse.RplStake)
-	availableRpl := math.WeiToEth(claimRpl)
+	var currentBondedCollateral, currentBorrowedCollateral decimal.Decimal
+	var totalBondedCollateral, totalBorrowedCollateral decimal.Decimal
+	currentRplStake := rewardsInfoResponse.RplStake
+	availableRpl := units.NewWei(claimRpl)
 
 	// Print info about autostaking RPL
-	total := currentRplStake + availableRpl
+	total := currentRplStake.Add(availableRpl)
 	if rewardsInfoResponse.ActiveMinipools > 0 || rewardsInfoResponse.ActiveMegapoolValidators > 0 {
-		currentBondedCollateral = rewardsInfoResponse.BondedCollateralRatio
-		currentBorrowedCollateral = rewardsInfoResponse.BorrowedCollateralRatio
+		currentBondedCollateral = rewardsInfoResponse.BondedCollateralRatio.Decimal
+		currentBorrowedCollateral = rewardsInfoResponse.BorrowedCollateralRatio.Decimal
 
-		if currentRplStake > 0 {
-			totalBondedCollateral = currentBondedCollateral * total / currentRplStake
-			totalBorrowedCollateral = currentBorrowedCollateral * total / currentRplStake
-		} else {
-			totalBondedCollateral = 0
-			totalBorrowedCollateral = 0
+		if currentRplStake.IsPositive() {
+			growth := total.Decimal.Div(currentRplStake.Decimal)
+			totalBondedCollateral = currentBondedCollateral.Mul(growth)
+			totalBorrowedCollateral = currentBorrowedCollateral.Mul(growth)
 		}
 
-		fmt.Printf("You currently have %.6f RPL staked (%.2f%% borrowed collateral, %.2f%% bonded collateral).\n", currentRplStake, currentBorrowedCollateral*100, currentBondedCollateral*100)
+		fmt.Printf("You currently have %.6f RPL staked (%.2f%% borrowed collateral, %.2f%% bonded collateral).\n", currentRplStake.ToEth().Truncate(6), units.Number{Decimal: currentBorrowedCollateral.Shift(2)}, units.Number{Decimal: currentBondedCollateral.Shift(2)})
 	} else {
 		fmt.Println("You do not have any active minipools, so restaking RPL will not lead to any rewards.")
 	}
 
 	// Handle restaking automation or prompts
-	var restakeAmountWei *big.Int
+	var restakeAmountWei units.Wei
 
 	if restakeAmountFlag == "all" {
 		// Restake everything with no regard for collateral level
-		total := availableRpl + currentRplStake
-		fmt.Printf("Automatically restaking all of the claimable RPL, which will bring you to a total of %.6f RPL staked (%.2f%% borrowed collateral, %.2f%% bonded collateral).\n", total, totalBorrowedCollateral*100, totalBondedCollateral*100)
-		restakeAmountWei = claimRpl
+		fmt.Printf("Automatically restaking all of the claimable RPL (%s RPL), which will bring you to a total of %s RPL staked (%.2f%% borrowed collateral, %.2f%% bonded collateral).\n", availableRpl.ToEth(), total.ToEth(), units.Number{Decimal: totalBorrowedCollateral.Shift(2)}, units.Number{Decimal: totalBondedCollateral.Shift(2)})
+		restakeAmountWei = availableRpl
 	} else if restakeAmountFlag != "" {
 		// Restake a specific amount, capped at how much is available to claim
-		stakeAmount, err := strconv.ParseFloat(restakeAmountFlag, 64)
+		stakeAmount, err := cliutils.ValidateEthAmount("restake amount", restakeAmountFlag)
 		if err != nil {
-			return nil, fmt.Errorf("invalid restake amount '%s': %w", restakeAmountFlag, err)
+			return units.Wei{}, err
 		}
-		if availableRpl < stakeAmount {
-			fmt.Printf("Limiting the automatic restake to all of the claimable RPL, which will bring you to a total of %.6f RPL staked (%.2f%% collateral).\n", total, totalBondedCollateral*100)
-			restakeAmountWei = claimRpl
+		if stakeAmount.ToWei().Cmp(availableRpl) > 0 {
+			fmt.Printf("Limiting the automatic restake to all of the claimable RPL (%s RPL), which will bring you to a total of %s RPL staked (%.2f%% collateral).\n", availableRpl.ToEth(), total.ToEth(), units.Number{Decimal: totalBondedCollateral.Shift(2)})
+			restakeAmountWei = availableRpl
 		} else {
-			fmt.Printf("Automatically restaking %.6f RPL, which will bring you to a total of %.6f RPL staked (%.2f%% borrowed collateral, %.2f%% bonded collateral).\n", stakeAmount, total, totalBorrowedCollateral*100, totalBondedCollateral*100)
-			restakeAmountWei = math.EthToWei(stakeAmount)
+			restakeAmountWei = stakeAmount.ToWei()
+			fmt.Printf("Automatically restaking %s RPL, which will bring you to a total of %s RPL staked.\n", stakeAmount, currentRplStake.Add(restakeAmountWei).ToEth())
 		}
 	} else if yes {
 		// Ignore automatic restaking if `-y` is specified but `-a` isn't
 		fmt.Println("Automatic restaking is not requested.")
-		restakeAmountWei = nil
 	} else {
 		// Prompt the user
-		collateralString := fmt.Sprintf("All %.6f RPL, which will bring you to %.2f%% borrowed collateral (%.2f%% bonded collateral)", availableRpl, totalBorrowedCollateral*100, totalBondedCollateral*100)
+		collateralString := fmt.Sprintf("All %s RPL, which will bring you to %.2f%% borrowed collateral (%.2f%% bonded collateral)", availableRpl.ToEth(), units.Number{Decimal: totalBorrowedCollateral.Shift(2)}, units.Number{Decimal: totalBondedCollateral.Shift(2)})
 		amountOptions := []string{
 			"None (do not restake any RPL)",
 			collateralString,
@@ -325,21 +320,19 @@ func getRestakeAmount(restakeAmountFlag string, yes bool, rewardsInfoResponse ap
 		selected, _ := prompt.Select("Please choose an amount to restake here:", amountOptions)
 		switch selected {
 		case 0:
-			restakeAmountWei = nil
+			restakeAmountWei = units.Wei{}
 		case 1:
-			restakeAmountWei = claimRpl
+			restakeAmountWei = availableRpl
 		case 2:
 			for {
 				inputAmount := prompt.Prompt("Please enter an amount of RPL to stake:", "^\\d+(\\.\\d+)?$", "Invalid amount")
-				stakeAmount, err := strconv.ParseFloat(inputAmount, 64)
+				stakeAmount, err := cliutils.ValidateEthAmount("stake amount", inputAmount)
 				if err != nil {
-					fmt.Printf("Invalid stake amount '%s': %s\n", inputAmount, err.Error())
-				} else if stakeAmount < 0 {
-					fmt.Println("Amount must be greater than zero.")
-				} else if stakeAmount > availableRpl {
+					fmt.Println(err.Error())
+				} else if stakeAmount.ToWei().Cmp(availableRpl) > 0 {
 					fmt.Println("Amount must be less than the RPL available to claim.")
 				} else {
-					restakeAmountWei = math.EthToWei(stakeAmount)
+					restakeAmountWei = stakeAmount.ToWei()
 					break
 				}
 			}

@@ -1,6 +1,7 @@
 package pdao
 
 import (
+	"math/big"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -13,6 +14,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getSettings(c *cli.Command) (*api.GetPDAOSettingsResponse, error) {
@@ -194,8 +196,8 @@ func getSettings(c *cli.Command) (*api.GetPDAOSettingsResponse, error) {
 
 	if response.Saturn2Deployed {
 		wg.Go(func() error {
-			var err error
-			response.Megapool.ExitDeficit, err = protocol.GetMegapoolExitDeficit(rp, nil)
+			exitDeficit, err := protocol.GetMegapoolExitDeficit(rp, nil)
+			response.Megapool.ExitDeficit = units.NewWei(exitDeficit)
 			return err
 		})
 
@@ -235,7 +237,7 @@ func getSettings(c *cli.Command) (*api.GetPDAOSettingsResponse, error) {
 
 		wg.Go(func() error {
 			var err error
-			response.Performance.Threshold, err = protocol.GetPerformanceThreshold(rp, nil)
+			response.Performance.Threshold, err = weiResult(protocol.GetPerformanceThreshold(rp, nil))
 			return err
 		})
 
@@ -247,7 +249,7 @@ func getSettings(c *cli.Command) (*api.GetPDAOSettingsResponse, error) {
 
 		wg.Go(func() error {
 			var err error
-			response.Performance.ChallengeBond, err = protocol.GetPerformanceChallengeBond(rp, nil)
+			response.Performance.ChallengeBond, err = weiResult(protocol.GetPerformanceChallengeBond(rp, nil))
 			return err
 		})
 
@@ -259,7 +261,7 @@ func getSettings(c *cli.Command) (*api.GetPDAOSettingsResponse, error) {
 
 		wg.Go(func() error {
 			var err error
-			response.Exit.DidNotExitPenaltyBase, err = protocol.GetDidNotExitPenaltyBase(rp, nil)
+			response.Exit.DidNotExitPenaltyBase, err = weiResult(protocol.GetDidNotExitPenaltyBase(rp, nil))
 			return err
 		})
 
@@ -271,7 +273,7 @@ func getSettings(c *cli.Command) (*api.GetPDAOSettingsResponse, error) {
 
 		wg.Go(func() error {
 			var err error
-			response.Exit.DidNotExitBackoff, err = protocol.GetDidNotExitBackoff(rp, nil)
+			response.Exit.DidNotExitBackoff, err = weiResult(protocol.GetDidNotExitBackoff(rp, nil))
 			return err
 		})
 	}
@@ -658,4 +660,9 @@ func getSettings(c *cli.Command) (*api.GetPDAOSettingsResponse, error) {
 func getSettingsHandler(ctx snroute.Context) {
 	resp, err := getSettings(ctx.Command())
 	response.WriteResponse(ctx.Writer, resp, err)
+}
+
+// Adapt a binding getter that returns a raw 18-decimal *big.Int
+func weiResult(value *big.Int, err error) (units.Wei, error) {
+	return units.NewWei(value), err
 }

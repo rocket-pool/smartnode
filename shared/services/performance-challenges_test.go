@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func TestPerformanceChallengeRequestValidation(t *testing.T) {
@@ -80,9 +82,9 @@ func TestPerformanceChallengeRequestValidation(t *testing.T) {
 
 func TestAvailablePerformanceBondUsesUnlockedStake(t *testing.T) {
 	for _, test := range []struct{ stake, locked, want int64 }{{100, 40, 60}, {100, 100, 0}, {90, 100, 0}, {0, 0, 0}} {
-		stake, locked := big.NewInt(test.stake), big.NewInt(test.locked)
+		stake, locked := units.NewWei(big.NewInt(test.stake)), units.NewWei(big.NewInt(test.locked))
 		got := AvailablePerformanceBond(stake, locked)
-		if got.Int64() != test.want || stake.Int64() != test.stake || locked.Int64() != test.locked {
+		if got.BigInt().Int64() != test.want || stake.BigInt().Int64() != test.stake || locked.BigInt().Int64() != test.locked {
 			t.Fatalf("incorrect available stake for %+v: %s", test, got)
 		}
 	}

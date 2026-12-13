@@ -21,6 +21,7 @@ import (
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Prestake megapool validator task
@@ -31,7 +32,7 @@ type prestakeMegapoolValidator struct {
 	w                   wallet.Wallet
 	rp                  *rocketpool.RocketPool
 	d                   *client.Client
-	gasThreshold        float64
+	gasThreshold        units.Gwei
 	maxFee              *big.Int
 	maxPriorityFee      *big.Int
 	gasLimit            uint64
@@ -70,7 +71,7 @@ func newPrestakeMegapoolValidator(c *cli.Command, logger log.ColorLogger) (*pres
 		w:                   w,
 		rp:                  rp,
 		d:                   d,
-		gasThreshold:        gas.thresholdGwei,
+		gasThreshold:        gas.threshold,
 		maxFee:              gas.maxFee,
 		maxPriorityFee:      gas.maxPriorityFee,
 		gasLimit:            0,
@@ -174,7 +175,7 @@ func (t *prestakeMegapoolValidator) assignDeposit(callopts *bind.CallOpts) error
 	}
 
 	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, maxFee, t.gasLimit) {
+	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
 		return nil
 	}
 

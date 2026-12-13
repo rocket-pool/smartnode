@@ -172,7 +172,6 @@ type ISmoothingPoolPerformance interface {
 	GetSuccessfulAttestationCount() uint64
 	GetMissedAttestationCount() uint64
 	GetMissingAttestationSlots() []uint64
-	GetEthEarned() *big.Int
 	GetBonusEthEarned() *big.Int
 	GetEffectiveCommission() *big.Int
 	GetConsensusIncome() *big.Int

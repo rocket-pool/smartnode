@@ -11,7 +11,6 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/types/api"
 )
@@ -177,7 +176,7 @@ func canDistribute(c *cli.Command) (*api.NodeCanDistributeResponse, error) {
 		if err != nil {
 			return fmt.Errorf("error getting node share for distributor %s: %w", distributorAddress.Hex(), err)
 		}
-		response.NodeShare = math.WeiToEth(nodeShareRaw)
+		response.NodeShare = nodeShareRaw.ToEth()
 		return nil
 	})
 

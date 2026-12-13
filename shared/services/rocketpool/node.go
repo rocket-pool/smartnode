@@ -10,47 +10,15 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/shopspring/decimal"
 
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
-
-func zeroIfNil(in **big.Int) {
-	if *in == nil {
-		*in = big.NewInt(0)
-	}
-}
 
 // Get node status
 func (c *Client) NodeStatus() (api.NodeStatusResponse, error) {
-	response, err := c.callAPI[api.NodeStatusResponse]("GET", "/api/node/status", nil, "Could not get node status")
-	if err != nil {
-		return response, err
-	}
-	zeroIfNil(&response.TotalRplStake)
-	zeroIfNil(&response.RplStakeMegapool)
-	zeroIfNil(&response.RplStakeLegacy)
-	zeroIfNil(&response.RplStakeThreshold)
-	zeroIfNil(&response.AccountBalances.ETH)
-	zeroIfNil(&response.AccountBalances.RPL)
-	zeroIfNil(&response.AccountBalances.RETH)
-	zeroIfNil(&response.AccountBalances.FixedSupplyRPL)
-	zeroIfNil(&response.PrimaryWithdrawalBalances.ETH)
-	zeroIfNil(&response.PrimaryWithdrawalBalances.RPL)
-	zeroIfNil(&response.PrimaryWithdrawalBalances.RETH)
-	zeroIfNil(&response.PrimaryWithdrawalBalances.FixedSupplyRPL)
-	zeroIfNil(&response.NodeRPLLocked)
-	zeroIfNil(&response.RPLWithdrawalBalances.ETH)
-	zeroIfNil(&response.RPLWithdrawalBalances.RPL)
-	zeroIfNil(&response.RPLWithdrawalBalances.RETH)
-	zeroIfNil(&response.RPLWithdrawalBalances.FixedSupplyRPL)
-	zeroIfNil(&response.PendingMinimumRplStake)
-	zeroIfNil(&response.PendingMaximumRplStake)
-	zeroIfNil(&response.EthBorrowed)
-	zeroIfNil(&response.EthBorrowedLimit)
-	zeroIfNil(&response.PendingBorrowAmount)
-	zeroIfNil(&response.CreditBalance)
-	zeroIfNil(&response.FeeDistributorBalance)
-	return response, nil
+	return c.callAPI[api.NodeStatusResponse]("GET", "/api/node/status", nil, "Could not get node status")
 }
 
 // Get active alerts from Alertmanager.
@@ -135,22 +103,22 @@ func (c *Client) SetNodeTimezone(timezoneLocation string) (api.SetNodeTimezoneRe
 }
 
 // Check whether the node can swap RPL tokens
-func (c *Client) CanNodeSwapRpl(amountWei *big.Int) (api.CanNodeSwapRplResponse, error) {
+func (c *Client) CanNodeSwapRpl(amountWei units.Wei) (api.CanNodeSwapRplResponse, error) {
 	return c.callAPI[api.CanNodeSwapRplResponse]("GET", "/api/node/can-swap-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not get can node swap RPL status")
 }
 
 // Get the gas estimate for approving legacy RPL interaction
-func (c *Client) NodeSwapRplApprovalGas(amountWei *big.Int) (api.NodeSwapRplApproveGasResponse, error) {
+func (c *Client) NodeSwapRplApprovalGas(amountWei units.Wei) (api.NodeSwapRplApproveGasResponse, error) {
 	return c.callAPI[api.NodeSwapRplApproveGasResponse]("GET", "/api/node/get-swap-rpl-approval-gas", url.Values{"amountWei": {amountWei.String()}}, "Could not get old RPL approval gas")
 }
 
 // Approves old RPL for a token swap
-func (c *Client) NodeSwapRplApprove(amountWei *big.Int) (api.NodeSwapRplApproveResponse, error) {
+func (c *Client) NodeSwapRplApprove(amountWei units.Wei) (api.NodeSwapRplApproveResponse, error) {
 	return c.callAPI[api.NodeSwapRplApproveResponse]("POST", "/api/node/swap-rpl-approve-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not approve old RPL")
 }
 
 // Swap node's old RPL tokens for new RPL tokens, waiting for the approval to be included in a block first
-func (c *Client) NodeWaitAndSwapRpl(amountWei *big.Int, approvalTxHash common.Hash) (api.NodeSwapRplSwapResponse, error) {
+func (c *Client) NodeWaitAndSwapRpl(amountWei units.Wei, approvalTxHash common.Hash) (api.NodeSwapRplSwapResponse, error) {
 	return c.callAPI[api.NodeSwapRplSwapResponse]("POST", "/api/node/wait-and-swap-rpl", url.Values{
 		"amountWei":      {amountWei.String()},
 		"approvalTxHash": {approvalTxHash.Hex()},
@@ -158,7 +126,7 @@ func (c *Client) NodeWaitAndSwapRpl(amountWei *big.Int, approvalTxHash common.Ha
 }
 
 // Swap node's old RPL tokens for new RPL tokens
-func (c *Client) NodeSwapRpl(amountWei *big.Int) (api.NodeSwapRplSwapResponse, error) {
+func (c *Client) NodeSwapRpl(amountWei units.Wei) (api.NodeSwapRplSwapResponse, error) {
 	return c.callAPI[api.NodeSwapRplSwapResponse]("POST", "/api/node/swap-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not swap node's RPL tokens")
 }
 
@@ -168,22 +136,22 @@ func (c *Client) GetNodeSwapRplAllowance() (api.NodeSwapRplAllowanceResponse, er
 }
 
 // Check whether the node can stake RPL
-func (c *Client) CanNodeStakeRpl(amountWei *big.Int) (api.CanNodeStakeRplResponse, error) {
+func (c *Client) CanNodeStakeRpl(amountWei units.Wei) (api.CanNodeStakeRplResponse, error) {
 	return c.callAPI[api.CanNodeStakeRplResponse]("GET", "/api/node/can-stake-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not get can node stake RPL status")
 }
 
 // Get the gas estimate for approving new RPL interaction
-func (c *Client) NodeStakeRplApprovalGas(amountWei *big.Int) (api.NodeStakeRplApproveGasResponse, error) {
+func (c *Client) NodeStakeRplApprovalGas(amountWei units.Wei) (api.NodeStakeRplApproveGasResponse, error) {
 	return c.callAPI[api.NodeStakeRplApproveGasResponse]("GET", "/api/node/get-stake-rpl-approval-gas", url.Values{"amountWei": {amountWei.String()}}, "Could not get new RPL approval gas")
 }
 
 // Approve RPL for staking against the node
-func (c *Client) NodeStakeRplApprove(amountWei *big.Int) (api.NodeStakeRplApproveResponse, error) {
+func (c *Client) NodeStakeRplApprove(amountWei units.Wei) (api.NodeStakeRplApproveResponse, error) {
 	return c.callAPI[api.NodeStakeRplApproveResponse]("POST", "/api/node/stake-rpl-approve-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not approve RPL for staking")
 }
 
 // Stake RPL against the node waiting for approvalTxHash to be included in a block first
-func (c *Client) NodeWaitAndStakeRpl(amountWei *big.Int, approvalTxHash common.Hash) (api.NodeStakeRplStakeResponse, error) {
+func (c *Client) NodeWaitAndStakeRpl(amountWei units.Wei, approvalTxHash common.Hash) (api.NodeStakeRplStakeResponse, error) {
 	return c.callAPI[api.NodeStakeRplStakeResponse]("POST", "/api/node/wait-and-stake-rpl", url.Values{
 		"amountWei":      {amountWei.String()},
 		"approvalTxHash": {approvalTxHash.Hex()},
@@ -191,7 +159,7 @@ func (c *Client) NodeWaitAndStakeRpl(amountWei *big.Int, approvalTxHash common.H
 }
 
 // Stake RPL against the node
-func (c *Client) NodeStakeRpl(amountWei *big.Int) (api.NodeStakeRplStakeResponse, error) {
+func (c *Client) NodeStakeRpl(amountWei units.Wei) (api.NodeStakeRplStakeResponse, error) {
 	return c.callAPI[api.NodeStakeRplStakeResponse]("POST", "/api/node/stake-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not stake node RPL")
 }
 
@@ -237,74 +205,74 @@ func (c *Client) NodeWithdrawRpl() (api.NodeWithdrawRplResponse, error) {
 }
 
 // Check whether the node can unstake legacy RPL
-func (c *Client) CanNodeUnstakeLegacyRpl(amountWei *big.Int) (api.CanNodeUnstakeLegacyRplResponse, error) {
+func (c *Client) CanNodeUnstakeLegacyRpl(amountWei units.Wei) (api.CanNodeUnstakeLegacyRplResponse, error) {
 	return c.callAPI[api.CanNodeUnstakeLegacyRplResponse]("GET", "/api/node/can-unstake-legacy-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not get can node unstake legacy RPL status")
 }
 
 // Unstake legacy RPL staked against the node
-func (c *Client) NodeUnstakeLegacyRpl(amountWei *big.Int) (api.NodeUnstakeLegacyRplResponse, error) {
+func (c *Client) NodeUnstakeLegacyRpl(amountWei units.Wei) (api.NodeUnstakeLegacyRplResponse, error) {
 	return c.callAPI[api.NodeUnstakeLegacyRplResponse]("POST", "/api/node/unstake-legacy-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not unstake node legacy RPL")
 }
 
 // Check whether the node can withdraw RPL
 // Used if saturn is not deployed (v1.3.1)
-func (c *Client) CanNodeWithdrawRplV1_3_1(amountWei *big.Int) (api.CanNodeWithdrawRplv1_3_1Response, error) {
+func (c *Client) CanNodeWithdrawRplV1_3_1(amountWei units.Wei) (api.CanNodeWithdrawRplv1_3_1Response, error) {
 	return c.callAPI[api.CanNodeWithdrawRplv1_3_1Response]("GET", "/api/node/can-withdraw-rpl-v131", url.Values{"amountWei": {amountWei.String()}}, "Could not get can node withdraw RPL status")
 }
 
 // Withdraw RPL staked against the node
 // Used if saturn is not deployed (v1.3.1)
-func (c *Client) NodeWithdrawRplV1_3_1(amountWei *big.Int) (api.NodeWithdrawRplResponse, error) {
+func (c *Client) NodeWithdrawRplV1_3_1(amountWei units.Wei) (api.NodeWithdrawRplResponse, error) {
 	return c.callAPI[api.NodeWithdrawRplResponse]("POST", "/api/node/withdraw-rpl-v131", url.Values{"amountWei": {amountWei.String()}}, "Could not withdraw node RPL")
 }
 
 // Check whether the node can unstake RPL
-func (c *Client) CanNodeUnstakeRpl(amountWei *big.Int) (api.CanNodeUnstakeRplResponse, error) {
+func (c *Client) CanNodeUnstakeRpl(amountWei units.Wei) (api.CanNodeUnstakeRplResponse, error) {
 	return c.callAPI[api.CanNodeUnstakeRplResponse]("GET", "/api/node/can-unstake-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not get can node unstake RPL status")
 }
 
 // Unstake RPL staked against the node
-func (c *Client) NodeUnstakeRpl(amountWei *big.Int) (api.NodeUnstakeRplResponse, error) {
+func (c *Client) NodeUnstakeRpl(amountWei units.Wei) (api.NodeUnstakeRplResponse, error) {
 	return c.callAPI[api.NodeUnstakeRplResponse]("POST", "/api/node/unstake-rpl", url.Values{"amountWei": {amountWei.String()}}, "Could not unstake node RPL")
 }
 
 // Check whether we can withdraw ETH staked on behalf of the node
-func (c *Client) CanNodeWithdrawEth(amountWei *big.Int) (api.CanNodeWithdrawEthResponse, error) {
+func (c *Client) CanNodeWithdrawEth(amountWei units.Wei) (api.CanNodeWithdrawEthResponse, error) {
 	return c.callAPI[api.CanNodeWithdrawEthResponse]("GET", "/api/node/can-withdraw-eth", url.Values{"amountWei": {amountWei.String()}}, "Could not get can node withdraw ETH status")
 }
 
 // Withdraw ETH staked on behalf of the node
-func (c *Client) NodeWithdrawEth(amountWei *big.Int) (api.NodeWithdrawEthResponse, error) {
+func (c *Client) NodeWithdrawEth(amountWei units.Wei) (api.NodeWithdrawEthResponse, error) {
 	return c.callAPI[api.NodeWithdrawEthResponse]("POST", "/api/node/withdraw-eth", url.Values{"amountWei": {amountWei.String()}}, "Could not withdraw node ETH")
 }
 
 // Check whether we can withdraw credit from the node
-func (c *Client) CanNodeWithdrawCredit(amountWei *big.Int) (api.CanNodeWithdrawCreditResponse, error) {
+func (c *Client) CanNodeWithdrawCredit(amountWei units.Wei) (api.CanNodeWithdrawCreditResponse, error) {
 	return c.callAPI[api.CanNodeWithdrawCreditResponse]("GET", "/api/node/can-withdraw-credit", url.Values{"amountWei": {amountWei.String()}}, "Could not get can node withdraw credit status")
 }
 
 // Withdraw credit from the node as rETH
-func (c *Client) NodeWithdrawCredit(amountWei *big.Int) (api.NodeWithdrawCreditResponse, error) {
+func (c *Client) NodeWithdrawCredit(amountWei units.Wei) (api.NodeWithdrawCreditResponse, error) {
 	return c.callAPI[api.NodeWithdrawCreditResponse]("POST", "/api/node/withdraw-credit", url.Values{"amountWei": {amountWei.String()}}, "Could not withdraw credit")
 }
 
 // Check whether the node can make multiple deposits
-func (c *Client) CanNodeDeposits(count uint64, amountWei *big.Int, minFee float64, salt *big.Int, expressTickets uint64) (api.CanNodeDepositsResponse, error) {
+func (c *Client) CanNodeDeposits(count uint64, amountWei units.Wei, minFee units.Ratio, salt *big.Int, expressTickets uint64) (api.CanNodeDepositsResponse, error) {
 	return c.callAPI[api.CanNodeDepositsResponse]("GET", "/api/node/can-deposit", url.Values{
 		"count":          {strconv.FormatUint(count, 10)},
 		"amountWei":      {amountWei.String()},
-		"minFee":         {strconv.FormatFloat(minFee, 'f', -1, 64)},
+		"minFee":         {minFee.String()},
 		"salt":           {salt.String()},
 		"expressTickets": {strconv.FormatUint(expressTickets, 10)},
 	}, "Could not get can node deposits status")
 }
 
 // Make multiple node deposits
-func (c *Client) NodeDeposits(count uint64, amountWei *big.Int, minFee float64, salt *big.Int, useCreditBalance bool, expressTickets uint64, submit bool) (api.NodeDepositsResponse, error) {
+func (c *Client) NodeDeposits(count uint64, amountWei units.Wei, minFee units.Ratio, salt *big.Int, useCreditBalance bool, expressTickets uint64, submit bool) (api.NodeDepositsResponse, error) {
 	return c.callAPI[api.NodeDepositsResponse]("POST", "/api/node/deposit", url.Values{
 		"count":            {strconv.FormatUint(count, 10)},
 		"amountWei":        {amountWei.String()},
-		"minFee":           {strconv.FormatFloat(minFee, 'f', -1, 64)},
+		"minFee":           {minFee.String()},
 		"salt":             {salt.String()},
 		"expressTickets":   {strconv.FormatUint(expressTickets, 10)},
 		"useCreditBalance": {strconv.FormatBool(useCreditBalance)},
@@ -313,18 +281,20 @@ func (c *Client) NodeDeposits(count uint64, amountWei *big.Int, minFee float64, 
 }
 
 // Check whether the node can send tokens
-func (c *Client) CanNodeSend(amountRaw float64, token string, toAddress common.Address) (api.CanNodeSendResponse, error) {
+// amount is in the token's human-readable units; it must not have more decimal places than the token supports.
+func (c *Client) CanNodeSend(amount decimal.Decimal, token string, toAddress common.Address) (api.CanNodeSendResponse, error) {
 	return c.callAPI[api.CanNodeSendResponse]("GET", "/api/node/can-send", url.Values{
-		"amountRaw": {strconv.FormatFloat(amountRaw, 'f', 10, 64)},
+		"amountRaw": {amount.String()},
 		"token":     {token},
 		"to":        {toAddress.Hex()},
 	}, "Could not get can node send status")
 }
 
 // Send tokens from the node to an address
-func (c *Client) NodeSend(amountRaw float64, token string, toAddress common.Address) (api.NodeSendResponse, error) {
+// amount is in the token's human-readable units; it must not have more decimal places than the token supports.
+func (c *Client) NodeSend(amount decimal.Decimal, token string, toAddress common.Address) (api.NodeSendResponse, error) {
 	return c.callAPI[api.NodeSendResponse]("POST", "/api/node/send", url.Values{
-		"amountRaw": {strconv.FormatFloat(amountRaw, 'f', 10, 64)},
+		"amountRaw": {amount.String()},
 		"token":     {token},
 		"to":        {toAddress.Hex()},
 	}, "Could not send tokens from node")
@@ -340,7 +310,7 @@ func (c *Client) NodeSendAll(token string, toAddress common.Address) (api.NodeSe
 }
 
 // Check whether the node can burn tokens
-func (c *Client) CanNodeBurn(amountWei *big.Int, token string) (api.CanNodeBurnResponse, error) {
+func (c *Client) CanNodeBurn(amountWei units.Wei, token string) (api.CanNodeBurnResponse, error) {
 	return c.callAPI[api.CanNodeBurnResponse]("GET", "/api/node/can-burn", url.Values{
 		"amountWei": {amountWei.String()},
 		"token":     {token},
@@ -348,7 +318,7 @@ func (c *Client) CanNodeBurn(amountWei *big.Int, token string) (api.CanNodeBurnR
 }
 
 // Burn tokens owned by the node for ETH
-func (c *Client) NodeBurn(amountWei *big.Int, token string) (api.NodeBurnResponse, error) {
+func (c *Client) NodeBurn(amountWei units.Wei, token string) (api.NodeBurnResponse, error) {
 	return c.callAPI[api.NodeBurnResponse]("POST", "/api/node/burn", url.Values{
 		"amountWei": {amountWei.String()},
 		"token":     {token},
@@ -429,7 +399,7 @@ func (c *Client) NodeClaimRewards(indices []uint64) (api.NodeClaimRewardsRespons
 }
 
 // Check if the rewards for the given intervals can be claimed, and RPL restaked automatically
-func (c *Client) CanNodeClaimAndStakeRewards(indices []uint64, stakeAmountWei *big.Int) (api.CanNodeClaimAndStakeRewardsResponse, error) {
+func (c *Client) CanNodeClaimAndStakeRewards(indices []uint64, stakeAmountWei units.Wei) (api.CanNodeClaimAndStakeRewardsResponse, error) {
 	indexStrings := make([]string, len(indices))
 	for i, idx := range indices {
 		indexStrings[i] = strconv.FormatUint(idx, 10)
@@ -441,7 +411,7 @@ func (c *Client) CanNodeClaimAndStakeRewards(indices []uint64, stakeAmountWei *b
 }
 
 // Claim rewards for the given reward intervals and restake RPL automatically
-func (c *Client) NodeClaimAndStakeRewards(indices []uint64, stakeAmountWei *big.Int) (api.NodeClaimAndStakeRewardsResponse, error) {
+func (c *Client) NodeClaimAndStakeRewards(indices []uint64, stakeAmountWei units.Wei) (api.NodeClaimAndStakeRewardsResponse, error) {
 	indexStrings := make([]string, len(indices))
 	for i, idx := range indices {
 		indexStrings[i] = strconv.FormatUint(idx, 10)

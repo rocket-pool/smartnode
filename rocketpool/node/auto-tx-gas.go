@@ -4,14 +4,14 @@ import (
 	"math/big"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // autoTxGas is the node-task view of the Smartnode auto-tx gas settings.
 type autoTxGas struct {
-	thresholdGwei  float64
+	threshold      units.Gwei // Zero disables automatic transactions
 	maxFee         *big.Int
 	maxPriorityFee *big.Int
 }
@@ -21,26 +21,20 @@ type autoTxGas struct {
 // and logged as a warning. A zero max fee is returned as a nil *big.Int so
 // callers can fall back to oracle pricing.
 func loadAutoTxGas(cfg *config.RocketPoolConfig, logger *log.ColorLogger) autoTxGas {
-	thresholdGwei := cfg.Smartnode.AutoTxGasThreshold.Value.(float64)
-
-	maxFeeGwei := cfg.Smartnode.ManualMaxFee.Value.(float64)
 	var maxFee *big.Int
-	if maxFeeGwei != 0 {
-		maxFee = math.GweiToWei(maxFeeGwei)
+	if manualMaxFee := cfg.Smartnode.GetManualMaxFee(); manualMaxFee.IsPositive() {
+		maxFee = manualMaxFee.ToWei().BigInt()
 	}
 
-	priorityFeeGwei := cfg.Smartnode.PriorityFee.Value.(float64)
-	var maxPriorityFee *big.Int
-	if priorityFeeGwei == 0 {
-		logger.Printlnf("WARNING: priority fee was missing or 0, setting a default of %.2f.", rpgas.DefaultPriorityFeeGwei)
-		maxPriorityFee = math.GweiToWei(rpgas.DefaultPriorityFeeGwei)
-	} else {
-		maxPriorityFee = math.GweiToWei(priorityFeeGwei)
+	priorityFee := cfg.Smartnode.GetPriorityFee()
+	if priorityFee.IsZero() {
+		logger.Printlnf("WARNING: priority fee was missing or 0, setting a default of %s gwei.", rpgas.DefaultPriorityFee)
+		priorityFee = rpgas.DefaultPriorityFee
 	}
 
 	return autoTxGas{
-		thresholdGwei:  thresholdGwei,
+		threshold:      cfg.Smartnode.GetAutoTxGasThreshold(),
 		maxFee:         maxFee,
-		maxPriorityFee: maxPriorityFee,
+		maxPriorityFee: priorityFee.ToWei().BigInt(),
 	}
 }

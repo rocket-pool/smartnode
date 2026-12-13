@@ -10,7 +10,7 @@ import (
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
-	"github.com/rocket-pool/smartnode/shared/math"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Get the block number which network balances are current for
@@ -79,16 +79,16 @@ func GetTotalRETHSupply(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacyRo
 }
 
 // Get the current network ETH utilization rate
-func GetETHUtilizationRate(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacyRocketNetworkBalancesAddress *common.Address) (float64, error) {
+func GetETHUtilizationRate(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacyRocketNetworkBalancesAddress *common.Address) (units.Eth, error) {
 	rocketNetworkBalances, err := getRocketNetworkBalances(rp, legacyRocketNetworkBalancesAddress, opts)
 	if err != nil {
-		return 0, err
+		return units.Eth{}, err
 	}
 	ethUtilizationRate := new(*big.Int)
 	if err := rocketNetworkBalances.Call(opts, ethUtilizationRate, "getETHUtilizationRate"); err != nil {
-		return 0, fmt.Errorf("Could not get network ETH utilization rate: %w", err)
+		return units.Eth{}, fmt.Errorf("Could not get network ETH utilization rate: %w", err)
 	}
-	return math.WeiToEth(*ethUtilizationRate), nil
+	return units.NewWei(*ethUtilizationRate).ToEth(), nil
 }
 
 // Estimate the gas of SubmitBalances

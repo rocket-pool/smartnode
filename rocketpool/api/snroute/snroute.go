@@ -1,6 +1,7 @@
 package snroute
 
 import (
+	"fmt"
 	"math/big"
 	"net/http"
 	"strconv"
@@ -10,9 +11,9 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/apitoken"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Route is an HTTP endpoint bound to a path with a compile-time auth class.
@@ -58,14 +59,24 @@ func (c WriteContext) Transactor() (*TransactOpts, error) {
 		return nil, err
 	}
 	r := c.Request
+	// Invalid fee values are rejected rather than ignored, so a typo can never
+	// silently fall back to automatic fees
 	if maxFeeStr := r.FormValue("maxFee"); maxFeeStr != "" {
-		if maxFeeGwei, parseErr := strconv.ParseFloat(maxFeeStr, 64); parseErr == nil && maxFeeGwei > 0 {
-			opts.GasFeeCap = math.GweiToWei(maxFeeGwei)
+		maxFeeGwei, err := units.ParseGwei(maxFeeStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid maxFee '%s': %w", maxFeeStr, err)
+		}
+		if maxFeeGwei.IsPositive() {
+			opts.GasFeeCap = maxFeeGwei.ToWei().BigInt()
 		}
 	}
 	if maxPrioFeeStr := r.FormValue("maxPrioFee"); maxPrioFeeStr != "" {
-		if maxPrioFeeGwei, parseErr := strconv.ParseFloat(maxPrioFeeStr, 64); parseErr == nil && maxPrioFeeGwei > 0 {
-			opts.GasTipCap = math.GweiToWei(maxPrioFeeGwei)
+		maxPrioFeeGwei, err := units.ParseGwei(maxPrioFeeStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid maxPrioFee '%s': %w", maxPrioFeeStr, err)
+		}
+		if maxPrioFeeGwei.IsPositive() {
+			opts.GasTipCap = maxPrioFeeGwei.ToWei().BigInt()
 		}
 	}
 	if gasLimitStr := r.FormValue("gasLimit"); gasLimitStr != "" {

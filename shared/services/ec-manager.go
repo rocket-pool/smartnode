@@ -20,7 +20,10 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/types/api"
 	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
+
+var _ rocketpool.ExecutionClient = (*ExecutionClientManager)(nil)
 
 // This is a proxy for multiple ETH clients, providing natural fallback support if one of them fails.
 type ExecutionClientManager struct {
@@ -51,9 +54,6 @@ func NewStaticExecutionClientManager(static rocketpool.ExecutionClient) *Executi
 		fallbackReady: false,
 	}
 }
-
-// This is a signature for a wrapped ethclient.Client function
-type ecFunction func(*EthClient) (interface{}, error)
 
 // Creates a new ExecutionClientManager instance based on the Rocket Pool config
 func NewExecutionClientManager(cfg *config.RocketPoolConfig) (*ExecutionClientManager, error) {
@@ -131,13 +131,9 @@ func (p *ExecutionClientManager) CodeAt(ctx context.Context, contract common.Add
 	if p.static != nil {
 		return p.static.CodeAt(ctx, contract, blockNumber)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) ([]byte, error) {
 		return client.CodeAt(ctx, contract, blockNumber)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.([]byte), err
 }
 
 // CallContract executes an Ethereum contract call with the specified data as the
@@ -146,13 +142,9 @@ func (p *ExecutionClientManager) CallContract(ctx context.Context, call ethereum
 	if p.static != nil {
 		return p.static.CallContract(ctx, call, blockNumber)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) ([]byte, error) {
 		return client.CallContract(ctx, call, blockNumber)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.([]byte), err
 }
 
 /// ============================
@@ -164,13 +156,9 @@ func (p *ExecutionClientManager) HeaderByHash(ctx context.Context, hash common.H
 	if p.static != nil {
 		return p.static.HeaderByHash(ctx, hash)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*types.Header, error) {
 		return client.HeaderByHash(ctx, hash)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*types.Header), err
 }
 
 // HeaderByNumber returns a block header from the current canonical chain. If number is
@@ -179,13 +167,9 @@ func (p *ExecutionClientManager) HeaderByNumber(ctx context.Context, number *big
 	if p.static != nil {
 		return p.static.HeaderByNumber(ctx, number)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*types.Header, error) {
 		return client.HeaderByNumber(ctx, number)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*types.Header), err
 }
 
 // BlockByNumber returns a block from the current canonical chain. If number is nil, the latest known block is
@@ -194,13 +178,9 @@ func (p *ExecutionClientManager) BlockByNumber(ctx context.Context, number *big.
 	if p.static != nil {
 		return nil, fmt.Errorf("BlockByNumber is not supported by the static execution client")
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*types.Block, error) {
 		return client.BlockByNumber(ctx, number)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*types.Block), err
 }
 
 // PendingCodeAt returns the code of the given account in the pending state.
@@ -208,13 +188,9 @@ func (p *ExecutionClientManager) PendingCodeAt(ctx context.Context, account comm
 	if p.static != nil {
 		return p.static.PendingCodeAt(ctx, account)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) ([]byte, error) {
 		return client.PendingCodeAt(ctx, account)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.([]byte), err
 }
 
 // PendingNonceAt retrieves the current pending nonce associated with an account.
@@ -222,13 +198,9 @@ func (p *ExecutionClientManager) PendingNonceAt(ctx context.Context, account com
 	if p.static != nil {
 		return p.static.PendingNonceAt(ctx, account)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (uint64, error) {
 		return client.PendingNonceAt(ctx, account)
 	})
-	if err != nil {
-		return 0, err
-	}
-	return result.(uint64), err
 }
 
 // SuggestGasPrice retrieves the currently suggested gas price to allow a timely
@@ -237,13 +209,9 @@ func (p *ExecutionClientManager) SuggestGasPrice(ctx context.Context) (*big.Int,
 	if p.static != nil {
 		return p.static.SuggestGasPrice(ctx)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*big.Int, error) {
 		return client.SuggestGasPrice(ctx)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*big.Int), err
 }
 
 // SuggestGasTipCap retrieves the currently suggested 1559 priority fee to allow
@@ -252,13 +220,9 @@ func (p *ExecutionClientManager) SuggestGasTipCap(ctx context.Context) (*big.Int
 	if p.static != nil {
 		return p.static.SuggestGasTipCap(ctx)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*big.Int, error) {
 		return client.SuggestGasTipCap(ctx)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*big.Int), err
 }
 
 // EstimateGas tries to estimate the gas needed to execute a specific
@@ -270,13 +234,9 @@ func (p *ExecutionClientManager) EstimateGas(ctx context.Context, call ethereum.
 	if p.static != nil {
 		return p.static.EstimateGas(ctx, call)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (uint64, error) {
 		return client.EstimateGas(ctx, call)
 	})
-	if err != nil {
-		return 0, err
-	}
-	return result.(uint64), err
 }
 
 // SendTransaction injects the transaction into the pending pool for execution.
@@ -284,10 +244,9 @@ func (p *ExecutionClientManager) SendTransaction(ctx context.Context, tx *types.
 	if p.static != nil {
 		return p.static.SendTransaction(ctx, tx)
 	}
-	_, err := p.runFunction(func(client *EthClient) (interface{}, error) {
-		return nil, client.SendTransaction(ctx, tx)
+	return p.runFunction0(func(client *EthClient) error {
+		return client.SendTransaction(ctx, tx)
 	})
-	return err
 }
 
 /// ==========================
@@ -302,13 +261,9 @@ func (p *ExecutionClientManager) FilterLogs(ctx context.Context, query ethereum.
 	if p.static != nil {
 		return p.static.FilterLogs(ctx, query)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) ([]types.Log, error) {
 		return client.FilterLogs(ctx, query)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.([]types.Log), err
 }
 
 // SubscribeFilterLogs creates a background log filtering operation, returning
@@ -317,13 +272,9 @@ func (p *ExecutionClientManager) SubscribeFilterLogs(ctx context.Context, query 
 	if p.static != nil {
 		return p.static.SubscribeFilterLogs(ctx, query, ch)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (ethereum.Subscription, error) {
 		return client.SubscribeFilterLogs(ctx, query, ch)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(ethereum.Subscription), err
 }
 
 /// =======================
@@ -336,13 +287,9 @@ func (p *ExecutionClientManager) TransactionReceipt(ctx context.Context, txHash 
 	if p.static != nil {
 		return p.static.TransactionReceipt(ctx, txHash)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*types.Receipt, error) {
 		return client.TransactionReceipt(ctx, txHash)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*types.Receipt), err
 }
 
 /// ================
@@ -354,28 +301,20 @@ func (p *ExecutionClientManager) BlockNumber(ctx context.Context) (uint64, error
 	if p.static != nil {
 		return p.static.BlockNumber(ctx)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (uint64, error) {
 		return client.BlockNumber(ctx)
 	})
-	if err != nil {
-		return 0, err
-	}
-	return result.(uint64), err
 }
 
 // BalanceAt returns the wei balance of the given account.
 // The block number can be nil, in which case the balance is taken from the latest known block.
-func (p *ExecutionClientManager) BalanceAt(ctx context.Context, account common.Address, blockNumber *big.Int) (*big.Int, error) {
+func (p *ExecutionClientManager) BalanceAt(ctx context.Context, account common.Address, blockNumber *big.Int) (units.Wei, error) {
 	if p.static != nil {
 		return p.static.BalanceAt(ctx, account, blockNumber)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (units.Wei, error) {
 		return client.BalanceAt(ctx, account, blockNumber)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*big.Int), err
 }
 
 // TransactionByHash returns the transaction with the given hash.
@@ -383,20 +322,15 @@ func (p *ExecutionClientManager) TransactionByHash(ctx context.Context, hash com
 	if p.static != nil {
 		return p.static.TransactionByHash(ctx, hash)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
-		tx, isPending, err := client.TransactionByHash(ctx, hash)
-		result := []interface{}{tx, isPending}
-		return result, err
+	err = p.runFunction0(func(client *EthClient) error {
+		var callErr error
+		tx, isPending, callErr = client.TransactionByHash(ctx, hash)
+		return callErr
 	})
 	if err != nil {
 		return nil, false, err
 	}
-
-	// TODO: Can we just use the named return values inside the closer to skip this?
-	resultArray := result.([]interface{})
-	tx = resultArray[0].(*types.Transaction)
-	isPending = resultArray[1].(bool)
-	return tx, isPending, err
+	return tx, isPending, nil
 }
 
 // NonceAt returns the account nonce of the given account.
@@ -405,13 +339,9 @@ func (p *ExecutionClientManager) NonceAt(ctx context.Context, account common.Add
 	if p.static != nil {
 		return p.static.NonceAt(ctx, account, blockNumber)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (uint64, error) {
 		return client.NonceAt(ctx, account, blockNumber)
 	})
-	if err != nil {
-		return 0, err
-	}
-	return result.(uint64), err
 }
 
 // SyncProgress retrieves the current progress of the sync algorithm. If there's
@@ -420,26 +350,18 @@ func (p *ExecutionClientManager) SyncProgress(ctx context.Context) (*ethereum.Sy
 	if p.static != nil {
 		return p.static.SyncProgress(ctx)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*ethereum.SyncProgress, error) {
 		return client.SyncProgress(ctx)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*ethereum.SyncProgress), err
 }
 
 func (p *ExecutionClientManager) LatestBlockTime(ctx context.Context) (time.Time, error) {
 	if p.static != nil {
 		return p.static.LatestBlockTime(ctx)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (time.Time, error) {
 		return client.LatestBlockTime(ctx)
 	})
-	if err != nil {
-		return time.Time{}, err
-	}
-	return result.(time.Time), err
 }
 
 // ChainID returns the chain ID of the execution client
@@ -447,13 +369,9 @@ func (p *ExecutionClientManager) ChainID(ctx context.Context) (*big.Int, error) 
 	if p.static != nil {
 		return p.static.ChainID(ctx)
 	}
-	result, err := p.runFunction(func(client *EthClient) (interface{}, error) {
+	return p.runFunction(func(client *EthClient) (*big.Int, error) {
 		return client.ChainID(ctx)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result.(*big.Int), err
 }
 
 /// ==================
@@ -622,16 +540,23 @@ func (p *ExecutionClientManager) logDisconnect(failedName, nextName string, hasN
 }
 
 // Attempts to run a function progressively through each client in the preferred order until one succeeds or they all fail.
-func (p *ExecutionClientManager) runFunction(function ecFunction) (interface{}, error) {
+func (p *ExecutionClientManager) runFunction0(function func(*EthClient) error) error {
+	return tryClients(p.preferFallback, &p.primaryReady, &p.fallbackReady, p.isDisconnected, p.logDisconnect, "Execution", func(role clientRole) error {
+		return function(p.clientForRole(role))
+	})
+}
 
-	var result interface{}
-	err := tryClients(p.preferFallback, &p.primaryReady, &p.fallbackReady, p.isDisconnected, p.logDisconnect, "Execution", func(role clientRole) error {
+// Attempts to run a function progressively through each client in the preferred order until one succeeds or they all fail.
+func (p *ExecutionClientManager) runFunction[T any](function func(*EthClient) (T, error)) (T, error) {
+	var result T
+	err := p.runFunction0(func(client *EthClient) error {
 		var callErr error
-		result, callErr = function(p.clientForRole(role))
+		result, callErr = function(client)
 		return callErr
 	})
 	if err != nil {
-		return nil, err
+		var zero T
+		return zero, err
 	}
 	return result, nil
 }

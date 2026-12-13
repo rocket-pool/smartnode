@@ -57,8 +57,15 @@ func (pfi *parameterizedFormItem) commit() {
 				pfi.reportCommitError(fmt.Sprintf("INVALID VALUE FOR %s (MUST BE 0–65535)", pfi.parameter.Name))
 				return
 			}
-		case cfgtypes.ParameterType_String, cfgtypes.ParameterType_Float:
+		case cfgtypes.ParameterType_String:
 			pfi.parameter.Value = strings.TrimSpace(inputField.GetText())
+		case cfgtypes.ParameterType_Decimal:
+			value, err := pfi.parameter.ParseDecimal(inputField.GetText())
+			if err != nil {
+				pfi.reportCommitError(fmt.Sprintf("INVALID VALUE FOR %s: %s", pfi.parameter.Name, err.Error()))
+				return
+			}
+			pfi.parameter.Value = value
 		default:
 			panic(fmt.Sprintf("Unknown parameter type for text field %v", pfi.parameter.Type))
 		}
@@ -78,7 +85,7 @@ func createParameterizedFormItems(params []*cfgtypes.Parameter, layout *standard
 			item = createParameterizedCheckbox(param)
 		case cfgtypes.ParameterType_Int, cfgtypes.ParameterType_Uint, cfgtypes.ParameterType_Uint16:
 			item = createParameterizedIntField(param)
-		case cfgtypes.ParameterType_String, cfgtypes.ParameterType_Float:
+		case cfgtypes.ParameterType_String, cfgtypes.ParameterType_Decimal:
 			item = createParameterizedStringField(param)
 		case cfgtypes.ParameterType_Choice:
 			item = createParameterizedDropDown(param, layout.descriptionBox)

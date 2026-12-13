@@ -12,6 +12,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type CanDeployMegapoolResponse struct {
@@ -29,23 +30,23 @@ type DeployMegapoolResponse struct {
 
 type MegapoolDeficitResponse struct {
 	APIResponse
-	Saturn2Deployed          bool     `json:"saturn2Deployed"`
-	Deficit                  *big.Int `json:"deficit"`
-	ExitDeficit              *big.Int `json:"exitDeficit"`
-	DeficitAfterPendingExits *big.Int `json:"deficitAfterPendingExits"`
-	ProjectedDeficit         *big.Int `json:"projectedDeficit"`
-	ExistingExits            uint32   `json:"existingExits"`
-	ValidatorsRequired       uint32   `json:"validatorsRequired"`
-	ValidatorIds             []uint32 `json:"validatorIds"`
-	CanExit                  bool     `json:"canExit"`
-	Reason                   string   `json:"reason"`
+	Saturn2Deployed          bool      `json:"saturn2Deployed"`
+	Deficit                  units.Wei `json:"deficit"`
+	ExitDeficit              units.Wei `json:"exitDeficit"`
+	DeficitAfterPendingExits units.Wei `json:"deficitAfterPendingExits"`
+	ProjectedDeficit         units.Wei `json:"projectedDeficit"`
+	ExistingExits            uint32    `json:"existingExits"`
+	ValidatorsRequired       uint32    `json:"validatorsRequired"`
+	ValidatorIds             []uint32  `json:"validatorIds"`
+	CanExit                  bool      `json:"canExit"`
+	Reason                   string    `json:"reason"`
 }
 
 type CanExitMegapoolDeficitResponse struct {
 	APIResponse
 	CanExit      bool            `json:"canExit"`
 	ValidatorIds []uint32        `json:"validatorIds"`
-	ExitFee      *big.Int        `json:"exitFee"` // Total EIP-7002 fee in wei, excluding transaction gas.
+	ExitFee      units.Wei       `json:"exitFee"` // Total EIP-7002 fee in wei, excluding transaction gas.
 	GasLimits    gaslimit.Limits `json:"gasLimits"`
 }
 
@@ -74,24 +75,24 @@ type MegapoolDetails struct {
 	ActiveValidatorCount     uint32                     `json:"activeValidatorCount"`
 	ExitingValidatorCount    uint32                     `json:"exitingValidatorCount"`
 	LockedValidatorCount     uint32                     `json:"lockedValidatorCount"`
-	NodeDebt                 *big.Int                   `json:"nodeDebt"`
-	RefundValue              *big.Int                   `json:"refundValue"`
+	NodeDebt                 units.Wei                  `json:"nodeDebt"`
+	RefundValue              units.Wei                  `json:"refundValue"`
 	DelegateExpiry           uint64                     `json:"delegateExpiry"`
 	DelegateExpired          bool                       `json:"delegateExpired"`
-	PendingRewards           *big.Int                   `json:"pendingRewards"`
+	PendingRewards           units.Wei                  `json:"pendingRewards"`
 	NodeExpressTicketCount   uint64                     `json:"nodeExpressTicketCount"`
 	UseLatestDelegate        bool                       `json:"useLatestDelegate"`
-	AssignedValue            *big.Int                   `json:"assignedValue"`
-	NodeBond                 *big.Int                   `json:"nodeBond"`
-	NodeQueuedBond           *big.Int                   `json:"nodeQueuedBond"`
-	UserCapital              *big.Int                   `json:"userCapital"`
-	NodeShare                *big.Int                   `json:"nodeShare"`
-	BondRequirement          *big.Int                   `json:"bondRequirement"`
+	AssignedValue            units.Wei                  `json:"assignedValue"`
+	NodeBond                 units.Wei                  `json:"nodeBond"`
+	NodeQueuedBond           units.Wei                  `json:"nodeQueuedBond"`
+	UserCapital              units.Wei                  `json:"userCapital"`
+	NodeShare                units.Wei                  `json:"nodeShare"`
+	BondRequirement          units.Wei                  `json:"bondRequirement"`
 	RevenueSplit             network.RevenueSplit       `json:"revenueSplit"`
 	Balances                 tokens.Balances            `json:"balances"`
 	LastDistributionTime     uint64                     `json:"lastDistributionTime"`
 	PendingRewardSplit       megapool.RewardSplit       `json:"pendingRewardSplit"`
-	ReducedBond              *big.Int                   `json:"reducedBond"`
+	ReducedBond              units.Wei                  `json:"reducedBond"`
 	QueueDetails             QueueDetails               `json:"queueDetails"`
 	Validators               []MegapoolValidatorDetails `json:"validators"`
 }
@@ -123,15 +124,15 @@ type MegapoolValidatorDetails struct {
 type MegapoolValidatorMapAndRewardsResponse struct {
 	APIResponse
 	MegapoolValidatorMap map[string][]MegapoolValidatorDetails `json:"megapoolValidatorMap"`
-	TotalBeaconBalance   *big.Int                              `json:"totalBeaconBalance"`
-	NodeShareOfCLBalance *big.Int                              `json:"nodeShareOfCLBalance"`
-	NodeBond             *big.Int                              `json:"nodeBond"`
+	TotalBeaconBalance   units.Wei                             `json:"totalBeaconBalance"`
+	NodeShareOfCLBalance units.Wei                             `json:"nodeShareOfCLBalance"`
+	NodeBond             units.Wei                             `json:"nodeBond"`
 }
 
 type MegapoolRewardSplitResponse struct {
 	APIResponse
 	RewardSplit megapool.RewardSplit `json:"rewardSplit"`
-	RefundValue *big.Int             `json:"refundValue"`
+	RefundValue units.Wei            `json:"refundValue"`
 }
 
 type QueueDetails struct {
@@ -201,10 +202,10 @@ type ValidatorWithdrawableEpochProof struct {
 }
 type GetNewValidatorBondRequirementResponse struct {
 	APIResponse
-	NewValidatorBondRequirement *big.Int `json:"newValidatorBondRequirement"`
+	NewValidatorBondRequirement units.Wei `json:"newValidatorBondRequirement"`
 }
 
 type GetNodeMegapoolEthBondedResponse struct {
 	APIResponse
-	EthBonded *big.Int `json:"ethBonded"`
+	EthBonded units.Wei `json:"ethBonded"`
 }

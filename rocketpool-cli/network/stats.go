@@ -5,6 +5,7 @@ import (
 
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getStats() error {
@@ -35,11 +36,11 @@ func getStats() error {
 	fmt.Printf("Total Value Locked:          %f ETH\n", response.TotalValueLocked)
 	fmt.Printf("Deposit Pool Balance:        %f ETH\n", response.DepositPoolBalance)
 	fmt.Printf("Minipool Queue Demand:       %f ETH\n", response.MinipoolCapacity)
-	fmt.Printf("Deposit Pool ETH Used:       %f%%\n", response.StakerUtilization*100)
+	fmt.Printf("Deposit Pool ETH Used:       %f%%\n", units.Percent(response.StakerUtilization.Decimal))
 	fmt.Println()
 
 	color.GreenPrintln("============== Nodes ==============")
-	fmt.Printf("Current Commission Rate:     %f%%\n", response.NodeFee*100)
+	fmt.Printf("Current Commission Rate:     %f%%\n", units.Percent(response.NodeFee.Decimal))
 	fmt.Printf("Node Count:                  %d\n", response.NodeCount)
 	fmt.Printf("Active Minipools:            %d\n", activeMinipools)
 	fmt.Printf("    Initialized:             %d\n", response.InitializedMinipoolCount)

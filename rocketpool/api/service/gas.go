@@ -9,6 +9,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getGasPriceFromLatestBlock(c *cli.Command) (*api.GasPriceFromLatestBlockResponse, error) {
@@ -27,7 +28,7 @@ func getGasPriceFromLatestBlock(c *cli.Command) (*api.GasPriceFromLatestBlockRes
 
 	return &api.GasPriceFromLatestBlockResponse{
 		APIResponse: api.APIResponse{Status: "success"},
-		GasPrice:    gasPrice.BaseFee,
+		GasPrice:    units.NewWei(gasPrice.BaseFee),
 	}, nil
 
 }

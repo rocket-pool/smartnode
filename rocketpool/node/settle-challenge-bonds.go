@@ -10,6 +10,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type challengeBondSource interface {
@@ -137,7 +138,7 @@ func (t *defendChallengePerformance) settleChallengeBond(id *big.Int, claim bool
 			return err
 		}
 	}
-	if !gasInfo.PrintAndCheck(true, t.gasThreshold, &t.log, maxFee, t.gasLimit) {
+	if !gasInfo.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
 		return nil
 	}
 	opts.GasFeeCap, opts.GasTipCap, opts.GasLimit = maxFee, GetPriorityFee(t.maxPriorityFee, maxFee), gasInfo.Safe

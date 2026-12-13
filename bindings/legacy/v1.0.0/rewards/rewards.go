@@ -11,7 +11,7 @@ import (
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
-	"github.com/rocket-pool/smartnode/shared/math"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Get whether a claims contract is enabled
@@ -34,12 +34,12 @@ func getClaimPossible(claimsContract *rocketpool.Contract, claimsName string, cl
 }
 
 // Get the percentage of rewards available to a claimer
-func getClaimRewardsPerc(claimsContract *rocketpool.Contract, claimsName string, claimerAddress common.Address, opts *bind.CallOpts) (float64, error) {
+func getClaimRewardsPerc(claimsContract *rocketpool.Contract, claimsName string, claimerAddress common.Address, opts *bind.CallOpts) (units.Eth, error) {
 	claimRewardsPerc := new(*big.Int)
 	if err := claimsContract.Call(opts, claimRewardsPerc, "getClaimRewardsPerc", claimerAddress); err != nil {
-		return 0, fmt.Errorf("error getting %s claim rewards percent for %s: %w", claimsName, claimerAddress.Hex(), err)
+		return units.Eth{}, fmt.Errorf("error getting %s claim rewards percent for %s: %w", claimsName, claimerAddress.Hex(), err)
 	}
-	return math.WeiToEth(*claimRewardsPerc), nil
+	return units.NewWei(*claimRewardsPerc).ToEth(), nil
 }
 
 // Get the total amount of rewards available to a claimer
@@ -119,29 +119,29 @@ func GetClaimIntervalTime(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacy
 }
 
 // Get the percent of checkpoint rewards that goes to node operators
-func GetNodeOperatorRewardsPercent(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacyRocketRewardsPoolAddress *common.Address) (float64, error) {
+func GetNodeOperatorRewardsPercent(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacyRocketRewardsPoolAddress *common.Address) (units.Eth, error) {
 	rocketRewardsPool, err := getRocketRewardsPool(rp, legacyRocketRewardsPoolAddress, opts)
 	if err != nil {
-		return 0, err
+		return units.Eth{}, err
 	}
 	perc := new(*big.Int)
 	if err := rocketRewardsPool.Call(opts, perc, "getClaimingContractPerc", "rocketClaimNode"); err != nil {
-		return 0, fmt.Errorf("error getting node operator rewards percent: %w", err)
+		return units.Eth{}, fmt.Errorf("error getting node operator rewards percent: %w", err)
 	}
-	return math.WeiToEth(*perc), nil
+	return units.NewWei(*perc).ToEth(), nil
 }
 
 // Get the percent of checkpoint rewards that goes to ODAO members
-func GetTrustedNodeOperatorRewardsPercent(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacyRocketRewardsPoolAddress *common.Address) (float64, error) {
+func GetTrustedNodeOperatorRewardsPercent(rp *rocketpool.RocketPool, opts *bind.CallOpts, legacyRocketRewardsPoolAddress *common.Address) (units.Eth, error) {
 	rocketRewardsPool, err := getRocketRewardsPool(rp, legacyRocketRewardsPoolAddress, opts)
 	if err != nil {
-		return 0, err
+		return units.Eth{}, err
 	}
 	perc := new(*big.Int)
 	if err := rocketRewardsPool.Call(opts, perc, "getClaimingContractPerc", "rocketClaimTrustedNode"); err != nil {
-		return 0, fmt.Errorf("error getting trusted node operator rewards percent: %w", err)
+		return units.Eth{}, fmt.Errorf("error getting trusted node operator rewards percent: %w", err)
 	}
-	return math.WeiToEth(*perc), nil
+	return units.NewWei(*perc).ToEth(), nil
 }
 
 // Get contracts

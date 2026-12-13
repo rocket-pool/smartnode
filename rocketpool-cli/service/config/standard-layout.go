@@ -128,7 +128,7 @@ func (layout *standardLayout) refresh() {
 		case cfgtypes.ParameterType_Bool:
 			formItem.(*tview.Checkbox).SetChecked(param.Value == true)
 
-		case cfgtypes.ParameterType_Int, cfgtypes.ParameterType_Uint, cfgtypes.ParameterType_Uint16, cfgtypes.ParameterType_String, cfgtypes.ParameterType_Float:
+		case cfgtypes.ParameterType_Int, cfgtypes.ParameterType_Uint, cfgtypes.ParameterType_Uint16, cfgtypes.ParameterType_String, cfgtypes.ParameterType_Decimal:
 			formItem.(*tview.InputField).SetText(fmt.Sprint(param.Value))
 
 		case cfgtypes.ParameterType_Choice:

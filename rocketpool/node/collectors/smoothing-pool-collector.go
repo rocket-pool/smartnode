@@ -4,7 +4,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 )
 
@@ -54,7 +53,7 @@ func (collector *SmoothingPoolCollector) Collect(channel chan<- prometheus.Metri
 		return
 	}
 
-	ethBalanceOnSmoothingPool := math.WeiToEth(state.NetworkDetails.SmoothingPoolBalance)
+	ethBalanceOnSmoothingPool := state.NetworkDetails.SmoothingPoolBalance.ToEth().InexactFloat64()
 
 	channel <- prometheus.MustNewConstMetric(
 		collector.ethBalanceOnSmoothingPool, prometheus.GaugeValue, ethBalanceOnSmoothingPool)

@@ -4,25 +4,26 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"strconv"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/gas/etherscan"
 	rpsvc "github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
-// DefaultPriorityFeeGwei is the default priority fee in gwei used for automatic transactions
-const DefaultPriorityFeeGwei float64 = 0.01
+// DefaultPriorityFee is the default priority fee (0.01 gwei) used for automatic transactions
+var DefaultPriorityFee = units.GweiFromDecimal(decimal.New(1, -2))
 
 type Gas struct {
-	maxFeeGwei         float64
-	maxPriorityFeeGwei float64
-	gasLimit           uint64
+	maxFee         units.Gwei
+	maxPriorityFee units.Gwei
+	gasLimit       uint64
 }
 
 func AssignMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless bool) error {
@@ -35,16 +36,21 @@ func AssignMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless 
 }
 
 func (g *Gas) Assign(rp *rpsvc.Client) {
-	rp.AssignGasSettings(g.maxFeeGwei, g.maxPriorityFeeGwei, g.gasLimit)
+	rp.AssignGasSettings(g.maxFee, g.maxPriorityFee, g.gasLimit)
 }
 
-// GetMaxGasCostEth returns the maximum possible gas cost in ETH for the given gas info,
-func (g *Gas) GetMaxGasCostEth(gasLimits gaslimit.Limits) float64 {
-	limit := uint64(float64(gasLimits.Estimated) * 1.1)
+func maxCostFromLimit(maxFee units.Gwei, limit uint64) units.Wei {
+	return maxFee.ToWei().Mul(units.WeiFromUint64(limit))
+}
+
+// GetMaxGasCost returns the maximum possible gas cost for the given gas info.
+// Without an explicit gas limit, it allows 10% over the estimate.
+func (g *Gas) GetMaxGasCost(gasLimits gaslimit.Limits) units.Wei {
+	limit := gasLimits.Estimated * 11 / 10
 	if g.gasLimit != 0 {
 		limit = g.gasLimit
 	}
-	return g.maxFeeGwei / math.WeiPerGwei * float64(limit)
+	return maxCostFromLimit(g.maxFee, limit)
 }
 
 func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless bool) (Gas, error) {
@@ -58,41 +64,36 @@ func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless boo
 	}
 
 	// Get the current settings from the CLI arguments
-	maxFeeGwei, maxPriorityFeeGwei, gasLimit := rp.GetGasSettings()
+	maxFee, maxPriorityFee, gasLimit := rp.GetGasSettings()
 
 	// Get the max fee - prioritize the CLI arguments, default to the config file setting
-	if maxFeeGwei == 0 {
-		maxFee := math.GweiToWei(cfg.Smartnode.ManualMaxFee.Value.(float64))
-		if maxFee != nil && maxFee.Uint64() != 0 {
-			maxFeeGwei = math.WeiToGwei(maxFee)
-		}
+	if maxFee.IsZero() {
+		maxFee = cfg.Smartnode.GetManualMaxFee()
 	}
 
 	// Get the priority fee - prioritize the CLI arguments, default to the config file setting
-	if maxPriorityFeeGwei == 0 {
-		maxPriorityFee := math.GweiToWei(cfg.Smartnode.PriorityFee.Value.(float64))
-		if maxPriorityFee == nil || maxPriorityFee.Uint64() == 0 {
+	if maxPriorityFee.IsZero() {
+		maxPriorityFee = cfg.Smartnode.GetPriorityFee()
+		if maxPriorityFee.IsZero() {
 			color.YellowPrintln("NOTE: max priority fee not set or set to 0, defaulting to 2 gwei")
-			maxPriorityFeeGwei = 2
-		} else {
-			maxPriorityFeeGwei = math.WeiToGwei(maxPriorityFee)
+			maxPriorityFee = units.NewGwei(2)
 		}
 	}
 
 	// Use the requested max fee and priority fee if provided
-	if maxFeeGwei != 0 {
-		color.YellowPrintf("Using the requested max fee of %.2f gwei (including a max priority fee of %.2f gwei).\n", maxFeeGwei, maxPriorityFeeGwei)
+	if !maxFee.IsZero() {
+		color.YellowPrintf("Using the requested max fee of %s gwei (including a max priority fee of %s gwei).\n", maxFee, maxPriorityFee)
 
-		var lowLimit float64
-		var highLimit float64
+		var lowLimit units.Wei
+		var highLimit units.Wei
 		if gasLimit == 0 {
-			lowLimit = maxFeeGwei / math.WeiPerGwei * float64(gasLimits.Estimated)
-			highLimit = maxFeeGwei / math.WeiPerGwei * float64(gasLimits.Safe)
+			lowLimit = maxCostFromLimit(maxFee, gasLimits.Estimated)
+			highLimit = maxCostFromLimit(maxFee, gasLimits.Safe)
 		} else {
-			lowLimit = maxFeeGwei / math.WeiPerGwei * float64(gasLimit)
+			lowLimit = maxCostFromLimit(maxFee, gasLimit)
 			highLimit = lowLimit
 		}
-		color.YellowPrintf("Total cost: %.4f to %.4f ETH\n", lowLimit, highLimit)
+		color.YellowPrintf("Total cost: %.4f to %.4f ETH\n", lowLimit.ToEth(), highLimit.ToEth())
 
 	} else {
 		if headless {
@@ -100,7 +101,7 @@ func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless boo
 			if err != nil {
 				return Gas{}, err
 			}
-			maxFeeGwei = math.WeiToGwei(maxFeeWei)
+			maxFee = units.NewWei(maxFeeWei).ToGwei()
 		} else {
 			// Try to get the latest gas prices from Etherscan
 			gasData, err := etherscan.GetGasPrices()
@@ -109,17 +110,18 @@ func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless boo
 				if err != nil {
 					return Gas{}, err
 				}
+				gasPriceGwei := gasPrice.GasPrice.ToGwei()
 				gasData = etherscan.GasFeeSuggestion{
-					SlowGwei:     math.WeiToGwei(gasPrice.GasPrice),
-					StandardGwei: math.WeiToGwei(gasPrice.GasPrice) * 1.1,
-					FastGwei:     math.WeiToGwei(gasPrice.GasPrice) * 1.2,
+					SlowGwei:     gasPriceGwei,
+					StandardGwei: units.NewRatio(11, 10).Of(gasPriceGwei.ToWei()).ToGwei(),
+					FastGwei:     units.NewRatio(12, 10).Of(gasPriceGwei.ToWei()).ToGwei(),
 				}
 			}
 
 			// Print the gas data and ask for an amount
-			maxFeeGwei = handleEtherscanGasPrices(gasData, gasLimits, maxPriorityFeeGwei, gasLimit)
+			maxFee = handleEtherscanGasPrices(gasData, gasLimits, maxPriorityFee, gasLimit)
 		}
-		color.LightBluePrintf("Using a max fee of %.3f gwei and a priority fee of %.3f gwei.\n", maxFeeGwei, maxPriorityFeeGwei)
+		color.LightBluePrintf("Using a max fee of %s gwei and a priority fee of %s gwei.\n", maxFee, maxPriorityFee)
 	}
 
 	// Use the requested gas limit if provided
@@ -128,16 +130,15 @@ func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless boo
 		color.YellowPrintln("NOTE: if you set this too low, your transaction may fail but you will still have to pay the gas fee!")
 	}
 
-	if maxPriorityFeeGwei > maxFeeGwei {
+	if maxPriorityFee.Cmp(maxFee.Decimal) > 0 {
 		return Gas{}, fmt.Errorf("Priority fee cannot be greater than max fee.")
 	}
 	// Verify the node has enough ETH to use this max fee
-	maxFee := math.GweiToWei(maxFeeGwei)
-	ethRequired := big.NewInt(0)
+	var ethRequired units.Wei
 	if gasLimit != 0 {
-		ethRequired.Mul(maxFee, big.NewInt(int64(gasLimit)))
+		ethRequired = maxCostFromLimit(maxFee, gasLimit)
 	} else {
-		ethRequired.Mul(maxFee, big.NewInt(int64(gasLimits.Safe)))
+		ethRequired = maxCostFromLimit(maxFee, gasLimits.Safe)
 	}
 	response, err := rp.GetEthBalance()
 	if err != nil {
@@ -145,9 +146,9 @@ func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless boo
 		color.YellowPrintln("Please ensure your node wallet has enough ETH to pay for this transaction.")
 		fmt.Println()
 	} else if response.Balance.Cmp(ethRequired) < 0 {
-		return Gas{}, fmt.Errorf("Your node has %.6f ETH in its wallet, which is not enough to pay for this transaction with a max fee of %.4f gwei; you require at least %.6f more ETH.", math.WeiToEth(response.Balance), maxFeeGwei, math.WeiToEth(big.NewInt(0).Sub(ethRequired, response.Balance)))
+		return Gas{}, fmt.Errorf("Your node has %s ETH in its wallet, which is not enough to pay for this transaction with a max fee of %s gwei; you require at least %s more ETH.", response.Balance.ToEth(), maxFee, ethRequired.Sub(response.Balance).ToEth())
 	}
-	return Gas{maxFeeGwei, maxPriorityFeeGwei, gasLimit}, nil
+	return Gas{maxFee, maxPriorityFee, gasLimit}, nil
 
 }
 
@@ -161,62 +162,44 @@ func GetHeadlessMaxFeeWeiWithLatestBlock(cfg *config.RocketPoolConfig, rp *rocke
 	if rp != nil {
 		// Getting the latest block to estimate the gas price
 		latestBlock, err := rp.Client.HeaderByNumber(context.Background(), nil)
-		if err != nil {
-			color.YellowPrintf("Warning: couldn't get gas estimates from the latest block: %s\n", err.Error())
+		if err != nil || latestBlock.BaseFee == nil {
+			if err != nil {
+				color.YellowPrintf("Warning: couldn't get gas estimates from the latest block: %s\n", err.Error())
+			}
 			color.YellowPrintln("Using gas oracles")
+		} else {
+			// Get the latest block gas + 20%
+			gasPrice := big.NewInt(0).Add(latestBlock.BaseFee, big.NewInt(0).Div(big.NewInt(0).Mul(latestBlock.BaseFee, big.NewInt(20)), big.NewInt(100)))
+			return gasPrice, nil
 		}
-		// Get the latest block gas + 20%
-		gasPrice := big.NewInt(0).Add(latestBlock.BaseFee, big.NewInt(0).Div(big.NewInt(0).Mul(latestBlock.BaseFee, big.NewInt(20)), big.NewInt(100)))
-		return gasPrice, nil
 	}
 
 	etherscanData, err := etherscan.GetGasPrices()
 	if err == nil {
-		return math.GweiToWei(etherscanData.FastGwei), nil
+		return etherscanData.FastGwei.ToWei().BigInt(), nil
 	}
 	return nil, fmt.Errorf("error getting gas estimates. You can try again later or specify fees manually using --maxFee and --maxPrioFee.")
 }
 
-func handleEtherscanGasPrices(gasSuggestion etherscan.GasFeeSuggestion, gasLimits gaslimit.Limits, priorityFee float64, gasLimit uint64) float64 {
+func handleEtherscanGasPrices(gasSuggestion etherscan.GasFeeSuggestion, gasLimits gaslimit.Limits, priorityFee units.Gwei, gasLimit uint64) units.Gwei {
 
-	fastGwei := gasSuggestion.FastGwei + priorityFee
-	fastEth := fastGwei / math.WeiPerGwei
-
-	var fastLowLimit float64
-	var fastHighLimit float64
-	if gasLimit == 0 {
-		fastLowLimit = fastEth * float64(gasLimits.Estimated)
-		fastHighLimit = fastEth * float64(gasLimits.Safe)
-	} else {
-		fastLowLimit = fastEth * float64(gasLimit)
-		fastHighLimit = fastLowLimit
+	// Get the total cost range (in ETH) for a given max fee
+	costRange := func(maxFee units.Gwei) (units.Eth, units.Eth) {
+		if gasLimit != 0 {
+			cost := maxCostFromLimit(maxFee, gasLimit).ToEth()
+			return cost, cost
+		}
+		return maxCostFromLimit(maxFee, gasLimits.Estimated).ToEth(), maxCostFromLimit(maxFee, gasLimits.Safe).ToEth()
 	}
 
-	standardGwei := gasSuggestion.StandardGwei + priorityFee
-	standardEth := standardGwei / math.WeiPerGwei
+	fastGwei := units.Gwei{Decimal: gasSuggestion.FastGwei.Add(priorityFee.Decimal)}
+	fastLowLimit, fastHighLimit := costRange(fastGwei)
 
-	var standardLowLimit float64
-	var standardHighLimit float64
-	if gasLimit == 0 {
-		standardLowLimit = standardEth * float64(gasLimits.Estimated)
-		standardHighLimit = standardEth * float64(gasLimits.Safe)
-	} else {
-		standardLowLimit = standardEth * float64(gasLimit)
-		standardHighLimit = standardLowLimit
-	}
+	standardGwei := units.Gwei{Decimal: gasSuggestion.StandardGwei.Add(priorityFee.Decimal)}
+	standardLowLimit, standardHighLimit := costRange(standardGwei)
 
-	slowGwei := gasSuggestion.SlowGwei + priorityFee
-	slowEth := slowGwei / math.WeiPerGwei
-
-	var slowLowLimit float64
-	var slowHighLimit float64
-	if gasLimit == 0 {
-		slowLowLimit = slowEth * float64(gasLimits.Estimated)
-		slowHighLimit = slowEth * float64(gasLimits.Safe)
-	} else {
-		slowLowLimit = slowEth * float64(gasLimit)
-		slowHighLimit = slowLowLimit
-	}
+	slowGwei := units.Gwei{Decimal: gasSuggestion.SlowGwei.Add(priorityFee.Decimal)}
+	slowLowLimit, slowHighLimit := costRange(slowGwei)
 
 	color.LightBluePrintln("+============== Suggested Gas Prices ===============+")
 	color.LightBluePrintln("|   Speed   |    Max Fee   |      Total Gas Cost     |")
@@ -229,11 +212,11 @@ func handleEtherscanGasPrices(gasSuggestion etherscan.GasFeeSuggestion, gasLimit
 	color.LightBluePrintln("+====================================================+")
 	fmt.Println()
 
-	fmt.Printf("These prices include a maximum priority fee of %.4f gwei.\n", priorityFee)
+	fmt.Printf("These prices include a maximum priority fee of %s gwei.\n", priorityFee)
 
 	for {
 		desiredPrice := prompt.Prompt(
-			fmt.Sprintf("Please enter your max fee (including the priority fee) or leave blank for the default of %.5f gwei:", fastGwei),
+			fmt.Sprintf("Please enter your max fee (including the priority fee) or leave blank for the default of %s gwei:", fastGwei),
 			"^(?:[1-9]\\d*|0)?(?:\\.\\d+)?$",
 			"Not a valid gas price, try again:")
 
@@ -241,18 +224,17 @@ func handleEtherscanGasPrices(gasSuggestion etherscan.GasFeeSuggestion, gasLimit
 			return fastGwei
 		}
 
-		desiredPriceFloat, err := strconv.ParseFloat(desiredPrice, 64)
+		desiredFee, err := units.ParseGwei(desiredPrice)
 		if err != nil {
-			fmt.Printf("Not a valid gas price (%s), try again.", err.Error())
-			fmt.Println("")
+			fmt.Printf("Not a valid gas price (%s), try again.\n", err.Error())
 			continue
 		}
-		if desiredPriceFloat <= 0 {
+		if !desiredFee.IsPositive() {
 			fmt.Println("Max fee must be greater than zero.")
 			continue
 		}
 
-		return desiredPriceFloat
+		return desiredFee
 	}
 
 }

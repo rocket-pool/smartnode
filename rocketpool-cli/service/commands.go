@@ -49,11 +49,11 @@ func createFlagsFromConfigParams(sectionName string, params []*cfgtypes.Paramete
 				Usage: fmt.Sprintf("%s\n\tType: int\n", param.Description),
 				Value: int(defaultVal.(int64)),
 			})
-		case cfgtypes.ParameterType_Float:
-			configFlags = append(configFlags, &cli.Float64Flag{
+		case cfgtypes.ParameterType_Decimal:
+			configFlags = append(configFlags, &cli.StringFlag{
 				Name:  paramName,
-				Usage: fmt.Sprintf("%s\n\tType: float\n", param.Description),
-				Value: defaultVal.(float64),
+				Usage: fmt.Sprintf("%s\n\tType: decimal (up to %d decimal places)\n", param.Description, param.DecimalPlaces),
+				Value: fmt.Sprint(defaultVal),
 			})
 		case cfgtypes.ParameterType_String:
 			configFlags = append(configFlags, &cli.StringFlag{

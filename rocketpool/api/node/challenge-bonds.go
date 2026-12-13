@@ -14,6 +14,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 	"github.com/urfave/cli/v3"
 )
 
@@ -58,7 +59,7 @@ func preflightChallengeBond(c *cli.Command, id *big.Int, claim bool, opts *bind.
 	if err != nil {
 		return nil, err
 	}
-	result.Proposer, result.Responder, result.BondAmount = status.Proposer, status.Responder, status.BondAmount
+	result.Proposer, result.Responder, result.BondAmount = status.Proposer, status.Responder, units.NewWei(status.BondAmount)
 	if status.BondSettled {
 		result.Reason = "The challenge bond has already been settled."
 		return result, nil
@@ -78,7 +79,8 @@ func preflightChallengeBond(c *cli.Command, id *big.Int, claim bool, opts *bind.
 		if err != nil {
 			return nil, err
 		}
-		result.EstimatedReward, result.EstimatedBurn = challengeRewardAmounts(status.BondAmount, stake)
+		reward, burn := challengeRewardAmounts(status.BondAmount, stake.BigInt())
+		result.EstimatedReward, result.EstimatedBurn = units.NewWei(reward), units.NewWei(burn)
 		result.GasLimits, err = megapool.EstimateClaimChallengeRewardGas(rp, id, opts)
 		if err != nil {
 			return nil, err

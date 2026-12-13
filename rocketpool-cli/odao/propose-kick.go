@@ -3,8 +3,6 @@ package odao
 import (
 	"bytes"
 	"fmt"
-	"math/big"
-	"strconv"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -12,9 +10,9 @@ import (
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func proposeKick(member, fine string, yes bool) error {
@@ -61,7 +59,7 @@ func proposeKick(member, fine string, yes bool) error {
 	}
 
 	// Get fine amount
-	var fineAmountWei *big.Int
+	var fineAmountWei units.Wei
 	if fine == "max" {
 
 		// Set fine amount to member's entire RPL bond
@@ -70,21 +68,21 @@ func proposeKick(member, fine string, yes bool) error {
 	} else if fine != "" {
 
 		// Parse amount
-		fineAmount, err := strconv.ParseFloat(fine, 64)
+		fineAmount, err := cliutils.ValidatePositiveEthAmount("fine amount", fine)
 		if err != nil {
-			return fmt.Errorf("Invalid fine amount '%s': %w", fine, err)
+			return err
 		}
-		fineAmountWei = math.EthToWei(fineAmount)
+		fineAmountWei = fineAmount.ToWei()
 
 	} else {
 
 		// Prompt for custom amount
-		inputAmount := prompt.Prompt(fmt.Sprintf("Please enter an RPL fine amount to propose (max %.6f RPL):", math.RoundDown(math.WeiToEth(selectedMember.RPLBondAmount), 6)), "^\\d+(\\.\\d+)?$", "Invalid amount")
-		fineAmount, err := strconv.ParseFloat(inputAmount, 64)
+		inputAmount := prompt.Prompt(fmt.Sprintf("Please enter an RPL fine amount to propose (max %.6f RPL):", selectedMember.RPLBondAmount.ToEth().Truncate(6)), "^\\d+(\\.\\d+)?$", "Invalid amount")
+		fineAmount, err := cliutils.ValidatePositiveEthAmount("fine amount", inputAmount)
 		if err != nil {
-			return fmt.Errorf("Invalid fine amount '%s': %w", inputAmount, err)
+			return err
 		}
-		fineAmountWei = math.EthToWei(fineAmount)
+		fineAmountWei = fineAmount.ToWei()
 
 	}
 
@@ -99,7 +97,7 @@ func proposeKick(member, fine string, yes bool) error {
 			fmt.Println("The node must wait for the proposal cooldown period to pass before making another proposal.")
 		}
 		if canPropose.InsufficientRplBond {
-			fmt.Printf("The fine amount of %.6f RPL is greater than the member's bond of %.6f RPL.\n", math.RoundDown(math.WeiToEth(fineAmountWei), 6), math.RoundDown(math.WeiToEth(selectedMember.RPLBondAmount), 6))
+			fmt.Printf("The fine amount of %.6f RPL is greater than the member's bond of %.6f RPL.\n", fineAmountWei.ToEth().Truncate(6), selectedMember.RPLBondAmount.ToEth().Truncate(6))
 		}
 		return nil
 	}
@@ -129,7 +127,7 @@ func proposeKick(member, fine string, yes bool) error {
 	}
 
 	// Log & return
-	fmt.Printf("Successfully submitted a kick proposal with ID %d for node %s, with a fine of %.6f RPL.\n", response.ProposalId, selectedMember.Address.Hex(), math.RoundDown(math.WeiToEth(fineAmountWei), 6))
+	fmt.Printf("Successfully submitted a kick proposal with ID %d for node %s, with a fine of %.6f RPL.\n", response.ProposalId, selectedMember.Address.Hex(), fineAmountWei.ToEth().Truncate(6))
 	return nil
 
 }

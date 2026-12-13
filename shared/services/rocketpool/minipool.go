@@ -3,7 +3,6 @@ package rocketpool
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"net/url"
 	"strconv"
 
@@ -11,45 +10,12 @@ import (
 	"github.com/goccy/go-json"
 
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Get minipool status
 func (c *Client) MinipoolStatus() (api.MinipoolStatusResponse, error) {
-	response, err := c.callAPI[api.MinipoolStatusResponse]("GET", "/api/minipool/status", nil, "Could not get minipool status")
-	if err != nil {
-		return response, err
-	}
-	for i := 0; i < len(response.Minipools); i++ {
-		mp := &response.Minipools[i]
-		if mp.Node.DepositBalance == nil {
-			mp.Node.DepositBalance = big.NewInt(0)
-		}
-		if mp.Node.RefundBalance == nil {
-			mp.Node.RefundBalance = big.NewInt(0)
-		}
-		if mp.User.DepositBalance == nil {
-			mp.User.DepositBalance = big.NewInt(0)
-		}
-		if mp.Balances.ETH == nil {
-			mp.Balances.ETH = big.NewInt(0)
-		}
-		if mp.Balances.RPL == nil {
-			mp.Balances.RPL = big.NewInt(0)
-		}
-		if mp.Balances.RETH == nil {
-			mp.Balances.RETH = big.NewInt(0)
-		}
-		if mp.Balances.FixedSupplyRPL == nil {
-			mp.Balances.FixedSupplyRPL = big.NewInt(0)
-		}
-		if mp.Validator.Balance == nil {
-			mp.Validator.Balance = big.NewInt(0)
-		}
-		if mp.Validator.NodeBalance == nil {
-			mp.Validator.NodeBalance = big.NewInt(0)
-		}
-	}
-	return response, nil
+	return c.callAPI[api.MinipoolStatusResponse]("GET", "/api/minipool/status", nil, "Could not get minipool status")
 }
 
 // Check whether a minipool is eligible for a refund
@@ -127,7 +93,7 @@ func (c *Client) SetUseLatestDelegateMinipool(address common.Address) (api.SetUs
 }
 
 // Get the artifacts necessary for vanity address searching
-func (c *Client) GetVanityArtifacts(depositAmount *big.Int, nodeAddress string) (api.GetVanityArtifactsResponse, error) {
+func (c *Client) GetVanityArtifacts(depositAmount units.Wei, nodeAddress string) (api.GetVanityArtifactsResponse, error) {
 	return c.callAPI[api.GetVanityArtifactsResponse]("GET", "/api/minipool/get-vanity-artifacts", url.Values{
 		"depositAmount": {depositAmount.String()},
 		"nodeAddress":   {nodeAddress},
@@ -198,7 +164,7 @@ func (c *Client) VerifyMinipoolPerformance(targets string, startEpoch, endEpoch 
 }
 
 // Rescue a dissolved minipool by depositing ETH for it to the Beacon deposit contract
-func (c *Client) RescueDissolvedMinipool(address common.Address, amount *big.Int, submit bool) (api.RescueDissolvedMinipoolResponse, error) {
+func (c *Client) RescueDissolvedMinipool(address common.Address, amount units.Wei, submit bool) (api.RescueDissolvedMinipoolResponse, error) {
 	submitStr := "false"
 	if submit {
 		submitStr = "true"

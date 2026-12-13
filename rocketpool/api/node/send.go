@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"math/big"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/shopspring/decimal"
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/erc20"
@@ -15,13 +15,13 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
-	"github.com/rocket-pool/smartnode/shared/math"
+	"github.com/rocket-pool/smartnode/shared/units"
 
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/types/api"
 )
 
-func canNodeSend(c *cli.Command, amountRaw float64, token string, to common.Address) (*api.CanNodeSendResponse, error) {
+func canNodeSend(c *cli.Command, amount decimal.Decimal, token string, to common.Address) (*api.CanNodeSendResponse, error) {
 
 	// Get services
 	if err := services.RequireNodeWallet(c); err != nil {
@@ -105,7 +105,10 @@ func canNodeSend(c *cli.Command, amountRaw float64, token string, to common.Addr
 			return nil, fmt.Errorf("error creating ERC20 contract binding: %w", err)
 		}
 
-		amountWei := math.EthToWeiWithDecimals(amountRaw, contract.Decimals)
+		amountWei, err := units.TokenAmountFromDecimal(amount, contract.Decimals)
+		if err != nil {
+			return nil, fmt.Errorf("invalid amount %s for token %s: %w", amount, contract.Symbol, err)
+		}
 		response.TokenName = contract.Name
 		response.TokenSymbol = contract.Symbol
 
@@ -115,7 +118,7 @@ func canNodeSend(c *cli.Command, amountRaw float64, token string, to common.Addr
 			return nil, fmt.Errorf("error getting ERC20 balance: %w", err)
 		}
 
-		response.Balance = math.WeiToEthWithDecimals(balance, contract.Decimals)
+		response.Balance = units.TokenAmountToDecimal(balance, contract.Decimals)
 		response.InsufficientBalance = (amountWei.Cmp(balance) > 0)
 
 		// Get the gas info
@@ -125,9 +128,12 @@ func canNodeSend(c *cli.Command, amountRaw float64, token string, to common.Addr
 		}
 		response.GasLimits = gasLimits
 	} else {
-		// Handle well-known token types
-		amountWei := math.EthToWei(amountRaw)
-		var balanceWei *big.Int
+		// Handle well-known token types; these all have 18 decimals
+		amountWei, err := units.TokenAmountFromDecimal(amount, 18)
+		if err != nil {
+			return nil, fmt.Errorf("invalid amount %s: %w", amount, err)
+		}
+		var balanceWei units.Wei
 		switch token {
 		case "eth":
 
@@ -198,7 +204,7 @@ func canNodeSend(c *cli.Command, amountRaw float64, token string, to common.Addr
 			response.GasLimits = gasLimits
 
 		}
-		response.Balance = math.WeiToEth(balanceWei)
+		response.Balance = units.TokenAmountToDecimal(balanceWei, 18)
 	}
 
 	// Update & return response
@@ -207,7 +213,7 @@ func canNodeSend(c *cli.Command, amountRaw float64, token string, to common.Addr
 
 }
 
-func nodeSend(c *cli.Command, amountRaw float64, token string, to common.Address, t *snroute.TransactOpts) (*api.NodeSendResponse, error) {
+func nodeSend(c *cli.Command, amount decimal.Decimal, token string, to common.Address, t *snroute.TransactOpts) (*api.NodeSendResponse, error) {
 	opts := t.Opts()
 
 	// Get services
@@ -238,7 +244,10 @@ func nodeSend(c *cli.Command, amountRaw float64, token string, to common.Address
 			return nil, fmt.Errorf("error creating ERC20 contract binding: %w", err)
 		}
 
-		amountWei := math.EthToWeiWithDecimals(amountRaw, contract.Decimals)
+		amountWei, err := units.TokenAmountFromDecimal(amount, contract.Decimals)
+		if err != nil {
+			return nil, fmt.Errorf("invalid amount %s for token %s: %w", amount, contract.Symbol, err)
+		}
 
 		tx, err := contract.Transfer(to, amountWei, opts)
 		if err != nil {
@@ -246,13 +255,17 @@ func nodeSend(c *cli.Command, amountRaw float64, token string, to common.Address
 		}
 		response.TxHash = tx.Hash()
 	} else {
-		amountWei := math.EthToWei(amountRaw)
+		// Well-known token types all have 18 decimals
+		amountWei, err := units.TokenAmountFromDecimal(amount, 18)
+		if err != nil {
+			return nil, fmt.Errorf("invalid amount %s: %w", amount, err)
+		}
 		// Handle token type
 		switch token {
 		case "eth":
 
 			// Transfer ETH
-			opts.Value = amountWei
+			opts.Value = amountWei.BigInt()
 			hash, err := transactions.SendTransaction(ec, to, w.GetChainID(), nil, false, opts)
 			if err != nil {
 				return nil, err
@@ -418,19 +431,19 @@ func nodeSendAllTokens(c *cli.Command, token string, to common.Address, t *snrou
 }
 
 func canSendHandler(ctx snroute.Context) {
-	amountRaw, err := parseNodeFloat64(ctx.Request, "amountRaw")
+	amount, err := parseNodeDecimal(ctx.Request, "amountRaw")
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)
 		return
 	}
 	token := ctx.Request.URL.Query().Get("token")
 	to := common.HexToAddress(ctx.Request.URL.Query().Get("to"))
-	resp, err := canNodeSend(ctx.Command(), amountRaw, token, to)
+	resp, err := canNodeSend(ctx.Command(), amount, token, to)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func sendHandler(ctx snroute.WriteContext) {
-	amountRaw, err := parseNodeFloat64(ctx.Request, "amountRaw")
+	amount, err := parseNodeDecimal(ctx.Request, "amountRaw")
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)
 		return
@@ -442,7 +455,7 @@ func sendHandler(ctx snroute.WriteContext) {
 		response.WriteErrorResponse(ctx.Writer, err)
 		return
 	}
-	resp, err := nodeSend(ctx.Command(), amountRaw, token, to, opts)
+	resp, err := nodeSend(ctx.Command(), amount, token, to, opts)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 

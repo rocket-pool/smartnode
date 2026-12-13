@@ -5,9 +5,9 @@ import (
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func getRewardsPercentages() error {
@@ -25,9 +25,9 @@ func getRewardsPercentages() error {
 	}
 
 	// Print the settings
-	fmt.Printf("Node Operators: %.2f%% (%s)\n", math.WeiToEth(response.Node)*100, response.Node.String())
-	fmt.Printf("Oracle DAO:     %.2f%% (%s)\n", math.WeiToEth(response.OracleDao)*100, response.OracleDao.String())
-	fmt.Printf("Protocol DAO:   %.2f%% (%s)\n", math.WeiToEth(response.ProtocolDao)*100, response.ProtocolDao.String())
+	fmt.Printf("Node Operators: %.2f%% (%s)\n", units.Percent(response.Node.ToEth().Decimal), response.Node.String())
+	fmt.Printf("Oracle DAO:     %.2f%% (%s)\n", units.Percent(response.OracleDao.ToEth().Decimal), response.OracleDao.String())
+	fmt.Printf("Protocol DAO:   %.2f%% (%s)\n", units.Percent(response.ProtocolDao.ToEth().Decimal), response.ProtocolDao.String())
 	return nil
 }
 
@@ -82,7 +82,7 @@ func proposeRewardsPercentages(rawEnabled bool, nodeFlag string, odaoFlag string
 	}
 
 	// Check submissions
-	canResponse, err := rp.PDAOCanProposeRewardsPercentages(nodePercent, odaoPercent, pdaoPercent)
+	canResponse, err := rp.PDAOCanProposeRewardsPercentages(units.RatioFromBigInt(nodePercent), units.RatioFromBigInt(odaoPercent), units.RatioFromBigInt(pdaoPercent))
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func proposeRewardsPercentages(rawEnabled bool, nodeFlag string, odaoFlag string
 	}
 
 	// Submit
-	response, err := rp.PDAOProposeRewardsPercentages(nodePercent, odaoPercent, pdaoPercent, canResponse.BlockNumber)
+	response, err := rp.PDAOProposeRewardsPercentages(units.RatioFromBigInt(nodePercent), units.RatioFromBigInt(odaoPercent), units.RatioFromBigInt(pdaoPercent), canResponse.BlockNumber)
 	if err != nil {
 		return err
 	}

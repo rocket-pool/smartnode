@@ -2,7 +2,6 @@ package node
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -10,9 +9,9 @@ import (
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func setRPLWithdrawalAddress(withdrawalAddressOrENS string, yes, force bool) error {
@@ -79,10 +78,11 @@ func setRPLWithdrawalAddress(withdrawalAddressOrENS string, yes, force bool) err
 		// Prompt for a test transaction
 		if prompt.Confirm("Would you like to send a test transaction to make sure you have the correct address?") {
 			inputAmount := prompt.Prompt(fmt.Sprintf("Please enter an amount of ETH to send to %s:", withdrawalAddressString), "^\\d+(\\.\\d+)?$", "Invalid amount")
-			testAmount, err := strconv.ParseFloat(inputAmount, 64)
+			testEth, err := cliutils.ValidatePositiveEthAmount("test amount", inputAmount)
 			if err != nil {
-				return fmt.Errorf("Invalid test amount '%s': %w\n", inputAmount, err)
+				return err
 			}
+			testAmount := testEth.Decimal
 			canSendResponse, err := rp.CanNodeSend(testAmount, "eth", withdrawalAddress)
 			if err != nil {
 				return err
@@ -94,7 +94,7 @@ func setRPLWithdrawalAddress(withdrawalAddressOrENS string, yes, force bool) err
 				return err
 			}
 
-			if !prompt.Confirm("Please confirm you want to send %f ETH to %s.", testAmount, withdrawalAddressString) {
+			if !prompt.Confirm("Please confirm you want to send %s ETH to %s.", testAmount, withdrawalAddressString) {
 				fmt.Println("Cancelled.")
 				return nil
 			}
@@ -121,8 +121,8 @@ func setRPLWithdrawalAddress(withdrawalAddressOrENS string, yes, force bool) err
 	}
 
 	// Prompt for confirmation
-	if canResponse.RPLStake.Cmp(common.Big0) == 1 {
-		color.YellowPrintf("NOTE: You currently have %.6f RPL staked. Withdrawing it will *no longer* send it to your primary withdrawal address. It will be sent to the new RPL withdrawal address instead. Please verify you have control over that address before confirming this!\n", math.WeiToEth(canResponse.RPLStake))
+	if canResponse.RPLStake.Cmp(units.Wei{}) == 1 {
+		color.YellowPrintf("NOTE: You currently have %.6f RPL staked. Withdrawing it will *no longer* send it to your primary withdrawal address. It will be sent to the new RPL withdrawal address instead. Please verify you have control over that address before confirming this!\n", canResponse.RPLStake.ToEth())
 	}
 	if prompt.Declined(yes, "Are you sure you want to set your node's RPL withdrawal address to %s?", withdrawalAddressString) {
 		fmt.Println("Cancelled.")

@@ -487,8 +487,12 @@ func updateConfigParamFromCliArg(c *cli.Command, sectionName string, param *cfgt
 			param.Value = c.Bool(paramName)
 		case cfgtypes.ParameterType_Int:
 			param.Value = c.Int(paramName)
-		case cfgtypes.ParameterType_Float:
-			param.Value = c.Float64(paramName)
+		case cfgtypes.ParameterType_Decimal:
+			value, err := param.ParseDecimal(c.String(paramName))
+			if err != nil {
+				return fmt.Errorf("error setting value for %s: %w", paramName, err)
+			}
+			param.Value = value
 		case cfgtypes.ParameterType_String:
 			setting := c.String(paramName)
 			if param.MaxLength > 0 && len(setting) > param.MaxLength {

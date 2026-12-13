@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"strconv"
 	"strings"
 
+	"github.com/shopspring/decimal"
 	"github.com/urfave/cli/v3"
 
 	cliutils "github.com/rocket-pool/smartnode/rocketpool-cli/cli"
@@ -477,10 +477,9 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 					// Validate flags
 					amount := c.String("amount")
 					if amount != "" {
-						if trimmedAmount, ok := strings.CutSuffix(amount, "%"); ok {
-							stakePercent, err := strconv.ParseFloat(trimmedAmount, 64)
-							if err != nil || stakePercent <= 0 {
-								return fmt.Errorf("invalid percentage value: %s", amount)
+						if strings.HasSuffix(amount, "%") {
+							if _, err := parseStakePercent(amount); err != nil {
+								return err
 							}
 
 						} else if amount != "all" {
@@ -698,10 +697,10 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 
 					amountStr := c.Args().Get(0)
 					sendAll := strings.EqualFold(amountStr, "all")
-					var amount float64
+					var amount decimal.Decimal
 					if !sendAll {
 						var err error
-						amount, err = cliutils.ValidatePositiveEthAmount("send amount", amountStr)
+						amount, err = cliutils.ValidatePositiveTokenAmount("send amount", amountStr)
 						if err != nil {
 							return err
 						}

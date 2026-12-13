@@ -16,6 +16,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type challengeInfo struct {
@@ -126,8 +127,8 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 			IsProposer:        propInfo.IsProposer,
 			UnlockableIndices: []uint64{},
 			RewardableIndices: []uint64{},
-			UnlockAmount:      big.NewInt(0),
-			RewardAmount:      big.NewInt(0),
+			UnlockAmount:      units.Wei{},
+			RewardAmount:      units.Wei{},
 		}
 		claimResults[propInfo.ID] = claimResult
 
@@ -142,11 +143,11 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 					if challengedIndex == 1 {
 						// The proposal bond can be unlocked
 						claimResult.UnlockableIndices = append(claimResult.UnlockableIndices, 1)
-						claimResult.UnlockAmount.Add(claimResult.UnlockAmount, propInfo.ProposalBond)
+						claimResult.UnlockAmount = claimResult.UnlockAmount.Add(propInfo.ProposalBond)
 					} else {
 						// This is a challenged index that can be claimed
 						claimResult.RewardableIndices = append(claimResult.RewardableIndices, challengedIndex)
-						claimResult.RewardAmount.Add(claimResult.RewardAmount, propInfo.ChallengeBond)
+						claimResult.RewardAmount = claimResult.RewardAmount.Add(propInfo.ChallengeBond)
 					}
 				}
 			}
@@ -198,16 +199,16 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 			// Mark how much RPL can be unlocked
 			if unlockableChallengeCount > 0 {
 				totalUnlock := big.NewInt(unlockableChallengeCount)
-				totalUnlock.Mul(totalUnlock, propInfo.ChallengeBond)
-				claimResult.UnlockAmount.Add(claimResult.UnlockAmount, totalUnlock)
+				totalUnlock.Mul(totalUnlock, propInfo.ChallengeBond.BigInt())
+				claimResult.UnlockAmount = claimResult.UnlockAmount.Add(units.NewWei(totalUnlock))
 			}
 
 			// How much RPL will be rewarded
 			if rewardCount > 0 {
 				totalReward := big.NewInt(rewardCount)
-				totalReward.Mul(totalReward, propInfo.ProposalBond)
+				totalReward.Mul(totalReward, propInfo.ProposalBond.BigInt())
 				totalReward.Div(totalReward, big.NewInt(totalContributingChallenges))
-				claimResult.RewardAmount.Add(claimResult.RewardAmount, totalReward)
+				claimResult.RewardAmount = claimResult.RewardAmount.Add(units.NewWei(totalReward))
 			}
 		}
 	}
@@ -215,7 +216,7 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 	// Make a sorted list of claimable bonds
 	claimableBonds := make([]api.BondClaimResult, 0, len(claimResults))
 	for _, result := range claimResults {
-		if result.RewardAmount.Cmp(big.NewInt(0)) > 0 || result.UnlockAmount.Cmp(big.NewInt(0)) > 0 {
+		if result.RewardAmount.IsPositive() || result.UnlockAmount.IsPositive() {
 			claimableBonds = append(claimableBonds, *result)
 		}
 	}

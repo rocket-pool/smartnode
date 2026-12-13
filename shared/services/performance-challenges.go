@@ -18,6 +18,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/performance"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 	"github.com/urfave/cli/v3"
 )
 
@@ -71,10 +72,10 @@ func validateChallengeMembers(members []common.Address) error {
 }
 
 // AvailablePerformanceBond mirrors RocketNodeStaking.lockRPL without underflow.
-func AvailablePerformanceBond(staked, locked *big.Int) *big.Int {
-	available := new(big.Int).Sub(staked, locked)
-	if available.Sign() < 0 {
-		available.SetInt64(0)
+func AvailablePerformanceBond(staked, locked units.Wei) units.Wei {
+	available := staked.Sub(locked)
+	if available.IsNegative() {
+		return units.Wei{}
 	}
 	return available
 }
@@ -104,10 +105,11 @@ func PreparePerformanceChallenge(c *cli.Command, request PerformanceChallengeReq
 	if !deployed {
 		return nil, nil, fmt.Errorf("performance challenges require Saturn 2")
 	}
-	result.ChallengeBond, err = protocol.GetPerformanceChallengeBond(rp, nil)
+	challengeBond, err := protocol.GetPerformanceChallengeBond(rp, nil)
 	if err != nil {
 		return nil, nil, err
 	}
+	result.ChallengeBond = units.NewWei(challengeBond)
 	stake, err := node.GetNodeStakedRPL(rp, opts.From, nil)
 	if err != nil {
 		return nil, nil, err

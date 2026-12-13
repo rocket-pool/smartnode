@@ -12,6 +12,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func parseRequest(r *http.Request, minipools bool) (services.PerformanceChallengeRequest, error) {
@@ -114,7 +115,7 @@ func ChallengeHandler(minipools bool) func(snroute.WriteContext) {
 			response.WriteErrorResponse(ctx.Writer, fmt.Errorf("%s", result.Reason))
 			return
 		}
-		if result.ChallengeBond.Cmp(maxBond) > 0 {
+		if result.ChallengeBond.Cmp(units.NewWei(maxBond)) > 0 {
 			response.WriteErrorResponse(ctx.Writer, fmt.Errorf("challenge bond exceeds the approved maximum; estimate and confirm again"))
 			return
 		}

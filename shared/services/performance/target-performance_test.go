@@ -5,7 +5,10 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/rocket-pool/smartnode/shared/types/api"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 func TestIsChallengeable(t *testing.T) {
@@ -99,21 +102,21 @@ func TestExceedsChallengeThreshold(t *testing.T) {
 		name         string
 		totalEpochs  uint64
 		missedEpochs uint64
-		thresholdPct float64
+		thresholdPct string
 		want         bool
 	}{
 		{
 			name:         "no epochs checked",
 			totalEpochs:  0,
 			missedEpochs: 0,
-			thresholdPct: 94.0,
+			thresholdPct: "94.0",
 			want:         false,
 		},
 		{
 			name:         "no missed epochs",
 			totalEpochs:  1024,
 			missedEpochs: 0,
-			thresholdPct: 94.0,
+			thresholdPct: "94.0",
 			want:         false,
 		},
 		// 16/256 = 6.25% missed; the allowed slack is 100% - threshold.
@@ -121,28 +124,28 @@ func TestExceedsChallengeThreshold(t *testing.T) {
 			name:         "missed share exactly at the allowed slack",
 			totalEpochs:  256,
 			missedEpochs: 16,
-			thresholdPct: 93.75,
+			thresholdPct: "93.75",
 			want:         true,
 		},
 		{
 			name:         "missed share above the allowed slack",
 			totalEpochs:  256,
 			missedEpochs: 16,
-			thresholdPct: 94.0,
+			thresholdPct: "94.0",
 			want:         true,
 		},
 		{
 			name:         "missed share below the allowed slack",
 			totalEpochs:  256,
 			missedEpochs: 16,
-			thresholdPct: 93.0,
+			thresholdPct: "93.0",
 			want:         false,
 		},
 		{
 			name:         "every epoch missed",
 			totalEpochs:  256,
 			missedEpochs: 256,
-			thresholdPct: 94.0,
+			thresholdPct: "94.0",
 			want:         true,
 		},
 	}
@@ -152,11 +155,11 @@ func TestExceedsChallengeThreshold(t *testing.T) {
 			resp := &api.VerifyPerformanceResponse{
 				TotalEpochs:             tc.totalEpochs,
 				MissedEpochs:            tc.missedEpochs,
-				PerformanceThresholdPct: tc.thresholdPct,
+				PerformanceThresholdPct: units.Number{Decimal: decimal.RequireFromString(tc.thresholdPct)},
 			}
 			got := ExceedsChallengeThreshold(resp)
 			if got != tc.want {
-				t.Errorf("ExceedsChallengeThreshold(%d missed of %d, threshold %.2f%%) = %v, want %v",
+				t.Errorf("ExceedsChallengeThreshold(%d missed of %d, threshold %s%%) = %v, want %v",
 					tc.missedEpochs, tc.totalEpochs, tc.thresholdPct, got, tc.want)
 			}
 		})
@@ -232,6 +235,30 @@ func TestEncodeParticipationBitset(t *testing.T) {
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("EncodeParticipationBitset(%d, %d, %v) = %v, want %v",
 					tc.startEpoch, tc.endEpoch, tc.missedEpochs, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMeetsThreshold(t *testing.T) {
+	tests := []struct {
+		name      string
+		timely    uint64
+		active    uint64
+		threshold units.Ratio
+		want      bool
+	}{
+		{"exactly at the threshold", 240, 256, units.NewRatio(9375, 10000), true},
+		{"one epoch below the threshold", 239, 256, units.NewRatio(9375, 10000), false},
+		{"exactly 94%", 47, 50, units.NewRatio(94, 100), true},
+		{"just below 94%", 93999, 100000, units.NewRatio(94, 100), false},
+		{"no active epochs", 0, 0, units.NewRatio(94, 100), false},
+		{"no active epochs, zero threshold", 0, 0, units.Ratio{}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := meetsThreshold(tc.timely, tc.active, tc.threshold); got != tc.want {
+				t.Errorf("meetsThreshold(%d, %d, %s) = %v, want %v", tc.timely, tc.active, tc.threshold, got, tc.want)
 			}
 		})
 	}

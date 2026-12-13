@@ -3,7 +3,6 @@ package debug
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"strings"
 	"time"
 
@@ -15,9 +14,9 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/minipool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/types"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	"github.com/rocket-pool/smartnode/shared/units"
 
 	mpApi "github.com/rocket-pool/smartnode/rocketpool/api/minipool"
 )
@@ -158,8 +157,8 @@ func getMinipoolBalanceDetails(rp *rocketpool.RocketPool, minipoolAddress common
 	// Data
 	var wg errgroup.Group
 	var status types.MinipoolStatus
-	var userDepositBalance *big.Int
-	var nodeFee float64
+	var userDepositBalance units.Wei
+	var nodeFee units.Eth
 
 	// Load data
 	wg.Go(func() error {
@@ -183,7 +182,7 @@ func getMinipoolBalanceDetails(rp *rocketpool.RocketPool, minipoolAddress common
 	}
 
 	// Get user balance at block
-	blockBalance := math.GweiToWei(float64(validator.Balance))
+	blockBalance := units.NewGwei(validator.Balance).ToWei()
 	userBalance, err := mp.CalculateUserShare(blockBalance, opts)
 	if err != nil {
 		return err
@@ -202,17 +201,17 @@ func getMinipoolBalanceDetails(rp *rocketpool.RocketPool, minipoolAddress common
 	if status == types.Initialized || status == types.Prelaunch {
 		// Use user deposit balance if initialized or prelaunch
 		userBalance = userDepositBalance
-		blockBalance = math.EthToWei(32)
-		nodeBalance.Sub(blockBalance, userBalance)
+		blockBalance = units.NewEth(32).ToWei()
+		nodeBalance = blockBalance.Sub(userBalance)
 	} else if status == types.Dissolved {
-		userBalance = big.NewInt(0)
-		blockBalance = big.NewInt(0)
-		nodeBalance = big.NewInt(0)
+		userBalance = units.Wei{}
+		blockBalance = units.Wei{}
+		nodeBalance = units.Wei{}
 	} else if !validator.Exists || validator.ActivationEpoch >= blockEpoch {
 		// Use user deposit balance if validator not yet active on beacon chain at block
 		userBalance = userDepositBalance
-		blockBalance = math.EthToWei(32)
-		nodeBalance.Sub(blockBalance, userBalance)
+		blockBalance = units.NewEth(32).ToWei()
+		nodeBalance = blockBalance.Sub(userBalance)
 	}
 
 	fmt.Printf("%s\t%s\t%d\t%.10f\t%.10f\t%.10f\t%.10f\t%s\t%t\t%t\t%t\n",
@@ -220,9 +219,9 @@ func getMinipoolBalanceDetails(rp *rocketpool.RocketPool, minipoolAddress common
 		validator.Pubkey.Hex(),
 		validator.ActivationEpoch,
 		nodeFee,
-		math.WeiToEth(blockBalance),
-		math.WeiToEth(nodeBalance),
-		math.WeiToEth(userBalance),
+		blockBalance.ToEth(),
+		nodeBalance.ToEth(),
+		userBalance.ToEth(),
 		types.MinipoolStatuses[status],
 		finalised,
 		validator.ExitEpoch > blockEpoch,

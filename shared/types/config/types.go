@@ -74,7 +74,9 @@ const (
 	ParameterType_String  ParameterType = "string"
 	ParameterType_Bool    ParameterType = "bool"
 	ParameterType_Choice  ParameterType = "choice"
-	ParameterType_Float   ParameterType = "float"
+	// An exact, non-negative decimal number, stored as a decimal.Decimal.
+	// Parameters of this type must set DecimalPlaces.
+	ParameterType_Decimal ParameterType = "decimal"
 )
 
 // Enum to describe the Execution client options

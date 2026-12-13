@@ -10,14 +10,15 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/shopspring/decimal"
 	"github.com/tyler-smith/go-bip39"
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/prompt"
 	hexutils "github.com/rocket-pool/smartnode/shared/hex"
-	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/passwords"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Config
@@ -113,38 +114,64 @@ func ValidateAddresses(name, value string) ([]common.Address, error) {
 	return addresses, nil
 }
 
-// Validate a wei amount
-func ValidateWeiAmount(name, value string) (*big.Int, error) {
-	val := new(big.Int)
-	if _, ok := val.SetString(value, 10); !ok {
-		return nil, fmt.Errorf("Invalid %s '%s'", name, value)
-	}
-	return val, nil
-}
-
-// Validate an ether amount
-func ValidateEthAmount(name, value string) (float64, error) {
-	val, err := strconv.ParseFloat(value, 64)
+// Validate a non-negative wei amount
+func ValidateWeiAmount(name, value string) (units.Wei, error) {
+	val, err := units.ParseWei(value)
 	if err != nil {
-		return 0, fmt.Errorf("Invalid %s '%s'", name, value)
+		return units.Wei{}, fmt.Errorf("Invalid %s '%s': %w", name, value, err)
+	}
+	if val.IsNegative() {
+		return units.Wei{}, fmt.Errorf("Invalid %s '%s' - must not be negative", name, value)
 	}
 	return val, nil
 }
 
-// Validate a fraction
-func ValidateFraction(name, value string) (float64, error) {
-	val, err := strconv.ParseFloat(value, 64)
-	if err != nil || val < 0 || val > 1 {
-		return 0, fmt.Errorf("Invalid %s '%s' - must be a number between 0 and 1", name, value)
+// Validate a non-negative ether (or 18-decimal token) amount.
+// The value is parsed exactly; more than 18 decimal places is an error rather than being rounded.
+func ValidateEthAmount(name, value string) (units.Eth, error) {
+	val, err := units.ParseEth(value)
+	if err != nil {
+		return units.Eth{}, fmt.Errorf("Invalid %s '%s': %w", name, value, err)
+	}
+	if val.IsNegative() {
+		return units.Eth{}, fmt.Errorf("Invalid %s '%s' - must not be negative", name, value)
 	}
 	return val, nil
 }
 
-// Validate a percentage
-func ValidatePercentage(name, value string) (float64, error) {
-	val, err := strconv.ParseFloat(value, 64)
-	if err != nil || val < 0 || val > 100 {
-		return 0, fmt.Errorf("Invalid %s '%s' - must be a number between 0 and 100", name, value)
+// Validate a positive token amount in the token's human-readable units (e.g. "1.5").
+// The value is parsed exactly. Its precision is checked against the token's decimals by the daemon.
+func ValidatePositiveTokenAmount(name, value string) (decimal.Decimal, error) {
+	val, err := decimal.NewFromString(strings.TrimSpace(value))
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("Invalid %s '%s': not a valid number", name, value)
+	}
+	if !val.IsPositive() {
+		return decimal.Zero, fmt.Errorf("Invalid %s '%s' - must be greater than 0", name, value)
+	}
+	return val, nil
+}
+
+// Validate a fraction between 0 and 1
+func ValidateFraction(name, value string) (units.Ratio, error) {
+	val, err := units.ParseRatio(value)
+	if err != nil {
+		return units.Ratio{}, fmt.Errorf("Invalid %s '%s': %w", name, value, err)
+	}
+	if val.IsNegative() || val.GreaterThan(decimal.NewFromInt(1)) {
+		return units.Ratio{}, fmt.Errorf("Invalid %s '%s' - must be a number between 0 and 1", name, value)
+	}
+	return val, nil
+}
+
+// Validate a percentage between 0 and 100, returned as a fraction
+func ValidatePercentage(name, value string) (units.Ratio, error) {
+	val, err := units.ParsePercent(value)
+	if err != nil {
+		return units.Ratio{}, fmt.Errorf("Invalid %s '%s': %w", name, value, err)
+	}
+	if val.IsNegative() || val.GreaterThan(decimal.NewFromInt(1)) {
+		return units.Ratio{}, fmt.Errorf("Invalid %s '%s' - must be a number between 0 and 100", name, value)
 	}
 	return val, nil
 }
@@ -236,37 +263,25 @@ func ValidatePositiveUint32(name, value string) (uint32, error) {
 }
 
 // Validate a positive wei amount
-func ValidatePositiveWeiAmount(name, value string) (*big.Int, error) {
+func ValidatePositiveWeiAmount(name, value string) (units.Wei, error) {
 	val, err := ValidateWeiAmount(name, value)
 	if err != nil {
-		return nil, err
+		return units.Wei{}, err
 	}
-	if val.Cmp(big.NewInt(0)) < 1 {
-		return nil, fmt.Errorf("Invalid %s '%s' - must be greater than 0", name, value)
+	if !val.IsPositive() {
+		return units.Wei{}, fmt.Errorf("Invalid %s '%s' - must be greater than 0", name, value)
 	}
 	return val, nil
 }
 
-// Validate a positive or zero wei amount
-func ValidatePositiveOrZeroWeiAmount(name, value string) (*big.Int, error) {
-	val, err := ValidateWeiAmount(name, value)
-	if err != nil {
-		return nil, err
-	}
-	if val.Cmp(big.NewInt(0)) < 0 {
-		return nil, fmt.Errorf("Invalid %s '%s' - must be greater or equal to 0", name, value)
-	}
-	return val, nil
-}
-
-// Validate a positive ether amount
-func ValidatePositiveEthAmount(name, value string) (float64, error) {
+// Validate a positive ether (or 18-decimal token) amount
+func ValidatePositiveEthAmount(name, value string) (units.Eth, error) {
 	val, err := ValidateEthAmount(name, value)
 	if err != nil {
-		return 0, err
+		return units.Eth{}, err
 	}
-	if val <= 0 {
-		return 0, fmt.Errorf("Invalid %s '%s' - must be greater than 0", name, value)
+	if !val.IsPositive() {
+		return units.Eth{}, fmt.Errorf("Invalid %s '%s' - must be greater than 0", name, value)
 	}
 	return val, nil
 }
@@ -382,42 +397,44 @@ func ValidateVoteDirection(name, value string) (types.VoteDirection, error) {
 	return 0, fmt.Errorf("Invalid %s '%s': not a valid vote direction name", name, value)
 }
 
-// Validate a float
-// isFraction should be true for percentage inputs or false for unbounded percentage inputs
+// Validate a decimal value that the contracts store as an 18-decimal fixed-point integer, and return that integer.
+// isFraction should be true for values that must be between 0 and 1 (percentages expressed as fractions).
+// If rawEnabled is set, the value is taken as the already-scaled integer.
 func ValidateFloat(rawEnabled bool, name string, value string, isFraction bool, yes bool) (*big.Int, error) {
-	var floatValue float64
 	if rawEnabled {
 		val, err := ValidatePositiveWeiAmount(name, value)
 		if err != nil {
 			return nil, err
 		}
-		return val, nil
-	} else if isFraction {
+		return val.BigInt(), nil
+	}
+
+	var trueVal units.Wei
+	if isFraction {
 		val, err := ValidateFraction(name, value)
 		if err != nil {
 			return nil, err
 		}
-		floatValue = val
+		trueVal = val.ToWei()
 	} else {
-		val, err := strconv.ParseFloat(value, 64)
+		val, err := ValidateEthAmount(name, value)
 		if err != nil {
 			return nil, err
 		}
-		floatValue = val
+		trueVal = val.ToWei()
 	}
 
-	trueVal := math.EthToWei(floatValue)
 	fmt.Println("Your value will be multiplied by 10^18 to be used in the contracts, which results in:")
 	fmt.Println()
 	fmt.Printf("\t[%s]\n", trueVal.String())
 	fmt.Println()
-	if prompt.Declined(yes, "Please make sure this is what you want and does not have any floating-point errors.\n\nIs this result correct?") {
+	if prompt.Declined(yes, "Is this result correct?") {
 		value = prompt.Prompt("Please enter the wei amount:", "^[0-9]+$", "Invalid amount")
 		val, err := ValidatePositiveWeiAmount(name, value)
 		if err != nil {
 			return nil, err
 		}
-		return val, nil
+		return val.BigInt(), nil
 	}
-	return trueVal, nil
+	return trueVal.BigInt(), nil
 }

@@ -17,6 +17,7 @@ import (
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
+	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Provision Express Tickets task
@@ -27,7 +28,7 @@ type provisionExpress struct {
 	w              wallet.Wallet
 	rp             *rocketpool.RocketPool
 	d              *client.Client
-	gasThreshold   float64
+	gasThreshold   units.Gwei
 	disabled       bool
 	maxFee         *big.Int
 	maxPriorityFee *big.Int
@@ -57,7 +58,7 @@ func newProvisionExpressTickets(c *cli.Command, logger log.ColorLogger) (*provis
 
 	gas := loadAutoTxGas(cfg, &logger)
 	disabled := false
-	if gas.thresholdGwei == 0 {
+	if gas.threshold.IsZero() {
 		logger.Println("Automatic tx gas threshold is 0, disabling auto-provision.")
 		disabled = true
 	}
@@ -70,7 +71,7 @@ func newProvisionExpressTickets(c *cli.Command, logger log.ColorLogger) (*provis
 		w:              w,
 		rp:             rp,
 		d:              d,
-		gasThreshold:   gas.thresholdGwei,
+		gasThreshold:   gas.threshold,
 		disabled:       disabled,
 		maxFee:         gas.maxFee,
 		maxPriorityFee: gas.maxPriorityFee,
@@ -151,7 +152,7 @@ func (t *provisionExpress) provisionExpress(nodeAddress common.Address) error {
 	}
 
 	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, maxFee, t.gasLimit) {
+	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
 		return nil
 	}
 
