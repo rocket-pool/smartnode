@@ -42,12 +42,14 @@ if [ "$BEACON_NETWORK" = "mainnet" ]; then
     BESU_NETWORK="--network=mainnet"
     RETH_NETWORK="--chain mainnet"
     ERIGON_NETWORK="--chain mainnet"
+    ETHREX_NETWORK="--network mainnet"
 else
     GETH_NETWORK="--$BEACON_NETWORK"
     RP_NETHERMIND_NETWORK="$BEACON_NETWORK"
     BESU_NETWORK="--network=$BEACON_NETWORK"
     RETH_NETWORK="--chain $BEACON_NETWORK"
     ERIGON_NETWORK="--chain $BEACON_NETWORK"
+    ETHREX_NETWORK="--network $BEACON_NETWORK"
 fi
 
 
@@ -674,6 +676,105 @@ if [ "$CLIENT" = "erigon" ]; then
 
     if [ ! -z "$ERIGON_TORRENT_PORT" ]; then
         CMD="$CMD --torrent.port $ERIGON_TORRENT_PORT"
+    fi
+
+    exec ${CMD}
+
+fi
+
+# Ethrex startup
+if [ "$CLIENT" = "ethrex" ]; then
+
+    # Performance tuning for ARM systems
+    UNAME_VAL=$(uname -m)
+    if [ "$UNAME_VAL" = "arm64" ] || [ "$UNAME_VAL" = "aarch64" ]; then
+        if command -v taskset >/dev/null 2>&1 && command -v ionice >/dev/null 2>&1; then
+            define_perf_prefix
+        else
+            echo "taskset/ionice not available; skipping ARM performance tuning"
+        fi
+    fi
+
+    # Create the JWT secret
+    # Use -s so a zero-byte leftover is repaired on restart.
+    if [ ! -s "/secrets/jwtsecret" ]; then
+        echo -n "$(head -c 32 /dev/urandom | od -A n -t x1 | tr -d '[:space:]')" > /secrets/jwtsecret
+    fi
+
+    # Ethrex has no offline prune step.
+    if [ -f "/ethclient/prune.lock" ]; then
+        echo "Ethrex does not support offline pruning; removing stale prune.lock"
+        rm -f /ethclient/prune.lock
+    fi
+
+    if [ "$EC_PRUNING_MODE" = "archive" ]; then
+        echo "Ethrex does not support archive mode; aborting startup"
+        exit 1
+    fi
+
+    if [ -n "$CUSTOM_CHAIN_DIR" ] && [ -s "$CUSTOM_CHAIN_DIR/genesis.json" ]; then
+        ETHREX_NETWORK="--network $CUSTOM_CHAIN_DIR/genesis.json"
+    fi
+
+    ETHREX_P2P_PORT="${EC_P2P_PORT:-30303}"
+
+    CMD="$PERF_PREFIX /usr/local/bin/ethrex $ETHREX_NETWORK \
+        --datadir /ethclient/ethrex \
+        --syncmode snap \
+        --http.addr 0.0.0.0 \
+        --http.port ${EC_HTTP_PORT:-8545} \
+        --http.api eth,net,web3 \
+        --ws.enabled \
+        --ws.addr 0.0.0.0 \
+        --ws.port ${EC_WS_PORT:-8546} \
+        --authrpc.addr 0.0.0.0 \
+        --authrpc.port ${EC_ENGINE_PORT:-8551} \
+        --authrpc.jwtsecret /secrets/jwtsecret \
+        --p2p.addr 0.0.0.0 \
+        --p2p.port $ETHREX_P2P_PORT \
+        --discovery.port $ETHREX_P2P_PORT \
+        --log.color never"
+
+    if [ -n "$EXTERNAL_IP" ]; then
+        CMD="$CMD --nat.extip $EXTERNAL_IP"
+    fi
+
+    if [ -n "$EC_SUGGESTED_BLOCK_GAS_LIMIT" ]; then
+        CMD="$CMD --builder.gas-limit $EC_SUGGESTED_BLOCK_GAS_LIMIT"
+    fi
+
+    if [ "$EC_PRUNING_MODE" = "fullNode" ]; then
+        CMD="$CMD --history.chain all"
+    elif [ "$EC_PRUNING_MODE" = "historyExpiry" ]; then
+        CMD="$CMD --history.chain postmerge"
+    elif [ "$EC_PRUNING_MODE" = "rollingHistoryExpiry" ]; then
+        # Ethrex does not yet support dynamic rolling history expiry; backfill down to a
+        # fixed ~1-year cutoff block (2025-12-08/09) and bump periodically until rolling
+        # expiry lands upstream.
+        if [ "$BEACON_NETWORK" = "mainnet" ]; then
+            ETHREX_HISTORY_CUTOFF="23965000"
+        elif [ "$BEACON_NETWORK" = "hoodi" ]; then
+            ETHREX_HISTORY_CUTOFF="1790000"
+        else
+            ETHREX_HISTORY_CUTOFF="postmerge"
+        fi
+        CMD="$CMD --history.chain $ETHREX_HISTORY_CUTOFF"
+    fi
+
+    if [ -n "$EC_MAX_PEERS" ]; then
+        CMD="$CMD --p2p.target-peers $EC_MAX_PEERS"
+    fi
+
+    if [ -n "$EC_CACHE_SIZE" ] && [ "$EC_CACHE_SIZE" -gt 0 ] 2>/dev/null; then
+        CMD="$CMD --rocksdb.block-cache-size $((EC_CACHE_SIZE * 1048576))"
+    fi
+
+    if [ "$ENABLE_METRICS" = "true" ]; then
+        CMD="$CMD --metrics --metrics.addr 0.0.0.0 --metrics.port $EC_METRICS_PORT"
+    fi
+
+    if [ -n "$EC_ADDITIONAL_FLAGS" ]; then
+        CMD="$CMD $EC_ADDITIONAL_FLAGS"
     fi
 
     exec ${CMD}

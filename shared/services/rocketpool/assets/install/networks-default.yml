@@ -132,6 +132,7 @@ networks:
     beaconNetwork: hoodi
     commitBoostChainName: Hoodi
     clientTagSet: test
+    executionClients: [geth, nethermind, besu, reth, erigon]
     customChainConfigDir: devnet
     supportsMevBoost: false
     allowNonBlsWithdrawalCredentials: true
