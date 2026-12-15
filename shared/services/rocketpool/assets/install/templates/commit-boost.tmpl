@@ -8,6 +8,9 @@
 services:
   commit-boost:
     image: ${COMMIT_BOOST_IMAGE_TAG_OVERRIDE:-${COMMIT_BOOST_IMAGE_TAG_DEFAULT}}
+    {{- if .CommitBoost.GetContainerUser}}
+    user: "{{.CommitBoost.GetContainerUser}}"
+    {{- end}}
     container_name: {{.Smartnode.ProjectName}}_commit-boost
     logging:
       driver: json-file
@@ -19,6 +22,9 @@ services:
     volumes:
       - {{.RocketPoolDirectory}}/scripts:/setup:ro
       - {{.RocketPoolDirectory}}/runtime/cb_config.toml:/cb_config.toml:ro
+      {{- if .CommitBoost.HasDelegateKey}}
+      - {{.Smartnode.DataPath}}/commit-boost/delegate:/etc/commit-boost/delegate:ro
+      {{- end}}
     networks:
       - net
     environment:

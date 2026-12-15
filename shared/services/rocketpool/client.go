@@ -1398,6 +1398,20 @@ func (c *Client) deployTemplates(cfg *config.RocketPoolConfig, rocketpoolDir str
 	if cfg.EnableCommitBoost.Value == true && cfg.CommitBoost.Mode.Value.(cfgtypes.Mode) == cfgtypes.Mode_Local {
 		toDeploy = append(toDeploy, config.CommitBoostContainerName)
 
+		if cfg.CommitBoost.ImageNeedsDelegateKey() {
+			delegateDir, err := homedir.Expand(os.ExpandEnv(cfg.Smartnode.GetCommitBoostDelegatePath()))
+			if err != nil {
+				return []string{}, fmt.Errorf("could not expand Commit-Boost delegate key directory: %w", err)
+			}
+			created, err := cfg.CommitBoost.EnsureDelegateKey(delegateDir)
+			if err != nil {
+				return []string{}, fmt.Errorf("could not prepare Commit-Boost delegate key: %w", err)
+			}
+			if created {
+				fmt.Printf("Created Commit-Boost ePBS delegate key (%s) in %s\n", cfg.CommitBoost.GetDelegatePubkey(), delegateDir)
+			}
+		}
+
 		// Render the Commit-Boost PBS config file (cb_config.toml)
 		cbConfigTmpl := template.Template{
 			Src: filepath.Join(templatesFolder, config.CommitBoostConfigTemplate+".tmpl"),

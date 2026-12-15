@@ -62,6 +62,9 @@ type CommitBoostConfig struct {
 	// The URL of an external Commit-Boost client
 	ExternalUrl config.Parameter `yaml:"externalUrl"`
 
+	// Optional delegate public key for an external Commit-Boost v0.12.1+ client (ePBS auth_data)
+	ExternalDelegatePubkey config.Parameter `yaml:"externalDelegatePubkey,omitempty"`
+
 	// The Docker Hub tag for Commit-Boost
 	ContainerTag config.Parameter `yaml:"containerTag,omitempty"`
 
@@ -75,9 +78,10 @@ type CommitBoostConfig struct {
 	// Non-editable settings //
 	///////////////////////////
 
-	parentConfig *RocketPoolConfig                     `yaml:"-"`
-	relays       []config.MevRelay                     `yaml:"-"`
-	relayMap     map[config.MevRelayID]config.MevRelay `yaml:"-"`
+	parentConfig   *RocketPoolConfig                     `yaml:"-"`
+	relays         []config.MevRelay                     `yaml:"-"`
+	relayMap       map[config.MevRelayID]config.MevRelay `yaml:"-"`
+	delegatePubkey string                                `yaml:"-"`
 }
 
 // Generates a new Commit-Boost PBS service configuration
@@ -102,7 +106,7 @@ func NewCommitBoostConfig(cfg *RocketPoolConfig) *CommitBoostConfig {
 			Description:        "Choose whether to let the Smartnode manage your Commit-Boost instance (Locally Managed), or if you manage your own outside of the Smartnode stack (Externally Managed).",
 			Type:               config.ParameterType_Choice,
 			Default:            map[config.Network]interface{}{config.Network_All: config.Mode_Local},
-			AffectsContainers:  []config.ContainerID{config.ContainerID_CommitBoost},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_CommitBoost, config.ContainerID_Eth2, config.ContainerID_Validator},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
 			Options: []config.ParameterOption{{
@@ -161,7 +165,7 @@ func NewCommitBoostConfig(cfg *RocketPoolConfig) *CommitBoostConfig {
 			Description:        "The port that Commit-Boost should serve its API on.",
 			Type:               config.ParameterType_Uint16,
 			Default:            map[config.Network]interface{}{config.Network_All: uint16(18550)},
-			AffectsContainers:  []config.ContainerID{config.ContainerID_CommitBoost},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_CommitBoost, config.ContainerID_Eth2, config.ContainerID_Validator},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
 		},
@@ -182,7 +186,7 @@ func NewCommitBoostConfig(cfg *RocketPoolConfig) *CommitBoostConfig {
 			ID:                 "containerTag",
 			Name:               "Container Tag",
 			Description:        "The tag name of the Commit-Boost container you want to use.",
-			AffectsContainers:  []config.ContainerID{config.ContainerID_CommitBoost},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_CommitBoost, config.ContainerID_Validator},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: true,
 			Type:               config.ParameterType_String,
@@ -190,11 +194,23 @@ func NewCommitBoostConfig(cfg *RocketPoolConfig) *CommitBoostConfig {
 		},
 
 		ExternalUrl: config.Parameter{
-			ID:          "externalUrl",
-			Name:        "External URL",
-			Description: "The URL of the external Commit-Boost client or provider.",
-			Type:        config.ParameterType_String,
-			Default:     map[config.Network]interface{}{config.Network_All: ""},
+			ID:                "externalUrl",
+			Name:              "External URL",
+			Description:       "The URL of the external Commit-Boost client or provider.",
+			Type:              config.ParameterType_String,
+			Default:           map[config.Network]interface{}{config.Network_All: ""},
+			AffectsContainers: []config.ContainerID{config.ContainerID_Eth2, config.ContainerID_Validator},
+		},
+
+		ExternalDelegatePubkey: config.Parameter{
+			ID:                 "externalDelegatePubkey",
+			Name:               "External Delegate Pubkey",
+			Description:        "The 0x-prefixed BLS delegate public key logged by your external Commit-Boost v0.12.1+ instance at startup. Used as auth_data for ePBS validator builder requests (replaces direct ePBS builder URLs on supported clients). Leave blank if your external Commit-Boost does not use an ePBS delegate key.",
+			Type:               config.ParameterType_String,
+			Default:            map[config.Network]interface{}{config.Network_All: ""},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_Validator},
+			CanBeBlank:         true,
+			OverwriteOnUpgrade: false,
 		},
 	}
 }
@@ -221,6 +237,7 @@ func (cfg *CommitBoostConfig) GetParameters() []*config.Parameter {
 		&cfg.OpenRpcPort,
 		&cfg.ContainerTag,
 		&cfg.ExternalUrl,
+		&cfg.ExternalDelegatePubkey,
 	}
 }
 
