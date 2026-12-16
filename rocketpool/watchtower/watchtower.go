@@ -331,12 +331,23 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 		return nil, fmt.Errorf("error getting node account: %w", err)
 	}
 
-	// Every task shares these services and the watchtower gas policy
-	s, err := task.LoadServices(c, w, nodeAccount.Address)
+	eventLogInterval, err := cfg.GetEventLogInterval()
 	if err != nil {
 		return nil, err
 	}
-	s.Gas = wtutils.WatchtowerGas{Cfg: s.Cfg}
+
+	// Every task shares these services
+	s := task.Services{
+		Cmd:              c,
+		Cfg:              cfg,
+		Wallet:           w,
+		NodeAddress:      nodeAccount.Address,
+		RP:               rp,
+		BC:               bc,
+		Saturn2Deployed:  state.IsSaturn2Version(protocolVersion),
+		EventLogInterval: eventLogInterval,
+		Gas:              wtutils.WatchtowerGas{Cfg: cfg},
+	}
 
 	d := &watchtowerDaemon{
 		rp:              rp,

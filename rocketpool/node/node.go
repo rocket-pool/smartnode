@@ -377,19 +377,32 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 		d.stateProvider = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog)
 	}
 
-	// Every task shares these services and the auto-tx gas policy
-	s, err := task.LoadServices(c, w, nodeAccount.Address)
+	eventLogInterval, err := cfg.GetEventLogInterval()
 	if err != nil {
 		return nil, err
 	}
-	s.Docker, err = services.GetDocker(c)
+	docker, err := services.GetDocker(c)
 	if err != nil {
 		return nil, err
 	}
-	s.Gas = rpgas.LoadAutoTxGas(cfg, rp, updateLog)
-	s.HdWallet, err = services.GetHdWallet(c)
+	hdWallet, err := services.GetHdWallet(c)
 	if err != nil {
 		return nil, err
+	}
+
+	// Every task shares these services
+	s := task.Services{
+		Cmd:              c,
+		Cfg:              cfg,
+		Wallet:           w,
+		NodeAddress:      nodeAccount.Address,
+		RP:               rp,
+		BC:               bc,
+		Saturn2Deployed:  state.IsSaturn2Version(protocolVersion),
+		EventLogInterval: eventLogInterval,
+		Docker:           docker,
+		HdWallet:         hdWallet,
+		Gas:              rpgas.LoadAutoTxGas(cfg, rp, updateLog),
 	}
 
 	// Make the tasks, in the order they run, and drop the disabled ones
