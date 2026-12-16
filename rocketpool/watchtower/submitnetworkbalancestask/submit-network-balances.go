@@ -209,7 +209,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Log
 	logger.Println("Checking for network balance checkpoint...")
-	slotNumber, targetSlotTime, targetBlockHeader, validTarget, err := utils.FindNextSubmissionTarget(t.RP, eth2Config, t.BC, t.EC, lastSubmissionBlock, referenceTimestamp, submissionIntervalInSeconds)
+	slotNumber, targetSlotTime, targetBlockHeader, validTarget, err := utils.FindNextSubmissionTarget(t.RP, eth2Config, t.BC, t.RP.Client, lastSubmissionBlock, referenceTimestamp, submissionIntervalInSeconds)
 	if err != nil {
 		return err
 	}

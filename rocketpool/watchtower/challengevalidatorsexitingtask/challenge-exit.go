@@ -142,7 +142,7 @@ func (t *Task) challengeValidatorsExiting(state *state.NetworkStateIndex) error 
 		}
 		if bundled {
 			logger.Printlnf("Exit challenge bundle included: %s", tx.Hash())
-		} else if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.EC, &logger); err != nil {
+		} else if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger); err != nil {
 			return err
 		}
 
@@ -177,7 +177,7 @@ func (t *Task) submitExitChallenges(exitChallenges []megapool.ExitChallenge, opt
 	}
 	submitLocally := func(reason string) (*gethtypes.Transaction, bool, error) {
 		logger.Printlnf("%s; submitting the exit challenge through the local execution client", reason)
-		if err := t.EC.SendTransaction(parent, tx); err != nil {
+		if err := t.RP.Client.SendTransaction(parent, tx); err != nil {
 			return nil, false, err
 		}
 		return tx, false, nil
@@ -189,7 +189,7 @@ func (t *Task) submitExitChallenges(exitChallenges []megapool.ExitChallenge, opt
 	}
 
 	logger.Printlnf("Submitting exit challenge transaction %s as a private bundle...", tx.Hash())
-	included, err := flashbots.SubmitBundleAndWait(ctx, nil, t.EC, relayURL, []*gethtypes.Transaction{tx}, flashbots.DefaultBundleBlockCount)
+	included, err := flashbots.SubmitBundleAndWait(ctx, nil, t.RP.Client, relayURL, []*gethtypes.Transaction{tx}, flashbots.DefaultBundleBlockCount)
 	if err != nil {
 		if errors.Is(err, flashbots.ErrRelayUnavailable) {
 			return submitLocally(flashbots.ErrRelayUnavailable.Error())
@@ -201,7 +201,7 @@ func (t *Task) submitExitChallenges(exitChallenges []megapool.ExitChallenge, opt
 	}
 
 	// Bundle inclusion checks receipt availability; also require successful execution.
-	receipt, err := t.EC.TransactionReceipt(ctx, tx.Hash())
+	receipt, err := t.RP.Client.TransactionReceipt(ctx, tx.Hash())
 	if err != nil {
 		return nil, false, fmt.Errorf("error checking exit challenge receipt: %w", err)
 	}

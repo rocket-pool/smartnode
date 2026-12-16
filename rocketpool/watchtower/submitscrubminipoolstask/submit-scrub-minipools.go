@@ -299,7 +299,7 @@ func (t *Task) getEth1SearchArtifacts(state *state.NetworkStateIndex) error {
 		offset = stateBlockNumber // Deal with chains that are younger than the look-behind interval
 	}
 	targetBlockNumber := big.NewInt(0).Sub(stateBlockNumber, offset)
-	targetBlock, err := t.EC.HeaderByNumber(context.Background(), targetBlockNumber)
+	targetBlock, err := t.RP.Client.HeaderByNumber(context.Background(), targetBlockNumber)
 	if err != nil {
 		return fmt.Errorf("error getting header for EL block %d: %w", targetBlockNumber, err)
 	}

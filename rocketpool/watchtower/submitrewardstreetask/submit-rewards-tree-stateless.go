@@ -148,7 +148,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	elBlockNumber := snapshotEnd.ExecutionBlock
 
 	// Get the number of the EL block matching the CL snapshot block
-	snapshotElBlockHeader, err := t.EC.HeaderByNumber(context.Background(), big.NewInt(int64(elBlockNumber)))
+	snapshotElBlockHeader, err := t.RP.Client.HeaderByNumber(context.Background(), big.NewInt(int64(elBlockNumber)))
 	if err != nil {
 		return err
 	}
@@ -477,7 +477,7 @@ func (t *Task) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex)
 		}
 
 		// Gloas blocks only commit to the EL block hash, so the number has to be resolved
-		elBlockNumber, hasElBlock, err := beacon.ResolveExecutionBlockNumber(context.Background(), t.EC, block)
+		elBlockNumber, hasElBlock, err := beacon.ResolveExecutionBlockNumber(context.Background(), t.RP.Client, block)
 		if err != nil {
 			return nil, err
 		}

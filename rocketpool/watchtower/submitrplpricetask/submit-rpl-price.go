@@ -420,7 +420,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// If the node participated in consensus, find the next submission target
 		var targetBlockHeader *types.Header
 		var validTarget bool
-		_, nextSubmissionTime, targetBlockHeader, validTarget, err = utils.FindNextSubmissionTarget(t.RP, eth2Config, t.BC, t.EC, lastSubmissionBlock, referenceTimestamp, submissionIntervalInSeconds)
+		_, nextSubmissionTime, targetBlockHeader, validTarget, err = utils.FindNextSubmissionTarget(t.RP, eth2Config, t.BC, t.RP.Client, lastSubmissionBlock, referenceTimestamp, submissionIntervalInSeconds)
 		if err != nil {
 			return err
 		}
@@ -685,12 +685,12 @@ func (t *Task) submitOptimismPrice() error {
 	}
 
 	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.EC, t.EC, t.EC)
+	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.RP.Client, t.RP.Client, t.RP.Client)
 	priceMessenger := rocketpool.Contract{
 		Contract: priceMessengerContract,
 		Address:  &addr,
 		ABI:      &parsed,
-		Client:   t.EC,
+		Client:   t.RP.Client,
 	}
 
 	// Check if the rate is stale
@@ -729,7 +729,7 @@ func (t *Task) submitOptimismPrice() error {
 	}
 
 	// Get current block number
-	blockNumber, err := t.EC.BlockNumber(context.Background())
+	blockNumber, err := t.RP.Client.BlockNumber(context.Background())
 	if err != nil {
 		return fmt.Errorf("Failed to get block number: %q", err)
 	}
@@ -800,12 +800,12 @@ func (t *Task) submitPolygonPrice() error {
 	}
 
 	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.EC, t.EC, t.EC)
+	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.RP.Client, t.RP.Client, t.RP.Client)
 	priceMessenger := rocketpool.Contract{
 		Contract: priceMessengerContract,
 		Address:  &addr,
 		ABI:      &parsed,
-		Client:   t.EC,
+		Client:   t.RP.Client,
 	}
 
 	// Check if the rate is stale
@@ -844,7 +844,7 @@ func (t *Task) submitPolygonPrice() error {
 	}
 
 	// Get current block number
-	blockNumber, err := t.EC.BlockNumber(context.Background())
+	blockNumber, err := t.RP.Client.BlockNumber(context.Background())
 	if err != nil {
 		return fmt.Errorf("Failed to get block number: %q", err)
 	}
@@ -913,12 +913,12 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 	}
 
 	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.EC, t.EC, t.EC)
+	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.RP.Client, t.RP.Client, t.RP.Client)
 	priceMessenger := rocketpool.Contract{
 		Contract: priceMessengerContract,
 		Address:  &addr,
 		ABI:      &parsed,
-		Client:   t.EC,
+		Client:   t.RP.Client,
 	}
 
 	// Check if the rate is stale
@@ -957,7 +957,7 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 	}
 
 	// Get current block number
-	blockNumber, err := t.EC.BlockNumber(context.Background())
+	blockNumber, err := t.RP.Client.BlockNumber(context.Background())
 	if err != nil {
 		return fmt.Errorf("Failed to get block number: %q", err)
 	}
@@ -1053,12 +1053,12 @@ func (t *Task) submitZkSyncEraPrice() error {
 	}
 
 	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.EC, t.EC, t.EC)
+	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.RP.Client, t.RP.Client, t.RP.Client)
 	priceMessenger := rocketpool.Contract{
 		Contract: priceMessengerContract,
 		Address:  &addr,
 		ABI:      &parsed,
-		Client:   t.EC,
+		Client:   t.RP.Client,
 	}
 
 	// Check if the rate is stale
@@ -1097,7 +1097,7 @@ func (t *Task) submitZkSyncEraPrice() error {
 	}
 
 	// Get current block number
-	blockNumber, err := t.EC.BlockNumber(context.Background())
+	blockNumber, err := t.RP.Client.BlockNumber(context.Background())
 	if err != nil {
 		return fmt.Errorf("Failed to get block number: %q", err)
 	}
@@ -1187,12 +1187,12 @@ func (t *Task) submitBasePrice() error {
 	}
 
 	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.EC, t.EC, t.EC)
+	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.RP.Client, t.RP.Client, t.RP.Client)
 	priceMessenger := rocketpool.Contract{
 		Contract: priceMessengerContract,
 		Address:  &addr,
 		ABI:      &parsed,
-		Client:   t.EC,
+		Client:   t.RP.Client,
 	}
 
 	// Check if the rate is stale
@@ -1231,7 +1231,7 @@ func (t *Task) submitBasePrice() error {
 	}
 
 	// Get current block number
-	blockNumber, err := t.EC.BlockNumber(context.Background())
+	blockNumber, err := t.RP.Client.BlockNumber(context.Background())
 	if err != nil {
 		return fmt.Errorf("Failed to get block number: %q", err)
 	}
@@ -1302,12 +1302,12 @@ func (t *Task) submitScrollPrice() error {
 	}
 
 	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.EC, t.EC, t.EC)
+	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.RP.Client, t.RP.Client, t.RP.Client)
 	priceMessenger := rocketpool.Contract{
 		Contract: priceMessengerContract,
 		Address:  &addr,
 		ABI:      &parsed,
-		Client:   t.EC,
+		Client:   t.RP.Client,
 	}
 
 	// Check if the rate is stale
@@ -1346,7 +1346,7 @@ func (t *Task) submitScrollPrice() error {
 	}
 
 	// Get current block number
-	blockNumber, err := t.EC.BlockNumber(context.Background())
+	blockNumber, err := t.RP.Client.BlockNumber(context.Background())
 	if err != nil {
 		return fmt.Errorf("Failed to get block number: %q", err)
 	}
@@ -1362,12 +1362,12 @@ func (t *Task) submitScrollPrice() error {
 		if err != nil {
 			return fmt.Errorf("Failed decoding Scroll fee estimator ABI: %q", err)
 		}
-		l2FeeEstimatorContract := bind.NewBoundContract(l2GasEstimatorAddr, feeEstimatorParsed, t.EC, t.EC, t.EC)
+		l2FeeEstimatorContract := bind.NewBoundContract(l2GasEstimatorAddr, feeEstimatorParsed, t.RP.Client, t.RP.Client, t.RP.Client)
 		l2FeeEstimator := rocketpool.Contract{
 			Contract: l2FeeEstimatorContract,
 			Address:  &addr,
 			ABI:      &feeEstimatorParsed,
-			Client:   t.EC,
+			Client:   t.RP.Client,
 		}
 		// Set a fixed gas limit a bit above the estimated 85,283
 		l2GasLimit := big.NewInt(90000)

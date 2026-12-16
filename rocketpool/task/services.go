@@ -17,7 +17,6 @@ type Services struct {
 	Wallet wallet.Wallet
 	RP     *rocketpool.RocketPool
 	BC     beacon.Client
-	EC     rocketpool.ExecutionClient
 }
 
 // LoadServices gets the shared services a task needs.
@@ -38,9 +37,5 @@ func LoadServices(c *cli.Command) (Services, error) {
 	if err != nil {
 		return Services{}, err
 	}
-	ec, err := services.GetEthClient(c)
-	if err != nil {
-		return Services{}, err
-	}
-	return Services{Cfg: cfg, Wallet: w, RP: rp, BC: bc, EC: ec}, nil
+	return Services{Cfg: cfg, Wallet: w, RP: rp, BC: bc}, nil
 }

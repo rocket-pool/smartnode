@@ -135,7 +135,7 @@ func (t *Task) generateRewardsTree(index uint64) {
 	logger.Printlnf("%s Found snapshot event: Beacon block %s, execution block %s", generationPrefix, rewardsEvent.ConsensusBlock.String(), rewardsEvent.ExecutionBlock.String())
 
 	// Get the EL block
-	elBlockHeader, err := t.EC.HeaderByNumber(context.Background(), rewardsEvent.ExecutionBlock)
+	elBlockHeader, err := t.RP.Client.HeaderByNumber(context.Background(), rewardsEvent.ExecutionBlock)
 	if err != nil {
 		t.handleError(fmt.Errorf("%s Error getting execution block: %w", generationPrefix, err))
 		return

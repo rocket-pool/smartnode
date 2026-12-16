@@ -174,7 +174,7 @@ func TestSubmitExitChallengesBundle(t *testing.T) {
 				{Megapool: common.Address{3}, ValidatorIds: []uint32{0, 10}},
 				{Megapool: common.Address{4}, ValidatorIds: []uint32{20}},
 			}
-			task := &Task{Services: rptask.Services{Cfg: cfg, RP: rp, EC: local}}
+			task := &Task{Services: rptask.Services{Cfg: cfg, RP: rp}}
 			tx, bundled, err := task.submitExitChallenges(batch, opts)
 			if test.wantError == "" {
 				if err != nil {
