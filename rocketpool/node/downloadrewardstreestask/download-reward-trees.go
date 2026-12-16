@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -22,20 +21,17 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create manage fee recipient task
 const downloadRewardsTreesColor = color.FgGreen
 
 var logger = log.NewColorLogger(downloadRewardsTreesColor)
 
-func (d *Task) Init(_ *cli.Command) error {
-	return nil
-}
-
-// Disabled reports whether the user opted out of downloading rewards files
-func (d *Task) Disabled() bool {
-	return d.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Download
+// New returns nil unless the user chose to download rewards files.
+func New(s *task.Services) task.Task {
+	if s.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Download {
+		return nil
+	}
+	return &Task{Services: *s}
 }
 
 // Manage fee recipient

@@ -17,8 +17,7 @@ import (
 )
 
 // Services are what the daemon gives every task. Tasks embed them; the daemon
-// loads them once with LoadServices, sets them on each task it builds, and then
-// calls Init.
+// loads them once with LoadServices and passes them to each task's New.
 type Services struct {
 	Cmd    *cli.Command
 	Cfg    *config.RocketPoolConfig

@@ -346,28 +346,23 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 		stateManager:    state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog),
 
 		tasks: []watchtowerTask{
-			{Task: &generaterewardstreetask.Task{Services: s}},
-			{Task: &respondchallengestask.Task{Services: s}, odaoOnly: true},
-			{Task: &challengevalidatorsexitingtask.Task{Services: s}, odaoOnly: true, needsState: true},
-			{Task: &dissolvetimedoutmegapoolvalidatorstask.Task{Services: s}, odaoOnly: true, needsState: true},
-			{Task: &dissolveinvalidcredentialstask.Task{Services: s}, odaoOnly: true, needsState: true},
-			{Task: &submitnetworkbalancestask.Task{Services: s}, odaoOnly: true, needsState: true},
-			{Task: &submitrewardstreetask.Task{Services: s}, needsState: true},
-			{Task: &submitrplpricetask.Task{Services: s}, odaoOnly: true, needsState: true},
-			{Task: &dissolvetimedoutminipoolstask.Task{Services: s}, odaoOnly: true, needsState: true},
-			{Task: &finalizepdaoproposalstask.Task{Services: s}, odaoOnly: true, needsState: true},
-			{Task: &submitscrubminipoolstask.Task{Services: s, Collector: scrubCollector}, odaoOnly: true, needsState: true},
-			{Task: &checksolomigrationstask.Task{Services: s, Collector: soloMigrationCollector}, odaoOnly: true, needsState: true},
+			{Task: generaterewardstreetask.New(&s)},
+			{Task: respondchallengestask.New(&s), odaoOnly: true},
+			{Task: challengevalidatorsexitingtask.New(&s), odaoOnly: true, needsState: true},
+			{Task: dissolvetimedoutmegapoolvalidatorstask.New(&s), odaoOnly: true, needsState: true},
+			{Task: dissolveinvalidcredentialstask.New(&s), odaoOnly: true, needsState: true},
+			{Task: submitnetworkbalancestask.New(&s), odaoOnly: true, needsState: true},
+			{Task: submitrewardstreetask.New(&s), needsState: true},
+			{Task: submitrplpricetask.New(&s), odaoOnly: true, needsState: true},
+			{Task: dissolvetimedoutminipoolstask.New(&s), odaoOnly: true, needsState: true},
+			{Task: finalizepdaoproposalstask.New(&s), odaoOnly: true, needsState: true},
+			{Task: submitscrubminipoolstask.New(&s, scrubCollector), odaoOnly: true, needsState: true},
+			{Task: checksolomigrationstask.New(&s, soloMigrationCollector), odaoOnly: true, needsState: true},
 		},
 	}
 
-	// Initialize tasks
-	for _, t := range d.tasks {
-		if err := t.Init(c); err != nil {
-			return nil, err
-		}
-	}
-	d.tasks = slices.DeleteFunc(d.tasks, func(t watchtowerTask) bool { return task.IsDisabled(t.Task) })
+	// Drop the disabled tasks
+	d.tasks = slices.DeleteFunc(d.tasks, func(t watchtowerTask) bool { return t.Task == nil })
 
 	fmt.Printf("Protocol version: %s\n", protocolVersion)
 	return d, nil

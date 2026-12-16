@@ -5,7 +5,6 @@ import (
 	"math/big"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -26,39 +25,34 @@ import (
 // Distribute minipools task
 type Task struct {
 	distributeThreshold units.Wei
-	disabled            bool
 	eight               units.Wei
 
 	task.Services
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create distribute minipools task
 const distributeMinipoolsColor = color.FgHiGreen
 
 var logger = log.NewColorLogger(distributeMinipoolsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	t.eight = units.NewEth(8).ToWei()
+// New returns nil when auto-distribute is off.
+func New(s *task.Services) task.Task {
+	t := &Task{Services: *s, eight: units.NewEth(8).ToWei()}
 	t.distributeThreshold = t.Cfg.Smartnode.GetDistributeThreshold().ToWei()
 	if t.Cfg.Smartnode.GetAutoTxGasThreshold().IsZero() {
 		logger.Println("Automatic tx gas threshold is 0, disabling auto-distribute.")
-		t.disabled = true
-	} else if t.distributeThreshold.Cmp(t.eight) >= 0 {
+		return nil
+	}
+	if t.distributeThreshold.IsZero() {
+		logger.Println("Auto-distribute threshold is 0, disabling auto-distribute.")
+		return nil
+	}
+	if t.distributeThreshold.Cmp(t.eight) >= 0 {
 		logger.Printlnf("WARNING: Auto-distribute threshold is more than 8 ETH (%s ETH), reducing to 7.5 ETH for safety", t.distributeThreshold.ToEth())
 		t.distributeThreshold = units.NewMilliEth(7500).ToWei()
-	} else if t.distributeThreshold.IsZero() {
-		logger.Println("Auto-distribute threshold is 0, disabling auto-distribute.")
-		t.disabled = true
 	}
-	return nil
-}
-
-// Disabled implements task.Disabler
-func (t *Task) Disabled() bool {
-	return t.disabled
+	return t
 }
 
 // Distribute minipools

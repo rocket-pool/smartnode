@@ -5,7 +5,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
@@ -21,15 +20,13 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create finalize PDAO proposals task
 const finalizePdaoProposalsColor = color.FgMagenta
 
 var logger = log.NewColorLogger(finalizePdaoProposalsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Dissolve timed out minipools

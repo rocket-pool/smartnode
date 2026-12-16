@@ -7,7 +7,6 @@ import (
 	"math/big"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -49,34 +48,25 @@ const (
 
 // Validate prestaked validators task
 type Task struct {
-	disabled bool
-
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 // Create validate prestaked validators task
 const validatePrestakedValidatorsColor = color.FgWhite
 
 var logger = log.NewColorLogger(validatePrestakedValidatorsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	if !t.Saturn2Deployed {
-		t.disabled = true
+// New returns nil before Saturn 2, or when the enforcer role is off.
+func New(s *task.Services) task.Task {
+	if !s.Saturn2Deployed {
 		return nil
 	}
-	if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
+	if !s.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
 		logger.Println("Skipping checks on prestaked megapool validators as the enforcer role is not enabled")
-		t.disabled = true
+		return nil
 	}
-	return nil
-}
-
-// Disabled implements task.Disabler
-func (t *Task) Disabled() bool {
-	return t.disabled
+	return &Task{Services: *s}
 }
 
 // Check prestaked validators, challenge invalid deposit signatures, and dissolve

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -30,16 +29,13 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create distribute minipools task
 const setUseLatestDelegateColor = color.FgBlue
 
 var logger = log.NewColorLogger(setUseLatestDelegateColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	t.startTime = time.Now()
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s, startTime: time.Now()}
 }
 
 // Distribute minipools

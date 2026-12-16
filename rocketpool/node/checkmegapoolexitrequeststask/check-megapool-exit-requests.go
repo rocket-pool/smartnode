@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -34,32 +33,23 @@ const megapoolExitRetryInterval = 24 * time.Hour
 // Check megapool exit requests task
 type Task struct {
 	intervalSize *big.Int
-	disabled     bool
 
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 // Create check megapool exit requests task
 const checkMegapoolExitRequestsColor = color.FgCyan
 
 var logger = log.NewColorLogger(checkMegapoolExitRequestsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	if !t.Saturn2Deployed {
+// New returns nil before Saturn 2.
+func New(s *task.Services) task.Task {
+	if !s.Saturn2Deployed {
 		logger.Println("Saturn 2 is not deployed, disabling the megapool exit requests check.")
-		t.disabled = true
 		return nil
 	}
-	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
-	return nil
-}
-
-// Disabled implements task.Disabler
-func (t *Task) Disabled() bool {
-	return t.disabled
+	return &Task{Services: *s, intervalSize: big.NewInt(int64(s.EventLogInterval))}
 }
 
 // Check for megapool validators that did not respond to an exit request

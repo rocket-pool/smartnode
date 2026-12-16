@@ -9,7 +9,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
@@ -66,8 +65,6 @@ type Task struct {
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 // liveRewardSplitCalculator calls the on-chain megapool contract.
 type liveRewardSplitCalculator struct {
@@ -161,9 +158,8 @@ const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	t.storage = t.RP.RocketStorage
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s, storage: s.RP.RocketStorage}
 }
 
 // Submit network balances

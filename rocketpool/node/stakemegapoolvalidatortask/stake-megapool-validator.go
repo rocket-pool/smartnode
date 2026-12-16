@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -110,15 +109,13 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create stake megapool validator task
 const stakeMegapoolValidatorColor = color.FgHiBlue
 
 var logger = log.NewColorLogger(stakeMegapoolValidatorColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Prestake megapool validator

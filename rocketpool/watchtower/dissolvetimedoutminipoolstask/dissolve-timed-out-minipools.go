@@ -7,7 +7,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 
@@ -28,15 +27,13 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create dissolve timed out minipools task
 const dissolveTimedOutMinipoolsColor = color.FgMagenta
 
 var logger = log.NewColorLogger(dissolveTimedOutMinipoolsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Dissolve timed out minipools

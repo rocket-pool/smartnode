@@ -11,7 +11,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
@@ -35,8 +34,6 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create generate rewards Merkle Tree task
 const generateRewardsTreeColor = color.FgHiCyan
 
@@ -46,8 +43,8 @@ const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Check for generation requests

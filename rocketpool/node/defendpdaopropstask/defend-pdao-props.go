@@ -7,7 +7,6 @@ import (
 	"time"
 
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
@@ -41,18 +40,16 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 const defendPdaoPropsColor = color.FgYellow
 
 var logger = log.NewColorLogger(defendPdaoPropsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
+func New(s *task.Services) task.Task {
+	t := &Task{Services: *s, intervalSize: big.NewInt(int64(s.EventLogInterval))}
 	// Challenge responses go out whatever the gas price. The node daemon's
 	// policy is always an AutoTxGas.
 	t.Gas = t.Gas.(rpgas.AutoTxGas).BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
-	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
-	return nil
+	return t
 }
 
 // Defend pDAO proposals

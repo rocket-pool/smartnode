@@ -6,7 +6,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/collectors"
 
@@ -28,16 +27,12 @@ const (
 )
 
 type Task struct {
-
-	// Collector receives the task's metrics; set by the daemon before Init
-	Collector *collectors.SoloMigrationCollector
+	collector *collectors.SoloMigrationCollector
 	running   task.Guard
 
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 // Create check solo migrations task
 const checkSoloMigrationsColor = color.FgCyan
@@ -51,8 +46,8 @@ const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services, collector *collectors.SoloMigrationCollector) task.Task {
+	return &Task{Services: *s, collector: collector}
 }
 
 // Start the solo migration checking thread
@@ -178,23 +173,23 @@ func (t *Task) checkSoloMigrations(state *state.NetworkStateIndex) error {
 	}
 
 	// Update the metrics collector
-	if t.Collector != nil {
-		t.Collector.UpdateLock.Lock()
-		defer t.Collector.UpdateLock.Unlock()
+	if t.collector != nil {
+		t.collector.UpdateLock.Lock()
+		defer t.collector.UpdateLock.Unlock()
 
 		// Get the time of the state's EL block
 		genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
 		secondsSinceGenesis := time.Duration(state.BeaconSlotNumber*state.BeaconConfig.SecondsPerSlot) * time.Second
 		stateBlockTime := genesisTime.Add(secondsSinceGenesis)
 
-		t.Collector.LatestBlockTime = float64(stateBlockTime.Unix())
-		t.Collector.TotalMinipools = totalCount
+		t.collector.LatestBlockTime = float64(stateBlockTime.Unix())
+		t.collector.TotalMinipools = totalCount
 
-		t.Collector.DoesntExist = doesntExistCount
-		t.Collector.InvalidState = invalidStateCount
-		t.Collector.TimedOut = timedOutCount
-		t.Collector.InvalidCredentials = invalidCredentialsCount
-		t.Collector.BalanceTooLow = balanceTooLowCount
+		t.collector.DoesntExist = doesntExistCount
+		t.collector.InvalidState = invalidStateCount
+		t.collector.TimedOut = timedOutCount
+		t.collector.InvalidCredentials = invalidCredentialsCount
+		t.collector.BalanceTooLow = balanceTooLowCount
 	}
 
 	return nil

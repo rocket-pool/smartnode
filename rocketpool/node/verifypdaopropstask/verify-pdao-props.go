@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -62,7 +61,6 @@ type challengeArtifactChecker interface {
 }
 
 type Task struct {
-	disabled            bool
 	propMgr             *proposals.ProposalManager
 	lastScannedBlock    *big.Int
 	validPropCache      map[uint64]bool
@@ -75,28 +73,21 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 const verifyPdaoPropsColor = color.FgYellow
 
 var logger = log.NewColorLogger(verifyPdaoPropsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	// Make sure the user opted into this duty
-	if !t.Cfg.Smartnode.VerifyProposals.Value.(bool) {
-		t.disabled = true
+// New returns nil unless the user opted into verifying proposals.
+func New(s *task.Services) task.Task {
+	if !s.Cfg.Smartnode.VerifyProposals.Value.(bool) {
 		return nil
 	}
-
-	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
-	t.validPropCache = map[uint64]bool{}
-	t.rootSubmissionCache = map[uint64]map[uint64]*protocol.RootSubmitted{}
-	return nil
-}
-
-// Disabled implements task.Disabler
-func (t *Task) Disabled() bool {
-	return t.disabled
+	return &Task{
+		Services:            *s,
+		intervalSize:        big.NewInt(int64(s.EventLogInterval)),
+		validPropCache:      map[uint64]bool{},
+		rootSubmissionCache: map[uint64]map[uint64]*protocol.RootSubmitted{},
+	}
 }
 
 // liveProposalNodeGetter uses on-chain calls to fetch proposal tree nodes.

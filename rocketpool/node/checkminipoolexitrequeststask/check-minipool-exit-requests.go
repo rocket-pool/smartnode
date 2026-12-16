@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -42,32 +41,23 @@ type didNotExitValidator struct {
 // Check minipool exit requests task
 type Task struct {
 	intervalSize *big.Int
-	disabled     bool
 
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 // Create check minipool exit requests task
 const checkMinipoolExitRequestsColor = color.FgHiCyan
 
 var logger = log.NewColorLogger(checkMinipoolExitRequestsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	if !t.Saturn2Deployed {
+// New returns nil before Saturn 2.
+func New(s *task.Services) task.Task {
+	if !s.Saturn2Deployed {
 		logger.Println("Saturn 2 is not deployed, disabling the minipool exit requests check.")
-		t.disabled = true
 		return nil
 	}
-	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
-	return nil
-}
-
-// Disabled implements task.Disabler
-func (t *Task) Disabled() bool {
-	return t.disabled
+	return &Task{Services: *s, intervalSize: big.NewInt(int64(s.EventLogInterval))}
 }
 
 // Check for minipool validators that did not respond to an exit request

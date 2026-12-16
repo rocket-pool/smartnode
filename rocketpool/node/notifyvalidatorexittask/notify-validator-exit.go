@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -27,15 +26,13 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create notify validator exit task
 const notifyValidatorExitColor = color.FgHiYellow
 
 var logger = log.NewColorLogger(notifyValidatorExitColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Prestake megapool validator

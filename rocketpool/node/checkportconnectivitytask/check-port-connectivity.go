@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -60,30 +59,32 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create check port connectivity task
 const checkPortConnectivityColor = color.FgHiYellow
 
 var logger = log.NewColorLogger(checkPortConnectivityColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	// Assume ports are open at startup to avoid spurious alerts on first cycle
-	t.wasEth1PortOpen = true
-	t.wasBeaconP2POpen = true
-
-	// Default implementations
-	t.getPublicIP = getPublicIP
-	t.isPortReachableNATReflection = isPortReachableNATReflection
-	t.isPortReachableExternalService = isPortReachableExternalService
-	t.alertEth1P2PPortNotOpen = alerting.AlertEth1P2PPortNotOpen
-	t.alertBeaconP2PPortNotOpen = alerting.AlertBeaconP2PPortNotOpen
-	return nil
+// New returns nil when port connectivity alerts are off.
+func New(s *task.Services) task.Task {
+	if disabled(s.Cfg) {
+		return nil
+	}
+	return &Task{
+		Services: *s,
+		// Assume ports are open at startup to avoid spurious alerts on first cycle
+		wasEth1PortOpen:                true,
+		wasBeaconP2POpen:               true,
+		getPublicIP:                    getPublicIP,
+		isPortReachableNATReflection:   isPortReachableNATReflection,
+		isPortReachableExternalService: isPortReachableExternalService,
+		alertEth1P2PPortNotOpen:        alerting.AlertEth1P2PPortNotOpen,
+		alertBeaconP2PPortNotOpen:      alerting.AlertBeaconP2PPortNotOpen,
+	}
 }
 
-// Disabled reports whether port connectivity alerts are turned off
-func (t *Task) Disabled() bool {
-	return t.Cfg.Alertmanager.EnableAlerting.Value != true || t.Cfg.Alertmanager.AlertEnabled_PortConnectivityCheck.Value != true
+// disabled reports whether port connectivity alerts are turned off
+func disabled(c *cfg.RocketPoolConfig) bool {
+	return c.Alertmanager.EnableAlerting.Value != true || c.Alertmanager.AlertEnabled_PortConnectivityCheck.Value != true
 }
 
 // Check whether the configured execution/consensus client P2P ports are

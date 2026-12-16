@@ -85,7 +85,7 @@ func TestCheckPortConnectivity_Run(t *testing.T) {
 			}
 
 			// The daemon only runs enabled tasks
-			if !task.Disabled() {
+			if !disabled(config) {
 				if err := task.Run(nil); err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}

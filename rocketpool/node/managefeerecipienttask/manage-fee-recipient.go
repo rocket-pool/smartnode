@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -28,18 +27,17 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create manage fee recipient task
 const manageFeeRecipientColor = color.FgHiCyan
 
 var logger = log.NewColorLogger(manageFeeRecipientColor)
 
-func (m *Task) Init(c *cli.Command) error {
+func New(s *task.Services) task.Task {
+	m := &Task{Services: *s}
 	// Fee recipient management targets the real node address, even in observe mode
 	m.Wallet = m.HdWallet
 	m.stateManager = state.NewNetworkStateManager(m.RP, m.Cfg.Smartnode.GetStateManagerContracts(), m.BC, &logger)
-	return nil
+	return m
 }
 
 // Manage fee recipient

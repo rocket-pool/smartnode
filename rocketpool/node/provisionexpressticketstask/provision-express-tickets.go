@@ -2,7 +2,6 @@ package provisionexpressticketstask
 
 import (
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -17,30 +16,22 @@ import (
 
 // Provision Express Tickets task
 type Task struct {
-	disabled bool
-
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 // Create provision express tickets task
 const provisionExpressTicketsColor = color.FgMagenta
 
 var logger = log.NewColorLogger(provisionExpressTicketsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	if t.Cfg.Smartnode.GetAutoTxGasThreshold().IsZero() {
+// New returns nil when auto-provision is off.
+func New(s *task.Services) task.Task {
+	if s.Cfg.Smartnode.GetAutoTxGasThreshold().IsZero() {
 		logger.Println("Automatic tx gas threshold is 0, disabling auto-provision.")
-		t.disabled = true
+		return nil
 	}
-	return nil
-}
-
-// Disabled implements task.Disabler
-func (t *Task) Disabled() bool {
-	return t.disabled
+	return &Task{Services: *s}
 }
 
 // Provision Express tickets

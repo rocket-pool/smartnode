@@ -397,32 +397,27 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 	}
 	s.NodeAddress = account.Address
 
-	// Initialize tasks, in the order they run
+	// Make the tasks, in the order they run, and drop the disabled ones
 	d.tasks = []task.Task{
-		&managefeerecipienttask.Task{Services: s},
-		&defendchallengeexittask.Task{Services: s},
-		&defendchallengeperformancetask.Task{Services: s},
-		&downloadrewardstreestask.Task{Services: s},
-		&defendpdaopropstask.Task{Services: s},
-		&verifypdaopropstask.Task{Services: s},
-		&prestakemegapoolvalidatortask.Task{Services: s},
-		&validateprestakedvalidatorstask.Task{Services: s},
-		&stakemegapoolvalidatortask.Task{Services: s},
-		&notifyvalidatorexittask.Task{Services: s},
-		&notifyfinalbalancetask.Task{Services: s},
-		&checkminipoolexitrequeststask.Task{Services: s},
-		&checkmegapoolexitrequeststask.Task{Services: s},
-		&provisionexpressticketstask.Task{Services: s},
-		&distributeminipoolstask.Task{Services: s},
-		&setlatestdelegatetask.Task{Services: s},
-		&checkportconnectivitytask.Task{Services: s},
+		managefeerecipienttask.New(&s),
+		defendchallengeexittask.New(&s),
+		defendchallengeperformancetask.New(&s),
+		downloadrewardstreestask.New(&s),
+		defendpdaopropstask.New(&s),
+		verifypdaopropstask.New(&s),
+		prestakemegapoolvalidatortask.New(&s),
+		validateprestakedvalidatorstask.New(&s),
+		stakemegapoolvalidatortask.New(&s),
+		notifyvalidatorexittask.New(&s),
+		notifyfinalbalancetask.New(&s),
+		checkminipoolexitrequeststask.New(&s),
+		checkmegapoolexitrequeststask.New(&s),
+		provisionexpressticketstask.New(&s),
+		distributeminipoolstask.New(&s),
+		setlatestdelegatetask.New(&s),
+		checkportconnectivitytask.New(&s),
 	}
-	for _, t := range d.tasks {
-		if err := t.Init(c); err != nil {
-			return nil, err
-		}
-	}
-	d.tasks = slices.DeleteFunc(d.tasks, task.IsDisabled)
+	d.tasks = slices.DeleteFunc(d.tasks, func(t task.Task) bool { return t == nil })
 
 	fmt.Printf("Protocol version: %s\n", protocolVersion)
 	return d, nil

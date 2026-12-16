@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -29,16 +28,13 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create prestake megapool validator task
 const prestakeMegapoolValidatorColor = color.FgHiGreen
 
 var logger = log.NewColorLogger(prestakeMegapoolValidatorColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	t.autoAssignmentDelay = t.Cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s, autoAssignmentDelay: s.Cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)}
 }
 
 // Prestake megapool validator

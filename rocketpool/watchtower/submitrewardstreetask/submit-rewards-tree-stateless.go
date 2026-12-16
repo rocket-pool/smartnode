@@ -10,7 +10,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -43,8 +42,6 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create submit rewards Merkle Tree task
 const submitRewardsTreeColor = color.FgHiCyan
 
@@ -57,9 +54,8 @@ const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	t.m = state.NewNetworkStateManager(t.RP, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s, m: state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger)}
 }
 
 // Run checks for a rewards interval to submit. state is nil when the node is

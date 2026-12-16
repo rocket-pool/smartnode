@@ -8,7 +8,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
@@ -39,15 +38,12 @@ const MinScrubSafetyTime = time.Duration(0) * time.Hour
 type Task struct {
 	it *iterationData
 
-	// Collector receives the task's metrics; set by the daemon before Init
-	Collector *collectors.ScrubCollector
+	collector *collectors.ScrubCollector
 	running   task.Guard
 
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 type iterationData struct {
 	// Counters
@@ -86,8 +82,8 @@ const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services, collector *collectors.ScrubCollector) task.Task {
+	return &Task{Services: *s, collector: collector}
 }
 
 // Submit scrub minipools
@@ -547,19 +543,19 @@ func (t *Task) printFinalTally(prefix string) {
 	logger.Printlnf("\tRemaining uncovered minipools: %d", len(t.it.minipools))
 
 	// Update the metrics collector
-	if t.Collector != nil {
-		t.Collector.UpdateLock.Lock()
-		defer t.Collector.UpdateLock.Unlock()
+	if t.collector != nil {
+		t.collector.UpdateLock.Lock()
+		defer t.collector.UpdateLock.Unlock()
 
-		t.Collector.TotalMinipools = float64(t.it.totalMinipools)
-		t.Collector.GoodOnBeaconCount = float64(t.it.goodOnBeaconCount)
-		t.Collector.BadOnBeaconCount = float64(t.it.badOnBeaconCount)
-		t.Collector.GoodPrestakeCount = float64(t.it.goodPrestakeCount)
-		t.Collector.BadPrestakeCount = float64(t.it.badPrestakeCount)
-		t.Collector.GoodOnDepositContract = float64(t.it.goodOnDepositContract)
-		t.Collector.BadOnDepositContract = float64(t.it.badOnDepositContract)
-		t.Collector.DepositlessMinipools = float64(t.it.unknownMinipools)
-		t.Collector.UncoveredMinipools = float64(len(t.it.minipools))
-		t.Collector.LatestBlockTime = float64(t.it.stateBlockTime.Unix())
+		t.collector.TotalMinipools = float64(t.it.totalMinipools)
+		t.collector.GoodOnBeaconCount = float64(t.it.goodOnBeaconCount)
+		t.collector.BadOnBeaconCount = float64(t.it.badOnBeaconCount)
+		t.collector.GoodPrestakeCount = float64(t.it.goodPrestakeCount)
+		t.collector.BadPrestakeCount = float64(t.it.badPrestakeCount)
+		t.collector.GoodOnDepositContract = float64(t.it.goodOnDepositContract)
+		t.collector.BadOnDepositContract = float64(t.it.badOnDepositContract)
+		t.collector.DepositlessMinipools = float64(t.it.unknownMinipools)
+		t.collector.UncoveredMinipools = float64(len(t.it.minipools))
+		t.collector.LatestBlockTime = float64(t.it.stateBlockTime.Unix())
 	}
 }

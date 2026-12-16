@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -25,13 +24,10 @@ type Task struct {
 	intervalSize  *big.Int
 	discovery     performanceChallengeDiscovery
 	bondDiscovery challengeBondDiscovery
-	disabled      bool
 
 	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 type megapoolPerformanceChallenge struct {
 	challengeId           *big.Int
@@ -69,18 +65,12 @@ const defendChallengePerformanceColor = color.FgHiBlue
 
 var logger = log.NewColorLogger(defendChallengePerformanceColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	if !t.Saturn2Deployed {
-		t.disabled = true
+// New returns nil before Saturn 2.
+func New(s *task.Services) task.Task {
+	if !s.Saturn2Deployed {
 		return nil
 	}
-	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
-	return nil
-}
-
-// Disabled implements task.Disabler
-func (t *Task) Disabled() bool {
-	return t.disabled
+	return &Task{Services: *s, intervalSize: big.NewInt(int64(s.EventLogInterval))}
 }
 
 // Check for performance challenges

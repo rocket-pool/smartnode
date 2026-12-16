@@ -6,7 +6,6 @@ import (
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
@@ -22,15 +21,13 @@ type Task struct {
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create dissolve timed out megapool validators task
 const dissolveInvalidCredentialsColor = color.FgHiRed
 
 var logger = log.NewColorLogger(dissolveInvalidCredentialsColor)
 
-func (t *Task) Init(_ *cli.Command) error {
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Dissolve timed out megapool validators

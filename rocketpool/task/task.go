@@ -4,18 +4,14 @@ package task
 import (
 	"time"
 
-	"github.com/urfave/cli/v3"
-
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
-// Task is a duty the node daemon runs on every pass of its task loop.
+// Task is a duty the node daemon runs on every pass of its task loop. Each
+// task package has a New(s *Services) Task, which returns nil when the task is
+// disabled, by config or by the protocol version. Both only change when the
+// daemon restarts.
 type Task interface {
-	// Init sets up anything the task needs beyond its Services, which the
-	// daemon has already set. It is called once, before the first Run. Most
-	// tasks need nothing and return nil.
-	Init(c *cli.Command) error
-
 	// Run performs the task against the latest network state.
 	Run(state *state.NetworkStateIndex) error
 
@@ -36,17 +32,4 @@ func (c Cooldown) GetCooldown(defaultCooldown time.Duration) time.Duration {
 		return defaultCooldown
 	}
 	return *c.Duration
-}
-
-// Disabler is implemented by tasks that can be turned off, by config or by the
-// protocol version. The daemon asks once, after Init, and leaves disabled tasks
-// out of its loop. Both only change when the daemon restarts.
-type Disabler interface {
-	Disabled() bool
-}
-
-// IsDisabled reports whether t is a Disabler that is disabled.
-func IsDisabled(t Task) bool {
-	d, ok := t.(Disabler)
-	return ok && d.Disabled()
 }
