@@ -24,7 +24,6 @@ import (
 
 // Manage fee recipient task
 type Task struct {
-	c            *cli.Command
 	d            *client.Client
 	stateManager state.NetworkStateProvider
 
@@ -53,7 +52,6 @@ func (m *Task) Init(c *cli.Command, s task.Services) error {
 	}
 	*m = Task{
 		Services: s,
-		c:        c,
 		d:        d,
 	}
 	m.stateManager = state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger)
@@ -67,11 +65,6 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	// accidentally passed to this task in the future.
 	if m.Wallet.IsNodeMasquerading() {
 		return wallet.ErrIsMasquerading
-	}
-
-	// Wait for eth client to sync
-	if err := services.WaitEthClientSynced(m.c, true); err != nil {
-		return err
 	}
 
 	// Log

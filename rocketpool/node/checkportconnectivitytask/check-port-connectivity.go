@@ -45,7 +45,6 @@ var publicIPResolvers = []struct {
 
 // Check port connectivity task
 type Task struct {
-	c *cli.Command
 
 	// Track previous state to avoid flooding with repeated alerts
 	wasEth1PortOpen  bool
@@ -72,7 +71,6 @@ var logger = log.NewColorLogger(checkPortConnectivityColor)
 func (t *Task) Init(c *cli.Command, s task.Services) error {
 	*t = Task{
 		Services: s,
-		c:        c,
 		// Assume ports are open at startup to avoid spurious alerts on first cycle
 		wasEth1PortOpen:  true,
 		wasBeaconP2POpen: true,

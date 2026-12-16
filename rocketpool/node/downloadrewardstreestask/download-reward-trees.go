@@ -21,7 +21,6 @@ import (
 
 // Manage download rewards trees task
 type Task struct {
-	c *cli.Command
 	d *client.Client
 
 	task.Services
@@ -43,7 +42,6 @@ func (d *Task) Init(c *cli.Command, s task.Services) error {
 	}
 	*d = Task{
 		Services: s,
-		c:        c,
 		d:        docker,
 	}
 	return nil
@@ -51,12 +49,6 @@ func (d *Task) Init(c *cli.Command, s task.Services) error {
 
 // Manage fee recipient
 func (d *Task) Run(state *state.NetworkStateIndex) error {
-
-	// Wait for eth client to sync
-	if err := services.WaitEthClientSynced(d.c, true); err != nil {
-		return err
-	}
-
 	// Check if the user opted into downloading rewards files
 	if d.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Download {
 		return nil

@@ -28,7 +28,6 @@ import (
 
 // Distribute minipools task
 type Task struct {
-	c                   *cli.Command
 	d                   *client.Client
 	gas                 rpgas.Policy
 	distributeThreshold units.Wei
@@ -70,7 +69,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services:            s,
-		c:                   c,
 		d:                   d,
 		gas:                 gas,
 		distributeThreshold: distributeThreshold,
@@ -82,7 +80,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 // Distribute minipools
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-
 	// Check if auto-distribute is disabled
 	if t.disabled {
 		return nil

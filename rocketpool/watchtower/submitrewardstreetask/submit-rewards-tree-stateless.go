@@ -27,7 +27,6 @@ import (
 	hexutil "github.com/rocket-pool/smartnode/shared/hex"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/math"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
@@ -38,7 +37,6 @@ import (
 
 // Submit rewards Merkle Tree task
 type Task struct {
-	c                *cli.Command
 	gas              rpgas.Policy
 	running          task.Guard
 	generationPrefix string
@@ -64,7 +62,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 	*t = Task{
 		Services:         s,
 		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
-		c:                c,
 		gas:              utils.WatchtowerGas{Cfg: s.Cfg},
 		generationPrefix: "[Merkle Tree]",
 		m:                state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger),
@@ -77,14 +74,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 // not on the Oracle DAO; the tree is then only built in Generate mode.
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	nodeTrusted := state != nil
-
-	// Wait for clients to sync
-	if err := services.WaitEthClientSynced(t.c, true); err != nil {
-		return err
-	}
-	if err := services.WaitBeaconClientSynced(t.c, true); err != nil {
-		return err
-	}
 
 	// Get node account
 	nodeAccount, err := t.Wallet.GetNodeAccount()

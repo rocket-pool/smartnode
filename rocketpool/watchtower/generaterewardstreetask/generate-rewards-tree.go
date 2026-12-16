@@ -29,7 +29,6 @@ import (
 
 // Generate rewards Merkle Tree task
 type Task struct {
-	c       *cli.Command
 	running task.Guard
 
 	task.Services
@@ -52,7 +51,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-		c:        c,
 	}
 
 	return nil

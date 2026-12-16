@@ -64,7 +64,6 @@ type challengeArtifactChecker interface {
 
 type Task struct {
 	disabled            bool
-	c                   *cli.Command
 	gas                 rpgas.Policy
 	nodeAddress         common.Address
 	propMgr             *proposals.ProposalManager
@@ -112,7 +111,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services:            s,
-		c:                   c,
 		gas:                 gas,
 		nodeAddress:         account.Address,
 		propMgr:             propMgr,

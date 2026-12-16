@@ -30,7 +30,6 @@ type defendableProposal struct {
 }
 
 type Task struct {
-	c                *cli.Command
 	gas              rpgas.Policy
 	nodeAddress      common.Address
 	propMgr          *proposals.ProposalManager
@@ -70,7 +69,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services:         s,
-		c:                c,
 		gas:              gas.BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety."),
 		nodeAddress:      account.Address,
 		propMgr:          propMgr,

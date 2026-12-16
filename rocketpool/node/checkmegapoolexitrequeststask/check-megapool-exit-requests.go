@@ -36,7 +36,6 @@ const megapoolExitRetryInterval = 24 * time.Hour
 
 // Check megapool exit requests task
 type Task struct {
-	c            *cli.Command
 	d            *client.Client
 	gas          rpgas.Policy
 	intervalSize *big.Int
@@ -68,7 +67,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services:     s,
-		c:            c,
 		d:            d,
 		gas:          gas,
 		intervalSize: big.NewInt(int64(eventLogInterval)),

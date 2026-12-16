@@ -17,7 +17,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
@@ -31,7 +30,6 @@ const (
 )
 
 type Task struct {
-	c   *cli.Command
 	gas rpgas.Policy
 
 	// Collector receives the task's metrics; set by the daemon before Init
@@ -59,7 +57,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 	*t = Task{
 		Services:         s,
 		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
-		c:                c,
 		gas:              utils.WatchtowerGas{Cfg: s.Cfg},
 		Collector:        t.Collector,
 		generationPrefix: "[Solo Migration]",
@@ -69,15 +66,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 // Start the solo migration checking thread
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-
-	// Wait for eth clients to sync
-	if err := services.WaitEthClientSynced(t.c, true); err != nil {
-		return err
-	}
-	if err := services.WaitBeaconClientSynced(t.c, true); err != nil {
-		return err
-	}
-
 	// Log
 	logger.Println("Checking for solo migrations...")
 

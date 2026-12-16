@@ -14,14 +14,12 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Dissolve timed out megapool validators task
 type Task struct {
-	c   *cli.Command
 	gas rpgas.Policy
 
 	task.Services
@@ -40,7 +38,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-		c:        c,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
@@ -48,10 +45,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 // Dissolve timed out megapool validators
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Wait for eth client to sync
-	if err := services.WaitEthClientSynced(t.c, true); err != nil {
-		return err
-	}
 	// Log
 	logger.Println("Checking for timed out megapool validators to dissolve...")
 

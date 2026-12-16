@@ -26,7 +26,6 @@ import (
 
 // Prestake megapool validator task
 type Task struct {
-	c                   *cli.Command
 	d                   *client.Client
 	gas                 rpgas.Policy
 	autoAssignmentDelay uint16
@@ -54,7 +53,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services:            s,
-		c:                   c,
 		d:                   d,
 		gas:                 gas,
 		autoAssignmentDelay: autoAssignmentDelay,

@@ -50,7 +50,6 @@ const (
 
 // Validate prestaked validators task
 type Task struct {
-	c   *cli.Command
 	gas rpgas.Policy
 
 	task.Services
@@ -69,7 +68,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 	*t = Task{
 		Services: s,
-		c:        c,
 		gas:      gas,
 	}
 	return nil

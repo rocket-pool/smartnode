@@ -178,15 +178,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 // Submit network balances
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-
-	// Wait for eth clients to sync
-	if err := services.WaitEthClientSynced(t.c, true); err != nil {
-		return err
-	}
-	if err := services.WaitBeaconClientSynced(t.c, true); err != nil {
-		return err
-	}
-
 	// Get node account
 	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {

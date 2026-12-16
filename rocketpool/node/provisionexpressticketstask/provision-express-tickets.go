@@ -20,7 +20,6 @@ import (
 
 // Provision Express Tickets task
 type Task struct {
-	c        *cli.Command
 	d        *client.Client
 	gas      rpgas.Policy
 	disabled bool
@@ -52,7 +51,6 @@ func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
-		c:        c,
 		d:        d,
 		gas:      gas,
 		disabled: disabled,
