@@ -90,18 +90,18 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Printlnf("%d minipool(s) can have their balances distributed...", len(minipools))
 
 	// Distribute minipools
-	successCount := 0
 	for _, mpd := range minipools {
-		success, err := t.distributeMinipool(mpd, opts)
+		sent, err := t.distributeMinipool(mpd, opts)
+		if err == nil && !sent {
+			// The gas policy declined; nothing happened to alert on
+			continue
+		}
 		if alertErr := alerting.AlertMinipoolBalanceDistributed(t.Cfg, mpd.MinipoolAddress, err == nil); alertErr != nil {
 			logger.Printlnf("error alerting minipool balance distributed: %v", alertErr)
 		}
 		if err != nil {
 			logger.Println(fmt.Errorf("Could not distribute balance of minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
 			return err
-		}
-		if success {
-			successCount++
 		}
 	}
 
