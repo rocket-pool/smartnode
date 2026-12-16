@@ -34,7 +34,6 @@ var _ task.Task = (*Task)(nil)
 // Create provision express tickets task
 const provisionExpressTicketsColor = color.FgMagenta
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(provisionExpressTicketsColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

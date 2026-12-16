@@ -295,7 +295,6 @@ var _ task.Task = (*Task)(nil)
 // Create submit RPL price task
 const submitRplPriceColor = color.FgYellow
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(submitRplPriceColor)
 
 const errorColor = color.FgRed

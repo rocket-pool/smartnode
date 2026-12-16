@@ -39,7 +39,6 @@ var _ task.Task = (*Task)(nil)
 // Create dissolve timed out minipools task
 const dissolveTimedOutMinipoolsColor = color.FgMagenta
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(dissolveTimedOutMinipoolsColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

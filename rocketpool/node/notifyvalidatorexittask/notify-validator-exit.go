@@ -39,7 +39,6 @@ var _ task.Task = (*Task)(nil)
 // Create notify validator exit task
 const notifyValidatorExitColor = color.FgHiYellow
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(notifyValidatorExitColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

@@ -34,7 +34,6 @@ var _ task.Task = (*Task)(nil)
 // Create finalize PDAO proposals task
 const finalizePdaoProposalsColor = color.FgMagenta
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(finalizePdaoProposalsColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

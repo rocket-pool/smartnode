@@ -47,7 +47,6 @@ var _ task.Task = (*Task)(nil)
 
 const defendPdaoPropsColor = color.FgYellow
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(defendPdaoPropsColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

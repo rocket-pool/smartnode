@@ -67,7 +67,6 @@ var _ task.Task = (*Task)(nil)
 // Create check port connectivity task
 const checkPortConnectivityColor = color.FgHiYellow
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(checkPortConnectivityColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

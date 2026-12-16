@@ -121,7 +121,6 @@ var _ task.Task = (*Task)(nil)
 // Create stake megapool validator task
 const stakeMegapoolValidatorColor = color.FgHiBlue
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(stakeMegapoolValidatorColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

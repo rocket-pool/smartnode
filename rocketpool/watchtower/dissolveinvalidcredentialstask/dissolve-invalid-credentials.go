@@ -34,7 +34,6 @@ var _ task.Task = (*Task)(nil)
 // Create dissolve timed out megapool validators task
 const dissolveInvalidCredentialsColor = color.FgHiRed
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(dissolveInvalidCredentialsColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

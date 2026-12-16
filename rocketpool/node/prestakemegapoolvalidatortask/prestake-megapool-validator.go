@@ -40,7 +40,6 @@ var _ task.Task = (*Task)(nil)
 // Create prestake megapool validator task
 const prestakeMegapoolValidatorColor = color.FgHiGreen
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(prestakeMegapoolValidatorColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

@@ -43,7 +43,6 @@ var _ task.Task = (*Task)(nil)
 // Create notify final balance task
 const notifyFinalBalanceColor = color.FgHiMagenta
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(notifyFinalBalanceColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

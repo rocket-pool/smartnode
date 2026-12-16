@@ -71,7 +71,6 @@ func (c *megapoolPerformanceChallenge) getChallengedEpochs() []uint64 {
 // Create the performance challenge defense task
 const defendChallengePerformanceColor = color.FgHiBlue
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(defendChallengePerformanceColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

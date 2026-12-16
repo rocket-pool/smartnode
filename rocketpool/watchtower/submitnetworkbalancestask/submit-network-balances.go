@@ -158,7 +158,6 @@ type megapoolBalanceDetail struct {
 // Create submit network balances task
 const submitNetworkBalancesColor = color.FgYellow
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(submitNetworkBalancesColor)
 
 const errorColor = color.FgRed

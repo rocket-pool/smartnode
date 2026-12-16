@@ -53,7 +53,6 @@ var _ task.Task = (*Task)(nil)
 // Create submit rewards Merkle Tree task
 const submitRewardsTreeColor = color.FgHiCyan
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(submitRewardsTreeColor)
 
 const errorColor = color.FgRed

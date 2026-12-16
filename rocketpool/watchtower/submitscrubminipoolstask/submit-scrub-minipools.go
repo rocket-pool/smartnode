@@ -85,7 +85,6 @@ type minipoolDetails struct {
 // Create submit scrub minipools task
 const submitScrubMinipoolsColor = color.FgHiGreen
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(submitScrubMinipoolsColor)
 
 const errorColor = color.FgRed

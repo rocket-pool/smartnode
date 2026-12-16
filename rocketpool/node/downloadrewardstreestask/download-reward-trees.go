@@ -33,7 +33,6 @@ var _ task.Task = (*Task)(nil)
 // Create manage fee recipient task
 const downloadRewardsTreesColor = color.FgGreen
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(downloadRewardsTreesColor)
 
 func (d *Task) Init(c *cli.Command, s task.Services) error {

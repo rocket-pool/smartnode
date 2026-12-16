@@ -48,7 +48,6 @@ var _ task.Task = (*Task)(nil)
 // Create check solo migrations task
 const checkSoloMigrationsColor = color.FgCyan
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(checkSoloMigrationsColor)
 
 const errorColor = color.FgRed

@@ -41,7 +41,6 @@ var _ task.Task = (*Task)(nil)
 // Create distribute minipools task
 const setUseLatestDelegateColor = color.FgBlue
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(setUseLatestDelegateColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

@@ -57,7 +57,6 @@ var _ task.Task = (*Task)(nil)
 // Create check minipool exit requests task
 const checkMinipoolExitRequestsColor = color.FgHiCyan
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(checkMinipoolExitRequestsColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {

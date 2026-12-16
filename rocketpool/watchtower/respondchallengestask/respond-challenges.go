@@ -33,7 +33,6 @@ var _ task.Task = (*Task)(nil)
 // Create respond to challenges task
 const respondChallengesColor = color.FgWhite
 
-// logger is shared by every run of the task; ColorLogger is safe for concurrent use
 var logger = log.NewColorLogger(respondChallengesColor)
 
 func (t *Task) Init(c *cli.Command, s task.Services) error {
