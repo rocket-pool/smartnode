@@ -137,12 +137,13 @@ func GetIntervalInfo(rp *rocketpool.RocketPool, cfg *config.RocketPoolConfig, no
 	info.TotalEthAmount = &QuotedBigInt{*proofWrapper.GetNodeEth(nodeAddress)}
 
 	proof, err := proofWrapper.GetMerkleProof(nodeAddress)
+	if err != nil {
+		err = fmt.Errorf("error deserializing merkle proof for %s, node %s: %w", info.TreeFilePath, nodeAddress.Hex(), err)
+		return
+	}
 	if proof == nil {
 		err = fmt.Errorf("error deserializing merkle proof for %s, node %s: no proof for this node found", info.TreeFilePath, nodeAddress.Hex())
 		return
-	}
-	if err != nil {
-		err = fmt.Errorf("error deserializing merkle proof for %s, node %s: %w", info.TreeFilePath, nodeAddress.Hex(), err)
 	}
 	info.MerkleProof = proof
 
