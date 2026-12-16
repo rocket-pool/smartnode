@@ -124,9 +124,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Println("Checking for megapool validators to stake...")
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Check if the megapool is deployed
 	deployed, err := megapool.GetMegapoolDeployed(t.RP, t.NodeAddress, opts)

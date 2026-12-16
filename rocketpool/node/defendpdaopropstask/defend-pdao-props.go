@@ -68,9 +68,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Get any proposals that need to be defended
 	defendableProps, err := t.getDefendableProposals(state, opts)

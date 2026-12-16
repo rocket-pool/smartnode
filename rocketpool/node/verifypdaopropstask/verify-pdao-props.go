@@ -156,9 +156,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Get any challenges that need to be submitted
 	challenges, defeats, err := t.getChallengesandDefeats(state, opts)

@@ -2,7 +2,6 @@ package distributeminipoolstask
 
 import (
 	"fmt"
-	"math/big"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
@@ -61,9 +60,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Println("Checking for minipools to distribute...")
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Get prelaunch minipools
 	minipools, err := t.getDistributableMinipools(t.NodeAddress, state, opts)

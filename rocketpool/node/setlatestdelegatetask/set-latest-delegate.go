@@ -2,7 +2,6 @@ package setlatestdelegatetask
 
 import (
 	"fmt"
-	"math/big"
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
@@ -44,9 +43,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Println("Checking for minipools to set use latest delegate...")
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Get non-finalised minipools that don't have use latest delegate set
 	minipools, err := t.getSettableMinipools(t.NodeAddress, state, opts)

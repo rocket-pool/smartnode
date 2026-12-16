@@ -12,7 +12,6 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
-	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -89,9 +88,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Adjust for the first interval by making the start time the RPL inflation interval start time
 	if startTime.Equal(time.Unix(0, 0)) {
-		opts := &bind.CallOpts{
-			BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-		}
+		opts := state.CallOpts()
 		var err error
 		startTime, err = tokens.GetRPLInflationIntervalStartTime(t.RP, opts)
 		if err != nil {

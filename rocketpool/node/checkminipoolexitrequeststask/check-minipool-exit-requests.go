@@ -10,7 +10,6 @@ import (
 
 	"github.com/fatih/color"
 
-	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	eth2types "github.com/wealdtech/go-eth2-types/v2"
 
@@ -66,9 +65,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Println("Checking for minipool validators that did not respond to an exit request...")
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Get the cooperative exit phase duration
 	cooperativeExitPhase, err := protocol.GetCooperativeExitPhase(t.RP, opts)

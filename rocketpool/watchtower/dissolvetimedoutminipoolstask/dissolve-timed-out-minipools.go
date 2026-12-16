@@ -2,13 +2,10 @@ package dissolvetimedoutminipoolstask
 
 import (
 	"fmt"
-	"math/big"
 	"time"
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-
-	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
@@ -68,9 +65,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 // Get timed out minipools
 func (t *Task) getTimedOutMinipools(state *state.NetworkStateIndex) ([]minipool.Minipool, error) {
 
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	timedOutMinipools := []minipool.Minipool{}
 	genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)

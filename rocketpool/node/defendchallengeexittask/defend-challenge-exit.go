@@ -2,13 +2,11 @@ package defendchallengeexittask
 
 import (
 	"fmt"
-	"math/big"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/fatih/color"
 
-	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	coretypes "github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
@@ -44,9 +42,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Println("Checking for validators with an incorrect exit challenge ...")
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Check if the megapool is deployed
 	deployed, err := megapool.GetMegapoolDeployed(t.RP, t.NodeAddress, opts)

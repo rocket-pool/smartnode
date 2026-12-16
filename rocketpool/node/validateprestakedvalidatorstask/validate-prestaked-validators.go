@@ -74,9 +74,7 @@ func New(s *task.Services) task.Task {
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Println("Checking prestaked megapool validators...")
 
-	opts := &bind.CallOpts{
-		BlockNumber: new(big.Int).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 	// challengeInvalidSignature and dissolvePendingDeposit require the caller to have a deployed megapool.
 	canChallenge, err := megapool.GetMegapoolDeployed(t.RP, t.NodeAddress, opts)
 	if err != nil {

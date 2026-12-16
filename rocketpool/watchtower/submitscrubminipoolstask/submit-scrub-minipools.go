@@ -122,9 +122,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		t.it.minipools = make(map[minipool.Minipool]*minipoolDetails, t.it.totalMinipools)
 
 		// Get the correct withdrawal credentials and validator pubkeys for each minipool
-		opts := &bind.CallOpts{
-			BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-		}
+		opts := state.CallOpts()
 		t.initializeMinipoolDetails(prelaunchMinipools, opts)
 
 		// Step 1: Verify the Beacon credentials if they exist
