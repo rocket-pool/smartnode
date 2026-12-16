@@ -62,17 +62,16 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Run the check
-	go func() {
+	t.running.Go(func() error {
 		t.printMessage("Starting solo migration check in a separate thread.")
 
 		err := t.checkSoloMigrations(state)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", generationPrefix, err))
-			return
+			return fmt.Errorf("%s %w", generationPrefix, err)
 		}
 
-		t.running.Done()
-	}()
+		return nil
+	}, t.handleError)
 
 	// Return
 	return nil
@@ -258,7 +257,6 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 func (t *Task) handleError(err error) {
 	errLogger.Println(err)
 	errLogger.Println("*** Solo migration check failed. ***")
-	t.running.Done()
 }
 
 // Print a message from the tree generation goroutine

@@ -208,7 +208,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return nil
 	}
 
-	go func() {
+	t.running.Go(func() error {
 		logPrefix := "[Balance Report]"
 		logger.Printlnf("%s Starting balance report in a separate thread.", logPrefix)
 
@@ -218,8 +218,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Get network balances at block
 		balances, err := t.getNetworkBalances(targetBlockHeader, big.NewInt(int64(targetBlockNumber)), slotNumber, targetSlotTime)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 
 		// Log
@@ -239,8 +238,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Fetch the max Reth delta
 		maxRethDelta, err = protocol.GetMaxRethDelta(t.RP, nil)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 		balances.calculateTotalEthAndRethRate(maxRethDelta, lastSubmissionRate)
 
@@ -256,19 +254,16 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		balances.SlotTimestamp = uint64(targetSlotTime.Unix())
 		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockBalances(t.NodeAddress, targetBlockNumber, balances)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 		if hasSubmittedSpecific {
-			t.running.Done()
-			return
+			return nil
 		}
 
 		// We haven't submitted these values, check if we've submitted any for this block so we can log it
 		hasSubmitted, err := t.hasSubmittedBlockBalances(t.NodeAddress, targetBlockNumber)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 		if hasSubmitted {
 			logger.Printlnf("Have previously submitted out-of-date balances for block %d, trying again...", targetBlockNumber)
@@ -276,14 +271,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// Submit balances
 		if err := t.submitBalances(balances); err != nil {
-			t.handleError(fmt.Errorf("%s could not submit network balances: %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s could not submit network balances: %w", logPrefix, err)
 		}
 
 		// Log and return
 		logger.Printlnf("%s Balance report complete.", logPrefix)
-		t.running.Done()
-	}()
+		return nil
+	}, t.handleError)
 	// Return
 	return nil
 
@@ -322,7 +316,6 @@ func (b *networkBalances) applyMaxRethDelta(maxRethDelta *big.Int, lastSubmissio
 func (t *Task) handleError(err error) {
 	errLogger.Println(err)
 	errLogger.Println("*** Balance report failed. ***")
-	t.running.Done()
 }
 
 func blockBalancesKey(nodeAddress common.Address, blockNumber uint64) [32]byte {

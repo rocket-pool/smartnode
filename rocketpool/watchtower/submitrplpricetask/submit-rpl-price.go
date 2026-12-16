@@ -432,7 +432,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return nil
 	}
 
-	go func() {
+	t.running.Go(func() error {
 		logPrefix := "[Price Report]"
 		logger.Printlnf("%s Starting price report in a separate thread.", logPrefix)
 
@@ -442,8 +442,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Get RPL price at block
 		rplPrice, err := t.getRplTwap(targetBlockNumber)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 
 		// Log
@@ -454,19 +453,16 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Check if we have reported these specific values before
 		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockPrices(t.NodeAddress, targetBlockNumber, submissionTimestamp, rplPrice)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 		if hasSubmittedSpecific {
-			t.running.Done()
-			return
+			return nil
 		}
 
 		// We haven't submitted these values, check if we've submitted any for this block so we can log it
 		hasSubmitted, err := t.hasSubmittedBlockPrices(t.NodeAddress, targetBlockNumber, submissionTimestamp)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 		if hasSubmitted {
 			logger.Printlnf("Have previously submitted out-of-date prices for block %d, trying again...", targetBlockNumber)
@@ -477,14 +473,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// Submit RPL price
 		if err := t.submitRplPrice(targetBlockNumber, submissionTimestamp, rplPrice); err != nil {
-			t.handleError(fmt.Errorf("%s could not submit RPL price: %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s could not submit RPL price: %w", logPrefix, err)
 		}
 
 		// Log and return
 		logger.Printlnf("%s Price report complete.", logPrefix)
-		t.running.Done()
-	}()
+		return nil
+	}, t.handleError)
 
 	// Return
 	return nil
@@ -494,7 +489,6 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) handleError(err error) {
 	errLogger.Println(err)
 	errLogger.Println("*** Price report failed. ***")
-	t.running.Done()
 }
 
 // Check whether prices for a block has already been submitted by the node

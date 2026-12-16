@@ -191,7 +191,6 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) handleError(err error) {
 	errLogger.Println(fmt.Errorf("%s %w", generationPrefix, err))
 	errLogger.Println("*** Rewards tree generation failed. ***")
-	t.running.Done()
 }
 
 // Print a message from the tree generation goroutine
@@ -237,23 +236,17 @@ func (t *Task) generateTree(intervalsPassed time.Duration, nodeTrusted bool, cur
 		return
 	}
 
-	go func() {
+	t.running.Go(func() error {
 
 		// Get an appropriate client
 		client, err := utils.GetBestApiClient(t.RP, t.Cfg, t.printMessage, snapshotElBlockHeader.Number)
 		if err != nil {
-			t.handleError(err)
-			return
+			return err
 		}
 
 		// Generate the tree
-		err = t.generateTreeImpl(client, intervalsPassed, nodeTrusted, currentIndex, snapshotEnd, elBlockIndex, startTime, endTime, snapshotElBlockHeader)
-		if err != nil {
-			t.handleError(err)
-		}
-
-		t.running.Done()
-	}()
+		return t.generateTreeImpl(client, intervalsPassed, nodeTrusted, currentIndex, snapshotEnd, elBlockIndex, startTime, endTime, snapshotElBlockHeader)
+	}, t.handleError)
 
 }
 

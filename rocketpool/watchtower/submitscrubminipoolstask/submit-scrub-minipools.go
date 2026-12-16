@@ -98,7 +98,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Run the check
-	go func() {
+	t.running.Go(func() error {
 		checkPrefix := "[Minipool Scrub]"
 		logger.Printlnf("%s Starting scrub check in a separate thread.", checkPrefix)
 
@@ -115,8 +115,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		t.it.totalMinipools = len(prelaunchMinipools)
 		if t.it.totalMinipools == 0 {
 			logger.Printlnf("%s No minipools in prelaunch.", checkPrefix)
-			t.running.Done()
-			return
+			return nil
 		}
 
 		t.it.minipools = make(map[minipool.Minipool]*minipoolDetails, t.it.totalMinipools)
@@ -131,15 +130,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
 			t.printFinalTally(checkPrefix)
-			t.running.Done()
-			return
+			return nil
 		}
 
 		// Get various elements needed to do eth1 prestake and deposit contract searches
 		err := t.getEth1SearchArtifacts(state)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", checkPrefix, err))
-			return
+			return fmt.Errorf("%s %w", checkPrefix, err)
 		}
 
 		// Step 2: Verify the MinipoolPrestaked events
@@ -148,36 +145,32 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
 			t.printFinalTally(checkPrefix)
-			t.running.Done()
-			return
+			return nil
 		}
 
 		// Step 3: Verify the deposit data of the remaining minipools
 		err = t.verifyDeposits()
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", checkPrefix, err))
-			return
+			return fmt.Errorf("%s %w", checkPrefix, err)
 		}
 
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
 			t.printFinalTally(checkPrefix)
-			t.running.Done()
-			return
+			return nil
 		}
 
 		// Step 4: Scrub all of the undeposited minipools after half the scrub period for safety
 		err = t.checkSafetyScrub(state)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", checkPrefix, err))
-			return
+			return fmt.Errorf("%s %w", checkPrefix, err)
 		}
 
 		// Log and return
 		t.printFinalTally(checkPrefix)
 		t.it = nil
-		t.running.Done()
-	}()
+		return nil
+	}, t.handleError)
 
 	// Return
 	return nil
@@ -187,7 +180,6 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) handleError(err error) {
 	errLogger.Println(err)
 	errLogger.Println("*** Minipool scrub check failed. ***")
-	t.running.Done()
 }
 
 // Get the correct withdrawal credentials and pubkeys for each minipool
