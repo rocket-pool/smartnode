@@ -378,7 +378,7 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 	}
 
 	// Every task shares these services and the auto-tx gas policy
-	s, err := task.LoadServices(c)
+	s, err := task.LoadServices(c, w, nodeAccount.Address)
 	if err != nil {
 		return nil, err
 	}
@@ -391,11 +391,6 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 	if err != nil {
 		return nil, err
 	}
-	account, err := s.Wallet.GetNodeAccount()
-	if err != nil {
-		return nil, fmt.Errorf("error getting node account: %w", err)
-	}
-	s.NodeAddress = account.Address
 
 	// Make the tasks, in the order they run, and drop the disabled ones
 	d.tasks = []task.Task{

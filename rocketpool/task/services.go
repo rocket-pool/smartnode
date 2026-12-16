@@ -19,11 +19,14 @@ import (
 // Services are what the daemon gives every task. Tasks embed them; the daemon
 // loads them once with LoadServices and passes them to each task's New.
 type Services struct {
-	Cmd    *cli.Command
-	Cfg    *config.RocketPoolConfig
+	Cmd *cli.Command
+	Cfg *config.RocketPoolConfig
+	// Wallet is the daemon's wallet: masquerading only in observe mode
 	Wallet wallet.Wallet
-	RP     *rocketpool.RocketPool
-	BC     beacon.Client
+	// NodeAddress is Wallet's node address
+	NodeAddress common.Address
+	RP          *rocketpool.RocketPool
+	BC          beacon.Client
 
 	// Saturn2Deployed is whether Saturn 2 was deployed at startup. The daemons
 	// restart when the protocol version changes, so it can't go stale.
@@ -35,21 +38,15 @@ type Services struct {
 	Docker *client.Client
 	// HdWallet is the node's real wallet, which ignores masquerade
 	HdWallet wallet.Wallet
-	// NodeAddress is Wallet's node address
-	NodeAddress common.Address
 
 	// Gas is the daemon's transaction gas policy
 	Gas rpgas.Policy
 }
 
-// LoadServices gets the services every daemon has. The daemon sets the rest
-// itself.
-func LoadServices(c *cli.Command) (Services, error) {
+// LoadServices gets the services every daemon has, around the wallet the
+// daemon chose at startup. The daemon sets the rest itself.
+func LoadServices(c *cli.Command, w wallet.Wallet, nodeAddress common.Address) (Services, error) {
 	cfg, err := services.GetConfig(c)
-	if err != nil {
-		return Services{}, err
-	}
-	w, err := services.GetWallet(c)
 	if err != nil {
 		return Services{}, err
 	}
@@ -73,6 +70,7 @@ func LoadServices(c *cli.Command) (Services, error) {
 		Cmd:              c,
 		Cfg:              cfg,
 		Wallet:           w,
+		NodeAddress:      nodeAddress,
 		RP:               rp,
 		BC:               bc,
 		Saturn2Deployed:  saturn2Deployed,

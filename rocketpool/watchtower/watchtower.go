@@ -332,7 +332,7 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 	}
 
 	// Every task shares these services and the watchtower gas policy
-	s, err := task.LoadServices(c)
+	s, err := task.LoadServices(c, w, nodeAccount.Address)
 	if err != nil {
 		return nil, err
 	}
