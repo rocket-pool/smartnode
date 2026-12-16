@@ -1267,6 +1267,11 @@ func ensureImageEnvFiles(dir string) error {
 		}
 		path := filepath.Join(dir, name)
 		if _, err := os.Stat(path); err == nil {
+			if name == config.ImagesMainnetFile {
+				if err := backfillMissingEnvKeys(path, data); err != nil {
+					return fmt.Errorf("could not update %s: %w", path, err)
+				}
+			}
 			continue
 		} else if !os.IsNotExist(err) {
 			return fmt.Errorf("could not stat %s: %w", path, err)
@@ -1276,6 +1281,24 @@ func ensureImageEnvFiles(dir string) error {
 		}
 	}
 	return nil
+}
+
+func backfillMissingEnvKeys(path string, embedded []byte) error {
+	defaults, err := config.ParseEnvFile(embedded)
+	if err != nil {
+		return err
+	}
+	existing, err := config.LoadEnvFile(path)
+	if err != nil {
+		return err
+	}
+	missing := map[string]string{}
+	for k, v := range defaults {
+		if cur, ok := existing[k]; !ok || cur == "" {
+			missing[k] = v
+		}
+	}
+	return config.UpdateEnvFile(path, missing)
 }
 
 type composeTemplateData struct {
