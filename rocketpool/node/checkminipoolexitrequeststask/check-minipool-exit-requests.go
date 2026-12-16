@@ -10,12 +10,13 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	eth2types "github.com/wealdtech/go-eth2-types/v2"
 
 	"github.com/rocket-pool/smartnode/bindings/network"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
 	rpvalidator "github.com/rocket-pool/smartnode/rocketpool/validator"
@@ -246,39 +247,21 @@ func (t *Task) exitOwnMinipool(mpd *rpstate.NativeMinipoolDetails, status beacon
 
 func (t *Task) forceExitMinipool(mpd *rpstate.NativeMinipoolDetails) error {
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Fund the EIP-7002 exit fee for both gas estimation and submission
 	exitFee, err := network.GetExitFee(t.RP, nil)
 	if err != nil {
 		return err
 	}
-	opts.Value = exitFee
 
-	// Get the gas limit
-	gasInfo, err := network.EstimateForceMinipoolExitGas(t.RP, mpd.MinipoolAddress, opts)
-	if err != nil {
-		return fmt.Errorf("could not estimate the gas required to force exit minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Force exit the minipool via rocketNetworkExit
-	hash, err := network.ForceMinipoolExit(t.RP, mpd.MinipoolAddress, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("force exit minipool %s", mpd.MinipoolAddress.Hex()),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			// Fund the EIP-7002 exit fee for both gas estimation and submission
+			opts.Value = exitFee
+			return network.EstimateForceMinipoolExitGas(t.RP, mpd.MinipoolAddress, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return network.ForceMinipoolExit(t.RP, mpd.MinipoolAddress, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 
@@ -301,32 +284,14 @@ func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.Networ
 
 	logger.Printlnf("[FINISHED] The did-not-exit proof for validator %d has been successfully created (exit epoch %d at slot %d).", validator.validatorIndex, validatorProof.Validator.ExitEpoch, slotProof.Slot)
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasInfo, err := network.EstimatePenaliseMinipoolGas(t.RP, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
-	if err != nil {
-		logger.Printlnf("Could not estimate the gas required to penalise minipool %s: %s", validator.minipoolAddress.Hex(), err.Error())
-		return err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Penalise the minipool for failing to exit within the cooperative phase
-	hash, err := network.PenaliseMinipool(t.RP, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("penalise minipool %s", validator.minipoolAddress.Hex()),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return network.EstimatePenaliseMinipoolGas(t.RP, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return network.PenaliseMinipool(t.RP, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 

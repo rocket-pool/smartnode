@@ -3,12 +3,14 @@ package dissolveinvalidcredentialstask
 import (
 	"bytes"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
@@ -104,13 +106,6 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	// Log
 	logger.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		logger.Printlnf("error getting the node account transactor: %v", err)
-		return
-	}
-
 	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.BC, t.RP.Client)
 	if err != nil {
 		logger.Printlnf("error getting the head beacon state: %v", err)
@@ -123,34 +118,18 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 		return
 	}
 
-	// Get the gas limit
-	gasLimits, err := services.EstimateMegapoolDissolveWithProofGas(t.RP, validator.MegapoolAddress, validator.ValidatorId, slotTimestamp, validatorProof, slotProof, opts)
+	sent, err := t.Transact(&logger, "dissolve the validator",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return services.EstimateMegapoolDissolveWithProofGas(t.RP, validator.MegapoolAddress, validator.ValidatorId, slotTimestamp, validatorProof, slotProof, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return task.TxHash(services.DissolveMegapoolWithProof(t.RP, validator.MegapoolAddress, validator.ValidatorId, slotTimestamp, validatorProof, slotProof, opts))
+		})
 	if err != nil {
-		logger.Printlnf("error estimating the gas required to dissolve the validator: %v", err)
+		logger.Println(err)
 		return
 	}
-
-	// Set the gas settings
-	ok, err := t.Gas.Apply(opts, gasLimits, &logger)
-	if err != nil {
-		logger.Printlnf("error setting the gas settings: %v", err)
-		return
-	}
-	if !ok {
-		return
-	}
-
-	// Dissolve
-	tx, err := services.DissolveMegapoolWithProof(t.RP, validator.MegapoolAddress, validator.ValidatorId, slotTimestamp, validatorProof, slotProof, opts)
-	if err != nil {
-		logger.Printlnf("error dissolving the validator: %v", err)
-		return
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-	if err != nil {
-		logger.Printlnf("error waiting for the transaction to be included in a block: %v", err)
+	if !sent {
 		return
 	}
 

@@ -1,15 +1,16 @@
 package dissolvetimedoutmegapoolvalidatorstask
 
 import (
-	"fmt"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
@@ -71,38 +72,20 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	// Log
 	logger.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
 	// Load the megapool contract
 	mp, err := megapool.NewMegaPoolV1(t.RP, validator.MegapoolAddress, nil)
 	if err != nil {
 		return err
 	}
 
-	// Get the gas limit
-	gasLimits, err := mp.EstimateDissolveValidatorGas(validator.ValidatorId, opts)
-	if err != nil {
-		return fmt.Errorf("Could not estimate the gas required to dissolve the megapool validator: %w", err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Dissolve
-	hash, err := mp.DissolveValidator(validator.ValidatorId, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, "dissolve the megapool validator",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return mp.EstimateDissolveValidatorGas(validator.ValidatorId, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return mp.DissolveValidator(validator.ValidatorId, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 

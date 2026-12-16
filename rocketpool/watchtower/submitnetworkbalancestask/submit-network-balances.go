@@ -19,7 +19,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/network"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
@@ -703,43 +702,24 @@ func (t *Task) submitBalances(balances networkBalances) error {
 	// Log
 	logger.Printlnf("Submitting network balances for block %d...", balances.Block)
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("error getting node transactor: %w", err)
-	}
-
-	// Get the gas limit
-	gasLimits, err := network.EstimateSubmitBalancesGas(t.RP, balances.Block, balances.SlotTimestamp, balances.ClampedTotalBalanceWei, balances.TotalStaking, balances.RETHSupply, opts)
-
-	if err != nil {
-		if enableSubmissionAfterConsensus_Balances && strings.Contains(err.Error(), "Network balances for an equal or higher block are set") {
-			// Override the gas info to force a submission
-			gasLimits = gaslimit.Limits{
-				Estimated: utils.BalanceSubmissionForcedGas,
-				Safe:      utils.BalanceSubmissionForcedGas,
+	sent, err := t.Transact(&logger, "submit network balances",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			limits, err := network.EstimateSubmitBalancesGas(t.RP, balances.Block, balances.SlotTimestamp, balances.ClampedTotalBalanceWei, balances.TotalStaking, balances.RETHSupply, opts)
+			if err != nil && enableSubmissionAfterConsensus_Balances && strings.Contains(err.Error(), "Network balances for an equal or higher block are set") {
+				// Override the gas info to force a submission
+				logger.Println("Network balance consensus has already been reached but submitting anyway for the health check.")
+				return gaslimit.Limits{
+					Estimated: utils.BalanceSubmissionForcedGas,
+					Safe:      utils.BalanceSubmissionForcedGas,
+				}, nil
 			}
-			logger.Println("Network balance consensus has already been reached but submitting anyway for the health check.")
-		} else {
-			return fmt.Errorf("Could not estimate the gas required to submit network balances: %w", err)
-		}
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+			return limits, err
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return network.SubmitBalances(t.RP, balances.Block, balances.SlotTimestamp, balances.ClampedTotalBalanceWei, balances.TotalStaking, balances.RETHSupply, opts)
+		})
+	if err != nil || !sent {
 		return err
-	}
-	var hash common.Hash
-	// Submit balances
-	hash, err = network.SubmitBalances(t.RP, balances.Block, balances.SlotTimestamp, balances.ClampedTotalBalanceWei, balances.TotalStaking, balances.RETHSupply, opts)
-	if err != nil {
-		return fmt.Errorf("error submitting balances: %w", err)
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
-		return fmt.Errorf("error waiting for transaction: %w", err)
 	}
 
 	// Log

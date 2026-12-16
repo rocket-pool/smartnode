@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/fatih/color"
@@ -16,7 +18,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/network"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	rpvalidator "github.com/rocket-pool/smartnode/rocketpool/validator"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
@@ -267,39 +269,21 @@ func (t *Task) submitMegapoolExit(request network.MegapoolExitRequest, retry boo
 		action = "RetryExit"
 	}
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Fund the EIP-7002 exit fee for both gas estimation and submission
 	exitFee, err := network.GetExitFee(t.RP, nil)
 	if err != nil {
 		return err
 	}
-	opts.Value = exitFee
 
-	// Get the gas limit
-	gasInfo, err := estimate(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
-	if err != nil {
-		return fmt.Errorf("could not estimate the gas required for %s on megapool %s validator %d: %w", action, request.MegapoolAddress.Hex(), request.ValidatorId, err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Submit the EL exit request via the network exit contract
-	hash, err := submit(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("%s on megapool %s validator %d", action, request.MegapoolAddress.Hex(), request.ValidatorId),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			// Fund the EIP-7002 exit fee for both gas estimation and submission
+			opts.Value = exitFee
+			return estimate(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return submit(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 

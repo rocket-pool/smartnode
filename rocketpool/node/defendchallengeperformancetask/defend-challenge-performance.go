@@ -1,6 +1,7 @@
 package defendchallengeperformancetask
 
 import (
+	"fmt"
 	"math/big"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
@@ -159,22 +159,16 @@ func (c megapoolPerformanceChallenge) binding() megapool.PerformanceChallenge {
 
 // finaliseChallenge requests exits after the challenge's stored response deadline.
 func (t *Task) finaliseChallenge(challenge megapoolPerformanceChallenge) error {
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-	return t.submitChallengeTransaction(challenge.challengeId, "finalisation", opts, func() (gaslimit.Limits, error) {
-		return megapool.EstimateFinaliseChallengeGas(t.RP, challenge.challengeId, opts)
-	}, func() (common.Hash, error) {
-		return megapool.FinaliseChallenge(t.RP, challenge.challengeId, opts)
-	})
+	return t.submitChallengeTransaction(challenge.challengeId, "finalisation",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return megapool.EstimateFinaliseChallengeGas(t.RP, challenge.challengeId, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return megapool.FinaliseChallenge(t.RP, challenge.challengeId, opts)
+		})
 }
 
 func (t *Task) submitDefense(challenge megapoolPerformanceChallenge, defense megapool.PerformanceChallengeDefense) error {
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
 	if defense.MinipoolAddress != (common.Address{}) {
 		logger.Printlnf("Challenge %s: using minipool %s, beacon validator index %s.", defense.ChallengeId, defense.MinipoolAddress, defense.Validator.ValidatorIndex)
 	} else {
@@ -185,35 +179,27 @@ func (t *Task) submitDefense(challenge megapoolPerformanceChallenge, defense meg
 	} else {
 		logger.Printlnf("Challenge %s: prepared an activation proof with activation epoch %d after start epoch %d, anchored at beacon slot %d, to defeat the entire challenge.", defense.ChallengeId, defense.Validator.Validator.ActivationEpoch, challenge.startEpoch, defense.Slot.Slot)
 	}
-	return t.submitChallengeTransaction(defense.ChallengeId, "defense", opts, func() (gaslimit.Limits, error) {
-		return defense.EstimateGas(t.RP, opts)
-	}, func() (common.Hash, error) {
-		return defense.Submit(t.RP, opts)
-	})
+	return t.submitChallengeTransaction(defense.ChallengeId, "defense",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return defense.EstimateGas(t.RP, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return defense.Submit(t.RP, opts)
+		})
 }
 
-func (t *Task) submitChallengeTransaction(id *big.Int, action string, opts *bind.TransactOpts, estimate func() (gaslimit.Limits, error), submit func() (common.Hash, error)) error {
-	opts.Value = nil
-	limits, err := estimate()
+func (t *Task) submitChallengeTransaction(id *big.Int, action string, estimate func(*bind.TransactOpts) (gaslimit.Limits, error), submit func(*bind.TransactOpts) (common.Hash, error)) error {
+	sent, err := t.Transact(&logger, fmt.Sprintf("submit %s for challenge %s", action, id), estimate,
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			logger.Printlnf("Challenge %s: submitting %s.", id, action)
+			return submit(opts)
+		})
 	if err != nil {
 		return err
 	}
-	// Set the gas settings
-	ok, err := t.Gas.Apply(opts, limits, &logger)
-	if err != nil {
-		return err
-	}
-	if !ok {
+	if !sent {
 		logger.Printlnf("Challenge %s: deferring %s because the gas price exceeds the configured threshold.", id, action)
 		return nil
-	}
-	logger.Printlnf("Challenge %s: submitting %s.", id, action)
-	hash, err := submit()
-	if err != nil {
-		return err
-	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger); err != nil {
-		return err
 	}
 	logger.Printlnf("Challenge %s: successfully completed %s.", id, action)
 	return nil

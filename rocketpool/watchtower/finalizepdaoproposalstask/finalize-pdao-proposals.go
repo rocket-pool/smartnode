@@ -3,11 +3,13 @@ package finalizepdaoproposalstask
 import (
 	"fmt"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
@@ -71,32 +73,14 @@ func (t *Task) finalizeProposal(propID uint64) error {
 	// Log
 	logger.Printlnf("Finalizing proposal %d...", propID)
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := protocol.EstimateFinalizeGas(t.RP, propID, opts)
-	if err != nil {
-		return fmt.Errorf("Could not estimate the gas required to finalize the proposal: %w", err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Dissolve
-	hash, err := protocol.Finalize(t.RP, propID, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, "finalize the proposal",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return protocol.EstimateFinalizeGas(t.RP, propID, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return protocol.Finalize(t.RP, propID, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 

@@ -12,6 +12,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -19,7 +20,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/rewards"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/tokens"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	hexutil "github.com/rocket-pool/smartnode/shared/hex"
@@ -329,14 +329,6 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 		nodeOperatorSmoothingPoolEthRewardsAndVoterShare = append(nodeOperatorSmoothingPoolEthRewardsAndVoterShare, zeroIfNil(rewardsFile.GetNetworkSmoothingPoolEth(network)))
 	}
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return false, err
-	}
-
-	var gasLimits gaslimit.Limits
-
 	submission := rewards.RewardSubmission{
 		RewardIndex:      index,
 		ExecutionBlock:   big.NewInt(0).SetUint64(executionBlock),
@@ -362,27 +354,14 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 		return false, nil
 	}
 
-	// Get the gas limit
-	gasLimits, err = rewards.EstimateSubmitRewardSnapshotGas(t.RP, submission, opts)
-	if err != nil {
-		return false, fmt.Errorf("Could not estimate the gas required to submit the rewards tree: %w", err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return false, err
-	}
-
-	var hash common.Hash
-	// Submit rewards snapshot
-	hash, err = rewards.SubmitRewardSnapshot(t.RP, submission, opts)
-	if err != nil {
-		return false, err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, "submit the rewards tree",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return rewards.EstimateSubmitRewardSnapshotGas(t.RP, submission, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return rewards.SubmitRewardSnapshot(t.RP, submission, opts)
+		})
+	if err != nil || !sent {
 		return false, err
 	}
 

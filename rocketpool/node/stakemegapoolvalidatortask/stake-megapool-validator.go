@@ -11,11 +11,12 @@ import (
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 
 	"github.com/rocket-pool/smartnode/rocketpool/validator"
@@ -337,12 +338,6 @@ func (t *Task) finishStake(stakedValidators int, stakeErr error) error {
 
 func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.BeaconState, slotTimestamp uint64, mp megapool.Megapool, validatorId uint32, validatorPubkey types.ValidatorPubkey) error {
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
 	logger.Printlnf("Crafting a proof that the correct credentials were used on the first beacon chain deposit. This process can take several seconds and is CPU and memory intensive.")
 
 	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, validatorPubkey, beaconState)
@@ -353,26 +348,14 @@ func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.Beacon
 
 	logger.Printlnf("The beacon state proof has been successfully created.")
 
-	// Get the gas limit
-	gasLimits, err := services.EstimateMegapoolStakeGas(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
-	if err != nil {
-		logger.Printlnf("Could not estimate the gas required to stake megapool validator %d: %v", validatorId, err)
-		return err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Call stake
-	tx, err := services.StakeMegapool(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("stake megapool validator %d", validatorId),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return services.EstimateMegapoolStakeGas(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return task.TxHash(services.StakeMegapool(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts))
+		})
+	if err != nil || !sent {
 		return err
 	}
 
@@ -418,28 +401,16 @@ func (t *Task) logProoflessSkip(validatorId uint32, deadline *big.Int, signature
 }
 
 func (t *Task) stakeValidatorWithoutProof(mp megapool.Megapool, validatorId uint32) error {
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
 	logger.Printlnf("Staking validator %d without a beacon state proof. The challenge period has elapsed.", validatorId)
 
-	gasLimits, err := mp.EstimateStakeWithoutProofGas(validatorId, opts)
-	if err != nil {
-		logger.Printlnf("Could not estimate the gas required to stake megapool validator %d without a proof: %v", validatorId, err)
-		return err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	txHash, err := mp.StakeWithoutProof(validatorId, opts)
-	if err != nil {
-		return err
-	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, txHash, t.RP.Client, &logger); err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("stake megapool validator %d without a proof", validatorId),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return mp.EstimateStakeWithoutProofGas(validatorId, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return mp.StakeWithoutProof(validatorId, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 	logger.Printlnf("Successfully staked validator %d.", validatorId)

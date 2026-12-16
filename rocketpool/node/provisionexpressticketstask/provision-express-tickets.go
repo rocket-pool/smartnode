@@ -5,10 +5,11 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/node"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/state"
@@ -73,31 +74,14 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 	// Log
 	logger.Printlnf("Provisioning express tickets for %s...", nodeAddress.Hex())
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := node.EstimateProvisionExpressTicketsGas(t.RP, nodeAddress, opts)
-	if err != nil {
-		return err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Provision Express Tickets
-	hash, err := node.ProvisionExpressTickets(t.RP, nodeAddress, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, "provision express tickets",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return node.EstimateProvisionExpressTicketsGas(t.RP, nodeAddress, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return node.ProvisionExpressTickets(t.RP, nodeAddress, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 

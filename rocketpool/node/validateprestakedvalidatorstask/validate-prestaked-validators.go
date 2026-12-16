@@ -20,7 +20,7 @@ import (
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
@@ -165,24 +165,14 @@ func (t *Task) challengeInvalid(invalid []megapool.ValidatorPrestakeInfo) error 
 }
 
 func (t *Task) challenge(info megapool.ValidatorPrestakeInfo) (bool, error) {
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return false, err
-	}
-	gasLimits, err := megapool.EstimateChallengeInvalidSignatureGas(t.RP, info.MegapoolAddress, info.ValidatorId, opts)
-	if err != nil {
-		return false, err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return false, err
-	}
-
-	tx, err := megapool.ChallengeInvalidSignature(t.RP, info.MegapoolAddress, info.ValidatorId, opts)
-	if err != nil {
-		return false, err
-	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger); err != nil {
+	sent, err := t.Transact(&logger, "challenge the invalid prestake signature",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return megapool.EstimateChallengeInvalidSignatureGas(t.RP, info.MegapoolAddress, info.ValidatorId, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return task.TxHash(megapool.ChallengeInvalidSignature(t.RP, info.MegapoolAddress, info.ValidatorId, opts))
+		})
+	if err != nil || !sent {
 		return false, err
 	}
 	logger.Printlnf("Challenged invalid prestake signature for megapool %s validator %d", info.MegapoolAddress.Hex(), info.ValidatorId)
@@ -244,24 +234,14 @@ func (t *Task) dissolvePendingDeposit(info megapool.ValidatorPrestakeInfo, depos
 	if err != nil {
 		return false, err
 	}
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return false, err
-	}
-	gasLimits, err := megapool.EstimateDissolvePendingDepositGas(t.RP, info.MegapoolAddress, info.ValidatorId, slotTimestamp, megapool.PendingDepositProofVersion1, proofData, opts)
-	if err != nil {
-		return false, err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return false, err
-	}
-
-	tx, err := megapool.DissolvePendingDeposit(t.RP, info.MegapoolAddress, info.ValidatorId, slotTimestamp, megapool.PendingDepositProofVersion1, proofData, opts)
-	if err != nil {
-		return false, err
-	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger); err != nil {
+	sent, err := t.Transact(&logger, "dissolve the pending deposit",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return megapool.EstimateDissolvePendingDepositGas(t.RP, info.MegapoolAddress, info.ValidatorId, slotTimestamp, megapool.PendingDepositProofVersion1, proofData, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return task.TxHash(megapool.DissolvePendingDeposit(t.RP, info.MegapoolAddress, info.ValidatorId, slotTimestamp, megapool.PendingDepositProofVersion1, proofData, opts))
+		})
+	if err != nil || !sent {
 		return false, err
 	}
 	logger.Printlnf("Dissolved megapool %s validator %d for a pending deposit with invalid withdrawal credentials", info.MegapoolAddress.Hex(), info.ValidatorId)
@@ -337,24 +317,8 @@ func (t *Task) upgradeExpiredDelegate(megapoolAddress common.Address) (bool, err
 	}
 
 	logger.Printlnf("Megapool %s delegate has expired. Upgrading it before getValidatorInfo.", megapoolAddress.Hex())
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return false, err
-	}
-	gasLimits, err := mp.EstimateDelegateUpgradeGas(opts)
-	if err != nil {
-		return false, err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return false, err
-	}
-
-	txHash, err := mp.DelegateUpgrade(opts)
-	if err != nil {
-		return false, err
-	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, txHash, t.RP.Client, &logger); err != nil {
+	sent, err := t.Transact(&logger, "upgrade the megapool delegate", mp.EstimateDelegateUpgradeGas, mp.DelegateUpgrade)
+	if err != nil || !sent {
 		return false, err
 	}
 	logger.Printlnf("Upgraded the delegate for megapool %s", megapoolAddress.Hex())

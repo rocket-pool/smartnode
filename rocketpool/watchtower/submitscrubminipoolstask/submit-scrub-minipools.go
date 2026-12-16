@@ -15,7 +15,6 @@ import (
 	prdeposit "github.com/prysmaticlabs/prysm/v5/contracts/deposit"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	rputils "github.com/rocket-pool/smartnode/bindings/utils"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
@@ -483,32 +482,8 @@ func (t *Task) submitVoteScrubMinipool(mp minipool.Minipool) error {
 	// Log
 	logger.Printlnf("Voting to scrub minipool %s...", mp.GetAddress().Hex())
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := mp.EstimateVoteScrubGas(opts)
-	if err != nil {
-		return fmt.Errorf("Could not estimate the gas required to voteScrub the minipool: %w", err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Dissolve
-	hash, err := mp.VoteScrub(opts)
-	if err != nil {
-		return fmt.Errorf("error voting to scrub minipool %s: %w", mp.GetAddress().Hex(), err)
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("vote to scrub minipool %s", mp.GetAddress().Hex()), mp.EstimateVoteScrubGas, mp.VoteScrub)
+	if err != nil || !sent {
 		return err
 	}
 

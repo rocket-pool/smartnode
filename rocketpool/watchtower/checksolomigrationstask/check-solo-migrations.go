@@ -12,7 +12,6 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
@@ -211,41 +210,12 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 		return
 	}
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
+	sent, err := t.Transact(&logger, "vote to scrub the minipool", mp.EstimateVoteScrubGas, mp.VoteScrub)
 	if err != nil {
-		t.printMessage(fmt.Sprintf("error getting node account transactor: %s", err.Error()))
+		t.printMessage(err.Error())
 		return
 	}
-
-	// Get the gas limit
-	gasLimits, err := mp.EstimateVoteScrubGas(opts)
-	if err != nil {
-		t.printMessage(fmt.Sprintf("could not estimate the gas required to scrub the minipool: %s", err.Error()))
-		return
-	}
-
-	// Set the gas settings
-	ok, err := t.Gas.Apply(opts, gasLimits, &logger)
-	if err != nil {
-		t.printMessage(fmt.Sprintf("could not set the gas settings: %s", err.Error()))
-		return
-	}
-	if !ok {
-		return
-	}
-
-	// Cancel the reduction
-	hash, err := mp.VoteScrub(opts)
-	if err != nil {
-		t.printMessage(fmt.Sprintf("could not vote to scrub the minipool: %s", err.Error()))
-		return
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
-		t.printMessage(fmt.Sprintf("error waiting for scrub transaction: %s", err.Error()))
+	if !sent {
 		return
 	}
 

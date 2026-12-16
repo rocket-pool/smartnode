@@ -16,7 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
@@ -189,32 +189,15 @@ func (t *Task) defendProposal(prop defendableProposal) error {
 		return fmt.Errorf("error getting pollard for response to challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
 	}
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := protocol.EstimateSubmitRootGas(t.RP, propID, challengedIndex, pollard, opts)
-	if err != nil {
-		return fmt.Errorf("error estimating the gas required to respond to challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
-	}
-
-	// Set the gas settings; challenge responses ignore the gas threshold
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Respond to the challenge
-	hash, err := protocol.SubmitRoot(t.RP, propID, challengedIndex, pollard, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	// Challenge responses ignore the gas threshold
+	sent, err := t.Transact(&logger, fmt.Sprintf("respond to challenge against proposal %d, index %d", propID, challengedIndex),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return protocol.EstimateSubmitRootGas(t.RP, propID, challengedIndex, pollard, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return protocol.SubmitRoot(t.RP, propID, challengedIndex, pollard, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 

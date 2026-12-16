@@ -3,15 +3,14 @@ package defendchallengeexittask
 import (
 	"fmt"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/fatih/color"
 
-	coretypes "github.com/ethereum/go-ethereum/core/types"
-
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 
@@ -96,12 +95,6 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, validatorId uint32, validatorPubkey types.ValidatorPubkey, exiting bool) error {
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
 	logger.Printlnf("Crafting a validator proof.")
 
 	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.BC, rp.Client)
@@ -121,47 +114,20 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 	}
 
 	logger.Printlnf("The beacon state proof has been successfully created.")
-	var gasLimits gaslimit.Limits
 
+	estimate, notify, status := services.EstimateMegapoolNotifyExitGas, services.NotifyMegapoolExit, "is exiting"
 	if !exiting {
-		// Get the gas limit
-		gasLimits, err = services.EstimateMegapoolNotifyNotExitGas(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
-		if err != nil {
-			return err
-		}
-	} else {
-		gasLimits, err = services.EstimateMegapoolNotifyExitGas(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
-		if err != nil {
-			return err
-		}
+		estimate, notify, status = services.EstimateMegapoolNotifyNotExitGas, services.NotifyMegapoolNotExit, "is not exiting"
 	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	var tx *coretypes.Transaction
-	if !exiting {
-		logger.Printlnf("Notifying that validator %d is not exiting.", validatorId)
-		tx, err = services.NotifyMegapoolNotExit(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
-		if err != nil {
-			return err
-		}
-	} else {
-		logger.Printlnf("Notifying that validator %d is exiting.", validatorId)
-		tx, err = services.NotifyMegapoolExit(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
-		if err != nil {
-			return err
-		}
-	}
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("notify that validator %d %s", validatorId, status),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return estimate(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			logger.Printlnf("Notifying that validator %d %s.", validatorId, status)
+			return task.TxHash(notify(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts))
+		})
+	if err != nil || !sent {
 		return err
 	}
 

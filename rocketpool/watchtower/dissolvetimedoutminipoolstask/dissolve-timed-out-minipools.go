@@ -8,7 +8,6 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
@@ -97,32 +96,8 @@ func (t *Task) dissolveMinipool(mp minipool.Minipool) error {
 	// Log
 	logger.Printlnf("Dissolving minipool %s...", mp.GetAddress().Hex())
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := mp.EstimateDissolveGas(opts)
-	if err != nil {
-		return fmt.Errorf("Could not estimate the gas required to dissolve the minipool: %w", err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Dissolve
-	hash, err := mp.Dissolve(opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, "dissolve the minipool", mp.EstimateDissolveGas, mp.Dissolve)
+	if err != nil || !sent {
 		return err
 	}
 

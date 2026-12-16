@@ -11,7 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
 	"github.com/rocket-pool/smartnode/shared/units"
@@ -134,36 +134,18 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 		return false, fmt.Errorf("cannot create binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return false, err
-	}
-
-	// Get the gas limit
 	mpv3, success := minipool.GetMinipoolAsV3(mp)
 	if !success {
 		return false, fmt.Errorf("minipool %s cannot be converted to v3 (current version: %d)", mpd.MinipoolAddress.Hex(), mp.GetVersion())
 	}
-	gasLimits, err := mpv3.EstimateDistributeBalanceGas(true, opts)
-	if err != nil {
-		return false, fmt.Errorf("Could not estimate the gas required to distribute minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return false, err
-	}
-
-	// Distribute minipool
-	hash, err := mpv3.DistributeBalance(true, opts)
-	if err != nil {
-		return false, err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("distribute minipool %s", mpd.MinipoolAddress.Hex()),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return mpv3.EstimateDistributeBalanceGas(true, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return mpv3.DistributeBalance(true, opts)
+		})
+	if err != nil || !sent {
 		return false, err
 	}
 

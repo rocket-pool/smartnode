@@ -23,7 +23,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/dao/trustednode"
 	"github.com/rocket-pool/smartnode/bindings/network"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
@@ -594,33 +593,14 @@ func (t *Task) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice
 	// Log
 	logger.Printlnf("Submitting RPL price for block %d...", blockNumber)
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := network.EstimateSubmitPricesGas(t.RP, blockNumber, slotTimestamp, rplPrice, opts)
-	if err != nil {
-		return fmt.Errorf("Could not estimate the gas required to submit RPL price: %w", err)
-	}
-
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	var hash common.Hash
-	// Submit RPL price
-	hash, err = network.SubmitPrices(t.RP, blockNumber, slotTimestamp, rplPrice, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, "submit the RPL price",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return network.EstimateSubmitPricesGas(t.RP, blockNumber, slotTimestamp, rplPrice, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return network.SubmitPrices(t.RP, blockNumber, slotTimestamp, rplPrice, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 
@@ -639,12 +619,6 @@ func (t *Task) submitOptimismPrice() error {
 	if priceMessengerAddress == "" {
 		// No price messenger deployed on the current network
 		return nil
-	}
-
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
 	}
 
 	// Construct the price messenger contract instance
@@ -691,7 +665,7 @@ func (t *Task) submitOptimismPrice() error {
 			return fmt.Errorf("Failed to get member at %d: %q", i, err)
 		}
 
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
+		if bytes.Equal(addr.Bytes(), t.NodeAddress.Bytes()) {
 			index = i
 			break
 		}
@@ -714,28 +688,15 @@ func (t *Task) submitOptimismPrice() error {
 			return fmt.Errorf("Could not encode input data: %w", err)
 		}
 
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitOptimismPrice: %w", err)
-		}
-
-		// Set the gas settings
-		if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-			return err
-		}
-
-		logger.Println("Submitting rate to Optimism...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate")
-		if err != nil {
-			return fmt.Errorf("Failed to submit rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-		if err != nil {
+		sent, err := t.Transact(&logger, "submit the rate to Optimism",
+			func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+				return t.estimateGasLimit(opts, priceMessenger.Address, input)
+			},
+			func(opts *bind.TransactOpts) (common.Hash, error) {
+				logger.Println("Submitting rate to Optimism...")
+				return task.TxHash(priceMessenger.Transact(opts, "submitRate"))
+			})
+		if err != nil || !sent {
 			return err
 		}
 
@@ -754,12 +715,6 @@ func (t *Task) submitPolygonPrice() error {
 	if priceMessengerAddress == "" {
 		// No price messenger deployed on the current network
 		return nil
-	}
-
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
 	}
 
 	// Construct the price messenger contract instance
@@ -806,7 +761,7 @@ func (t *Task) submitPolygonPrice() error {
 			return fmt.Errorf("Failed to get member at %d: %q", i, err)
 		}
 
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
+		if bytes.Equal(addr.Bytes(), t.NodeAddress.Bytes()) {
 			index = i
 			break
 		}
@@ -829,28 +784,15 @@ func (t *Task) submitPolygonPrice() error {
 			return fmt.Errorf("Could not encode input data for Polygon price submission: %w", err)
 		}
 
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitPolygonPrice: %w", err)
-		}
-
-		// Set the gas settings
-		if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-			return err
-		}
-
-		logger.Println("Submitting rate to Polygon...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate")
-		if err != nil {
-			return fmt.Errorf("Failed to submit rate to Polygon: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-		if err != nil {
+		sent, err := t.Transact(&logger, "submit the rate to Polygon",
+			func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+				return t.estimateGasLimit(opts, priceMessenger.Address, input)
+			},
+			func(opts *bind.TransactOpts) (common.Hash, error) {
+				logger.Println("Submitting rate to Polygon...")
+				return task.TxHash(priceMessenger.Transact(opts, "submitRate"))
+			})
+		if err != nil || !sent {
 			return err
 		}
 
@@ -867,12 +809,6 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 	if priceMessengerAddress == "" {
 		// No price messenger deployed on the current network
 		return nil
-	}
-
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
 	}
 
 	// Construct the price messenger contract instance
@@ -919,7 +855,7 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 			return fmt.Errorf("Failed to get member at %d: %q", i, err)
 		}
 
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
+		if bytes.Equal(addr.Bytes(), t.NodeAddress.Bytes()) {
 			index = i
 			break
 		}
@@ -959,7 +895,6 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 		value := big.NewInt(0)
 		value.Mul(arbitrumGasLimit, arbitrumMaxFeePerGas)
 		value.Add(value, maxSubmissionCost)
-		opts.Value = value
 
 		// Temporary gas calculations until this gets put into a binding
 		input, err := priceMessenger.ABI.Pack("submitRate", maxSubmissionCost, arbitrumGasLimit, arbitrumMaxFeePerGas)
@@ -967,28 +902,16 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 			return fmt.Errorf("Could not encode input data for Arbitrum price submission: %w", err)
 		}
 
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitArbitrumPrice: %w", err)
-		}
-
-		// Set the gas settings
-		if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-			return err
-		}
-
-		logger.Println("Submitting rate to Arbitrum %s...", priceMessengerAddress)
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate", maxSubmissionCost, arbitrumGasLimit, arbitrumMaxFeePerGas)
-		if err != nil {
-			return fmt.Errorf("Failed to submit Arbitrum rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-		if err != nil {
+		sent, err := t.Transact(&logger, "submit the rate to Arbitrum",
+			func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+				opts.Value = value
+				return t.estimateGasLimit(opts, priceMessenger.Address, input)
+			},
+			func(opts *bind.TransactOpts) (common.Hash, error) {
+				logger.Printlnf("Submitting rate to Arbitrum %s...", priceMessengerAddress)
+				return task.TxHash(priceMessenger.Transact(opts, "submitRate", maxSubmissionCost, arbitrumGasLimit, arbitrumMaxFeePerGas))
+			})
+		if err != nil || !sent {
 			return err
 		}
 
@@ -1007,12 +930,6 @@ func (t *Task) submitZkSyncEraPrice() error {
 	if priceMessengerAddress == "" {
 		// No price messenger deployed on the current network
 		return nil
-	}
-
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
 	}
 
 	// Construct the price messenger contract instance
@@ -1059,7 +976,7 @@ func (t *Task) submitZkSyncEraPrice() error {
 			return fmt.Errorf("Failed to get member at %d: %q", i, err)
 		}
 
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
+		if bytes.Equal(addr.Bytes(), t.NodeAddress.Bytes()) {
 			index = i
 			break
 		}
@@ -1093,7 +1010,6 @@ func (t *Task) submitZkSyncEraPrice() error {
 			gasPrice.Set(minL2GasPrice)
 		}
 		txValue := big.NewInt(0).Mul(l2GasLimit, gasPrice)
-		opts.Value = txValue
 
 		// Temporary gas calculations until this gets put into a binding
 		input, err := priceMessenger.ABI.Pack("submitRate", l2GasLimit, gasPerPubdataByte)
@@ -1101,28 +1017,16 @@ func (t *Task) submitZkSyncEraPrice() error {
 			return fmt.Errorf("Could not encode input data for zkSync Era price submission: %w", err)
 		}
 
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitZkSyncEraPrice: %w", err)
-		}
-
-		// Set the gas settings
-		if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-			return err
-		}
-
-		logger.Println("Submitting rate to zkSync Era...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate", l2GasLimit, gasPerPubdataByte)
-		if err != nil {
-			return fmt.Errorf("Failed to submit zkSync Era rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-		if err != nil {
+		sent, err := t.Transact(&logger, "submit the rate to zkSync Era",
+			func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+				opts.Value = txValue
+				return t.estimateGasLimit(opts, priceMessenger.Address, input)
+			},
+			func(opts *bind.TransactOpts) (common.Hash, error) {
+				logger.Println("Submitting rate to zkSync Era...")
+				return task.TxHash(priceMessenger.Transact(opts, "submitRate", l2GasLimit, gasPerPubdataByte))
+			})
+		if err != nil || !sent {
 			return err
 		}
 
@@ -1141,12 +1045,6 @@ func (t *Task) submitBasePrice() error {
 	if priceMessengerAddress == "" {
 		// No price messenger deployed on the current network
 		return nil
-	}
-
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
 	}
 
 	// Construct the price messenger contract instance - this is the same as the Optimism messenger
@@ -1193,7 +1091,7 @@ func (t *Task) submitBasePrice() error {
 			return fmt.Errorf("Failed to get member at %d: %q", i, err)
 		}
 
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
+		if bytes.Equal(addr.Bytes(), t.NodeAddress.Bytes()) {
 			index = i
 			break
 		}
@@ -1216,28 +1114,15 @@ func (t *Task) submitBasePrice() error {
 			return fmt.Errorf("Could not encode input data: %w", err)
 		}
 
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitBasePrice: %w", err)
-		}
-
-		// Set the gas settings
-		if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-			return err
-		}
-
-		logger.Println("Submitting rate to Base...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate")
-		if err != nil {
-			return fmt.Errorf("Failed to submit rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-		if err != nil {
+		sent, err := t.Transact(&logger, "submit the rate to Base",
+			func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+				return t.estimateGasLimit(opts, priceMessenger.Address, input)
+			},
+			func(opts *bind.TransactOpts) (common.Hash, error) {
+				logger.Println("Submitting rate to Base...")
+				return task.TxHash(priceMessenger.Transact(opts, "submitRate"))
+			})
+		if err != nil || !sent {
 			return err
 		}
 
@@ -1256,12 +1141,6 @@ func (t *Task) submitScrollPrice() error {
 	if priceMessengerAddress == "" {
 		// No price messenger deployed on the current network
 		return nil
-	}
-
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
 	}
 
 	// Construct the price messenger contract instance
@@ -1308,7 +1187,7 @@ func (t *Task) submitScrollPrice() error {
 			return fmt.Errorf("Failed to get member at %d: %q", i, err)
 		}
 
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
+		if bytes.Equal(addr.Bytes(), t.NodeAddress.Bytes()) {
 			index = i
 			break
 		}
@@ -1353,31 +1232,17 @@ func (t *Task) submitScrollPrice() error {
 		if err != nil {
 			return fmt.Errorf("Could not encode input data: %w", err)
 		}
-		// Set the tx value using the fetched message fee
-		opts.Value = messageFee
 
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitScrollPrice: %w", err)
-		}
-
-		// Set the gas settings
-		if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-			return err
-		}
-
-		logger.Println("Submitting rate to Scroll...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate", l2GasLimit)
-		if err != nil {
-			return fmt.Errorf("Failed to submit Scroll rate: %w", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-		if err != nil {
+		sent, err := t.Transact(&logger, "submit the rate to Scroll",
+			func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+				opts.Value = messageFee
+				return t.estimateGasLimit(opts, priceMessenger.Address, input)
+			},
+			func(opts *bind.TransactOpts) (common.Hash, error) {
+				logger.Println("Submitting rate to Scroll...")
+				return task.TxHash(priceMessenger.Transact(opts, "submitRate", l2GasLimit))
+			})
+		if err != nil || !sent {
 			return err
 		}
 

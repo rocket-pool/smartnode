@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/fatih/color"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
@@ -118,12 +120,6 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Megapool, state *state.NetworkStateIndex, validatorId uint32, validatorDetails beacon.ValidatorStatus) error {
 
-	// Get transactor
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
 	logger.Printlnf("Crafting a final balance proof.")
 
 	validatorIndex, err := strconv.ParseUint(validatorDetails.Index, 10, 64)
@@ -144,26 +140,14 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 
 	logger.Printlnf("The validator final balance proof has been successfully created.")
 
-	// Get the gas limit
-	gasLimits, err := services.EstimateMegapoolNotifyFinalBalanceGas(rp, mp.GetAddress(), validatorId, proof, opts)
-	if err != nil {
-		logger.Printlnf("Could not estimate the gas required to notify final balance on megapool validator %d: %s", validatorId, err)
-		return err
-	}
-	// Set the gas settings
-	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
-		return err
-	}
-
-	// Call Notify Final Balance
-	tx, err := services.NotifyMegapoolFinalBalance(rp, mp.GetAddress(), validatorId, proof, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("notify final balance on megapool validator %d", validatorId),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return services.EstimateMegapoolNotifyFinalBalanceGas(rp, mp.GetAddress(), validatorId, proof, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return task.TxHash(services.NotifyMegapoolFinalBalance(rp, mp.GetAddress(), validatorId, proof, opts))
+		})
+	if err != nil || !sent {
 		return err
 	}
 

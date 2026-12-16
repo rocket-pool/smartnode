@@ -8,7 +8,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 )
 
 type challengeBondSource interface {
@@ -115,29 +115,21 @@ func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
 }
 
 func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
-	opts, err := t.Wallet.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
 	estimate := megapool.EstimateReleaseChallengeBondGas
 	submit := megapool.ReleaseChallengeBond
 	action := "release bond"
 	if claim {
 		estimate, submit, action = megapool.EstimateClaimChallengeRewardGas, megapool.ClaimChallengeReward, "claim defender reward as staked RPL"
 	}
-	gasInfo, err := estimate(t.RP, id, opts)
-	if err != nil {
-		return err
-	}
-	if ok, err := t.Gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
-		return err
-	}
-	logger.Printlnf("Challenge %s: %s.", id, action)
-	hash, err := submit(t.RP, id, opts)
-	if err != nil {
-		return err
-	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger); err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("%s for challenge %s", action, id),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return estimate(t.RP, id, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			logger.Printlnf("Challenge %s: %s.", id, action)
+			return submit(t.RP, id, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 	logger.Printlnf("Challenge %s: successfully completed %s.", id, action)
