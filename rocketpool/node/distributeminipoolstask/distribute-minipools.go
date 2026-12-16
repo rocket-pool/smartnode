@@ -63,7 +63,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	opts := state.CallOpts()
 
 	// Get prelaunch minipools
-	minipools, err := t.getDistributableMinipools(t.NodeAddress, state, opts)
+	minipools, err := t.getDistributableMinipools(t.NodeAddress, state)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 // Get distributable minipools
-func (t *Task) getDistributableMinipools(nodeAddress common.Address, state *state.NetworkStateIndex, opts *bind.CallOpts) ([]*rpstate.NativeMinipoolDetails, error) {
+func (t *Task) getDistributableMinipools(nodeAddress common.Address, state *state.NetworkStateIndex) ([]*rpstate.NativeMinipoolDetails, error) {
 
 	// Filter minipools by status
 	distributableMinipools := []*rpstate.NativeMinipoolDetails{}

@@ -31,6 +31,7 @@ import (
 const MinipoolBatchSize = 20
 const BlockStartOffset = 150000
 const ScrubSafetyDivider = 2
+const checkPrefix = "[Minipool Scrub]"
 const MinScrubSafetyTime = time.Duration(0) * time.Hour
 
 // Submit scrub minipools task
@@ -98,7 +99,6 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Run the check
 	t.running.Go(func() error {
-		checkPrefix := "[Minipool Scrub]"
 		logger.Printlnf("%s Starting scrub check in a separate thread.", checkPrefix)
 
 		t.it = new(iterationData)
@@ -128,7 +128,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
-			t.printFinalTally(checkPrefix)
+			t.printFinalTally()
 			return nil
 		}
 
@@ -143,7 +143,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
-			t.printFinalTally(checkPrefix)
+			t.printFinalTally()
 			return nil
 		}
 
@@ -155,18 +155,15 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
-			t.printFinalTally(checkPrefix)
+			t.printFinalTally()
 			return nil
 		}
 
 		// Step 4: Scrub all of the undeposited minipools after half the scrub period for safety
-		err = t.checkSafetyScrub(state)
-		if err != nil {
-			return fmt.Errorf("%s %w", checkPrefix, err)
-		}
+		t.checkSafetyScrub(state)
 
 		// Log and return
-		t.printFinalTally(checkPrefix)
+		t.printFinalTally()
 		t.it = nil
 		return nil
 	}, t.handleError)
@@ -418,7 +415,7 @@ func (t *Task) verifyDeposits() error {
 
 // Step 4: Catch-all safety mechanism that scrubs minipools without valid deposits after a certain period of time
 // This should never be used, it's simply here as a redundant check
-func (t *Task) checkSafetyScrub(state *state.NetworkStateIndex) error {
+func (t *Task) checkSafetyScrub(state *state.NetworkStateIndex) {
 
 	minipoolsToScrub := []minipool.Minipool{}
 
@@ -427,7 +424,7 @@ func (t *Task) checkSafetyScrub(state *state.NetworkStateIndex) error {
 	if remainingMinipools > 0 {
 		logger.Printlnf("WARNING: %d minipools did not have deposit information", remainingMinipools)
 	} else {
-		return nil
+		return
 	}
 
 	// Get the scrub period
@@ -472,8 +469,6 @@ func (t *Task) checkSafetyScrub(state *state.NetworkStateIndex) error {
 		}
 	}
 
-	return nil
-
 }
 
 // Submit minipool scrub status
@@ -496,9 +491,9 @@ func (t *Task) submitVoteScrubMinipool(mp minipool.Minipool) error {
 }
 
 // Prints the final tally of minipool counts
-func (t *Task) printFinalTally(prefix string) {
+func (t *Task) printFinalTally() {
 
-	logger.Printlnf("%s Scrub check complete.", prefix)
+	logger.Printlnf("%s Scrub check complete.", checkPrefix)
 	logger.Printlnf("\tTotal prelaunch minipools: %d", t.it.totalMinipools)
 	logger.Printlnf("\tVacant minipools: %d", t.it.vacantMinipools)
 	logger.Printlnf("\tBeacon Chain scrubs: %d/%d", t.it.badOnBeaconCount, (t.it.badOnBeaconCount + t.it.goodOnBeaconCount))

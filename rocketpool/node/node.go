@@ -32,7 +32,6 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts"
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/fatih/color"
 	"github.com/hashicorp/go-version"
 	"github.com/urfave/cli/v3"
@@ -217,9 +216,9 @@ func run(c *cli.Command) error {
 			}
 
 			// Update the network state
-			state, err := updateNetworkState(m, &updateLog, nodeAccount.Address)
+			state, err := m.GetHeadStateForNode(nodeAccount.Address)
 			if err != nil {
-				errorLog.Println(err)
+				errorLog.Println(fmt.Errorf("error updating network state: %w", err))
 				if !sleepWithContext(ctx, taskCooldown) {
 					return
 				}
@@ -520,14 +519,4 @@ func removeLegacyFeeRecipientFiles(c *cli.Command) error {
 	}
 
 	return nil
-}
-
-// Update the latest network state at each cycle
-func updateNetworkState(m state.NetworkStateProvider, log *log.ColorLogger, nodeAddress common.Address) (*state.NetworkStateIndex, error) {
-	// Get the state of the network
-	state, err := m.GetHeadStateForNode(nodeAddress)
-	if err != nil {
-		return nil, fmt.Errorf("error updating network state: %w", err)
-	}
-	return state, nil
 }

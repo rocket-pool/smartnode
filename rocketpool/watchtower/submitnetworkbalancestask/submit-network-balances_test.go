@@ -268,7 +268,7 @@ func TestGetMinipoolBalanceDetails_VacantMinipool(t *testing.T) {
 	mpd.IsVacant = true
 	s := newMinipoolState(100)
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if result.UserBalance.Cmp(big.NewInt(0)) != 0 {
 		t.Errorf("vacant minipool should return zero balance, got %s", result.UserBalance)
@@ -280,7 +280,7 @@ func TestGetMinipoolBalanceDetails_DissolvedMinipool(t *testing.T) {
 	mpd := newMpd(rptypes.Dissolved, rptypes.Full)
 	s := newMinipoolState(100)
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if result.UserBalance.Cmp(big.NewInt(0)) != 0 {
 		t.Errorf("dissolved minipool should return zero balance, got %s", result.UserBalance)
@@ -293,7 +293,7 @@ func TestGetMinipoolBalanceDetails_InitializedMinipool(t *testing.T) {
 	mpd.UserDepositBalance = ethToWei(8)
 	s := newMinipoolState(100)
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if result.UserBalance.Cmp(ethToWei(8).BigInt()) != 0 {
 		t.Errorf("initialized minipool: got %s, want 8 ETH", result.UserBalance)
@@ -309,7 +309,7 @@ func TestGetMinipoolBalanceDetails_PrelaunchMinipool(t *testing.T) {
 	mpd.UserDepositBalance = ethToWei(8)
 	s := newMinipoolState(100)
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if result.UserBalance.Cmp(ethToWei(8).BigInt()) != 0 {
 		t.Errorf("prelaunch minipool: got %s, want 8 ETH", result.UserBalance)
@@ -333,7 +333,7 @@ func TestGetMinipoolBalanceDetails_ValidatorNotYetActive(t *testing.T) {
 		Balance:         8000,
 	}
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if result.UserBalance.Cmp(ethToWei(8).BigInt()) != 0 {
 		t.Errorf("pending validator should use userDepositBalance: got %s", result.UserBalance)
@@ -349,7 +349,7 @@ func TestGetMinipoolBalanceDetails_ValidatorDoesNotExist(t *testing.T) {
 	// No entry in MinipoolValidatorDetails → Exists == false
 	s := newMinipoolState(100)
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if result.UserBalance.Cmp(ethToWei(8).BigInt()) != 0 {
 		t.Errorf("non-existent validator should use userDepositBalance: got %s", result.UserBalance)
@@ -375,7 +375,7 @@ func TestGetMinipoolBalanceDetails_FullMinipoolInRefundQueue(t *testing.T) {
 		Balance:         32000,
 	}
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	// 32 ETH user share - 16 ETH = 16 ETH
 	expected := ethToWei(16).BigInt()
@@ -403,7 +403,7 @@ func TestGetMinipoolBalanceDetails_IsStakingFlag_ExitedValidator(t *testing.T) {
 		Balance:         8000,
 	}
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if result.IsStaking {
 		t.Error("exited validator should not be marked as staking")
@@ -428,7 +428,7 @@ func TestGetMinipoolBalanceDetails_IsStakingFlag_ActiveValidator(t *testing.T) {
 		Balance:         8000,
 	}
 
-	result := task.getMinipoolBalanceDetails(mpd, s, nil)
+	result := task.getMinipoolBalanceDetails(mpd, s)
 
 	if !result.IsStaking {
 		t.Error("active validator should be marked as staking")

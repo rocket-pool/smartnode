@@ -14,7 +14,7 @@ import (
 
 type performanceChallengeSource interface {
 	header(uint64) (*types.Header, error)
-	events(common.Address, *big.Int, *big.Int) ([]megapool.PerformanceChallenge, error)
+	events(*big.Int, *big.Int) ([]megapool.PerformanceChallenge, error)
 	status(*big.Int, *big.Int) (megapool.PerformanceChallengeStatus, error)
 }
 
@@ -27,7 +27,7 @@ func (s onchainPerformanceChallenges) header(block uint64) (*types.Header, error
 	return s.rp.Client.HeaderByNumber(context.Background(), new(big.Int).SetUint64(block))
 }
 
-func (s onchainPerformanceChallenges) events(address common.Address, from, to *big.Int) ([]megapool.PerformanceChallenge, error) {
+func (s onchainPerformanceChallenges) events(from, to *big.Int) ([]megapool.PerformanceChallenge, error) {
 	return megapool.GetPerformanceChallenges(s.rp, nil, s.interval, from, to, &bind.CallOpts{BlockNumber: to})
 }
 
@@ -61,7 +61,7 @@ func (d *performanceChallengeDiscovery) discover(source performanceChallengeSour
 		}
 	}
 	if from == nil || from.Cmp(head.Number) <= 0 {
-		events, err := source.events(address, from, head.Number)
+		events, err := source.events(from, head.Number)
 		if err != nil {
 			return nil, 0, fmt.Errorf("error discovering performance challenges: %w", err)
 		}

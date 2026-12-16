@@ -87,7 +87,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Check if the assignment is possible
 		if nextAssignment.AssignmentPossible {
 			// Call assign
-			err := t.assignDeposit(nil)
+			err := t.assignDeposit()
 			if err != nil {
 				logger.Printlnf("error assigning the deposit: %v", err)
 				return err
@@ -102,7 +102,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 }
 
-func (t *Task) assignDeposit(callopts *bind.CallOpts) error {
+func (t *Task) assignDeposit() error {
 
 	sent, err := t.Transact(&logger, "assign deposits",
 		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {

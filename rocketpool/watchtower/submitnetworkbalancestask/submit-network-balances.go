@@ -417,7 +417,7 @@ func (t *Task) getNetworkBalancesFromState(
 	wg.Go(func() error {
 		mpBalanceDetails = make([]validatorBalanceDetails, len(state.MinipoolDetails))
 		for i, mpd := range state.MinipoolDetails {
-			mpBalanceDetails[i] = t.getMinipoolBalanceDetails(&mpd, state, t.Cfg)
+			mpBalanceDetails[i] = t.getMinipoolBalanceDetails(&mpd, state)
 		}
 		return nil
 	})
@@ -608,7 +608,7 @@ func (t *Task) getMegapoolBalanceDetails(megapoolAddress common.Address, state *
 }
 
 // Get minipool balance details
-func (t *Task) getMinipoolBalanceDetails(mpd *rpstate.NativeMinipoolDetails, state *state.NetworkStateIndex, cfg *config.RocketPoolConfig) validatorBalanceDetails {
+func (t *Task) getMinipoolBalanceDetails(mpd *rpstate.NativeMinipoolDetails, state *state.NetworkStateIndex) validatorBalanceDetails {
 
 	status := mpd.Status
 	userDepositBalance := mpd.UserDepositBalance

@@ -45,7 +45,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	opts := state.CallOpts()
 
 	// Get non-finalised minipools that don't have use latest delegate set
-	minipools, err := t.getSettableMinipools(t.NodeAddress, state, opts)
+	minipools, err := t.getSettableMinipools(t.NodeAddress, state)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 // Get minipools that can have use latest delegate set
-func (t *Task) getSettableMinipools(nodeAddress common.Address, state *state.NetworkStateIndex, opts *bind.CallOpts) ([]*rpstate.NativeMinipoolDetails, error) {
+func (t *Task) getSettableMinipools(nodeAddress common.Address, state *state.NetworkStateIndex) ([]*rpstate.NativeMinipoolDetails, error) {
 
 	// Filter minipools by status
 	settableMinipools := []*rpstate.NativeMinipoolDetails{}

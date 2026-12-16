@@ -23,7 +23,7 @@ type challengeDiscoverySource struct {
 func (s *challengeDiscoverySource) header(block uint64) (*types.Header, error) {
 	return s.headers[block], nil
 }
-func (s *challengeDiscoverySource) events(_ common.Address, from, to *big.Int) ([]megapool.PerformanceChallenge, error) {
+func (s *challengeDiscoverySource) events(from, to *big.Int) ([]megapool.PerformanceChallenge, error) {
 	s.ranges = append(s.ranges, [2]*big.Int{from, to})
 	return s.entries, s.eventsErr
 }

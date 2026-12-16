@@ -581,8 +581,6 @@ func (collector *NodeCollector) Collect(channel chan<- prometheus.Metric) {
 
 	// get the beacon client sync status:
 	wg.Go(func() error {
-		progress := float64(0)
-
 		syncStatus, err := collector.bc.GetSyncStatus()
 
 		if err != nil {
@@ -590,7 +588,7 @@ func (collector *NodeCollector) Collect(channel chan<- prometheus.Metric) {
 			fmt.Printf("error getting beacon chain sync status: %s", err.Error())
 			return nil
 		}
-		progress = syncStatus.Progress
+		progress := syncStatus.Progress
 		if !syncStatus.Syncing {
 			progress = 1.0
 		}
