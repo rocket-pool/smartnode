@@ -215,9 +215,13 @@ func LoadImageCatalogs(rpDir string, networks *NetworksConfig) (mainnet *ImageCa
 		return nil, nil, err
 	}
 	if rpDir != "" {
-		disk, err := loadCatalogFromDisk(rpDir, ImagesMainnetFile, true)
+		disk, err := loadCatalogFromDisk(rpDir, ImagesMainnetFile, false)
 		if err == nil {
-			mainnet = disk
+			for k, v := range disk.values {
+				if v != "" {
+					mainnet.Set(k, v)
+				}
+			}
 		} else if !os.IsNotExist(err) {
 			return nil, nil, fmt.Errorf("could not load %s: %w", filepath.Join(rpDir, ImagesMainnetFile), err)
 		}
