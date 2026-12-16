@@ -1,0 +1,80 @@
+package downloadrewardstreestask
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/fatih/color"
+
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/config"
+	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
+)
+
+// Manage download rewards trees task
+type Task struct {
+	task.Services
+	task.Cooldown
+}
+
+// Create manage fee recipient task
+const downloadRewardsTreesColor = color.FgGreen
+
+var logger = log.NewColorLogger(downloadRewardsTreesColor)
+
+// New returns nil unless the user chose to download rewards files.
+func New(s *task.Services) task.Task {
+	if s.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Download {
+		return nil
+	}
+	return &Task{Services: *s}
+}
+
+// Manage fee recipient
+func (d *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for new rewards tree files to download...")
+
+	// Get the current interval
+	currentIndex := state.NetworkDetails.RewardIndex
+
+	// Check for missing intervals
+	missingIntervals := []uint64{}
+	for i := uint64(0); i < currentIndex; i++ {
+		// Check if the tree file exists
+		treeFilePath := d.Cfg.Smartnode.GetRewardsTreePath(i, true, config.RewardsExtensionJSON)
+		_, err := os.Stat(treeFilePath)
+		if os.IsNotExist(err) {
+			logger.Printlnf("You are missing the rewards tree file for interval %d.", i)
+			missingIntervals = append(missingIntervals, i)
+		} else if err != nil {
+			return fmt.Errorf("error checking if rewards interval %d file exists: %w", i, err)
+		}
+	}
+
+	if len(missingIntervals) == 0 {
+		return nil
+	}
+
+	// Download missing intervals
+	for _, missingInterval := range missingIntervals {
+		fmt.Printf("Downloading interval %d file... ", missingInterval)
+		intervalInfo, err := rprewards.GetIntervalInfo(d.RP, d.Cfg, d.NodeAddress, missingInterval, nil)
+		if err != nil {
+			return fmt.Errorf("error getting interval %d info: %w", missingInterval, err)
+		}
+		err = intervalInfo.DownloadRewardsFile(d.Cfg, true)
+		if err != nil {
+			fmt.Println()
+			return err
+		}
+		fmt.Println("done!")
+	}
+
+	return nil
+
+}

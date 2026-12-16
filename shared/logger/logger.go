@@ -6,7 +6,8 @@ import (
 	"github.com/fatih/color"
 )
 
-// Logger with ANSI color output
+// Logger with ANSI color output. It is safe for concurrent use, so one can be
+// shared.
 type ColorLogger struct {
 	Color       color.Attribute
 	sprintFunc  func(a ...any) string

@@ -1,0 +1,521 @@
+package submitscrubminipoolstask
+
+import (
+	"context"
+	"fmt"
+	"math/big"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/prysmaticlabs/prysm/v5/beacon-chain/core/signing"
+	prdeposit "github.com/prysmaticlabs/prysm/v5/contracts/deposit"
+
+	"github.com/rocket-pool/smartnode/bindings/minipool"
+	"github.com/rocket-pool/smartnode/bindings/types"
+	rputils "github.com/rocket-pool/smartnode/bindings/utils"
+	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
+
+	ethpb "github.com/prysmaticlabs/prysm/v5/proto/prysm/v1alpha1"
+	eth2types "github.com/wealdtech/go-eth2-types/v2"
+
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/collectors"
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+// Settings
+const MinipoolBatchSize = 20
+const BlockStartOffset = 150000
+const ScrubSafetyDivider = 2
+const checkPrefix = "[Minipool Scrub]"
+const MinScrubSafetyTime = time.Duration(0) * time.Hour
+
+// Submit scrub minipools task
+type Task struct {
+	it *iterationData
+
+	collector *collectors.ScrubCollector
+	running   task.Guard
+
+	task.Services
+	task.Cooldown
+}
+
+type iterationData struct {
+	// Counters
+	totalMinipools        int
+	vacantMinipools       int
+	goodOnBeaconCount     int
+	badOnBeaconCount      int
+	goodPrestakeCount     int
+	badPrestakeCount      int
+	goodOnDepositContract int
+	badOnDepositContract  int
+	unknownMinipools      int
+	safetyScrubs          int
+
+	// Minipool info
+	minipools map[minipool.Minipool]*minipoolDetails
+
+	// ETH1 search artifacts
+	startBlock       *big.Int
+	eventLogInterval *big.Int
+	depositDomain    []byte
+	stateBlockTime   time.Time
+}
+
+type minipoolDetails struct {
+	pubkey                        types.ValidatorPubkey
+	expectedWithdrawalCredentials common.Hash
+}
+
+// Create submit scrub minipools task
+const submitScrubMinipoolsColor = color.FgHiGreen
+
+var logger = log.NewColorLogger(submitScrubMinipoolsColor)
+
+const errorColor = color.FgRed
+
+var errLogger = log.NewColorLogger(errorColor)
+
+func New(s *task.Services, collector *collectors.ScrubCollector) task.Task {
+	return &Task{Services: *s, collector: collector}
+}
+
+// Submit scrub minipools
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for minipools to scrub...")
+
+	// Check if the check is already running
+	if !t.running.TryStart() {
+		logger.Println("Scrub check is already running in the background.")
+		return nil
+	}
+
+	// Run the check
+	t.running.Go(func() error {
+		logger.Printlnf("%s Starting scrub check in a separate thread.", checkPrefix)
+
+		t.it = new(iterationData)
+
+		// Get minipools in prelaunch status
+		prelaunchMinipools := []rpstate.NativeMinipoolDetails{}
+		for _, mpd := range state.MinipoolDetails {
+			if mpd.Status == types.Prelaunch {
+				prelaunchMinipools = append(prelaunchMinipools, mpd)
+			}
+		}
+
+		t.it.totalMinipools = len(prelaunchMinipools)
+		if t.it.totalMinipools == 0 {
+			logger.Printlnf("%s No minipools in prelaunch.", checkPrefix)
+			return nil
+		}
+
+		t.it.minipools = make(map[minipool.Minipool]*minipoolDetails, t.it.totalMinipools)
+
+		// Get the correct withdrawal credentials and validator pubkeys for each minipool
+		opts := state.CallOpts()
+		t.initializeMinipoolDetails(prelaunchMinipools, opts)
+
+		// Step 1: Verify the Beacon credentials if they exist
+		t.verifyBeaconWithdrawalCredentials(state)
+
+		// If there aren't any minipools left to check, print the final tally and exit
+		if len(t.it.minipools) == 0 {
+			t.printFinalTally()
+			return nil
+		}
+
+		// Get various elements needed to do eth1 prestake and deposit contract searches
+		err := t.getEth1SearchArtifacts(state)
+		if err != nil {
+			return fmt.Errorf("%s %w", checkPrefix, err)
+		}
+
+		// Step 2: Verify the MinipoolPrestaked events
+		t.verifyPrestakeEvents()
+
+		// If there aren't any minipools left to check, print the final tally and exit
+		if len(t.it.minipools) == 0 {
+			t.printFinalTally()
+			return nil
+		}
+
+		// Step 3: Verify the deposit data of the remaining minipools
+		err = t.verifyDeposits()
+		if err != nil {
+			return fmt.Errorf("%s %w", checkPrefix, err)
+		}
+
+		// If there aren't any minipools left to check, print the final tally and exit
+		if len(t.it.minipools) == 0 {
+			t.printFinalTally()
+			return nil
+		}
+
+		// Step 4: Scrub all of the undeposited minipools after half the scrub period for safety
+		t.checkSafetyScrub(state)
+
+		// Log and return
+		t.printFinalTally()
+		t.it = nil
+		return nil
+	}, t.handleError)
+
+	// Return
+	return nil
+
+}
+
+func (t *Task) handleError(err error) {
+	errLogger.Println(err)
+	errLogger.Println("*** Minipool scrub check failed. ***")
+}
+
+// Get the correct withdrawal credentials and pubkeys for each minipool
+func (t *Task) initializeMinipoolDetails(minipools []rpstate.NativeMinipoolDetails, opts *bind.CallOpts) {
+	for _, mpd := range minipools {
+		// Ignore vacant minipools - they have the wrong withdrawal creds (temporarily) by design
+		if mpd.IsVacant {
+			t.it.vacantMinipools++
+			continue
+		}
+
+		// Create a minipool contract wrapper for the given address
+		mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, opts)
+		if err != nil {
+			logger.Printf("Error creating minipool wrapper for %s: %s", mpd.MinipoolAddress.Hex(), err.Error())
+			continue
+		}
+
+		// Create a new details entry for this minipool
+		t.it.minipools[mp] = &minipoolDetails{
+			expectedWithdrawalCredentials: mpd.WithdrawalCredentials,
+			pubkey:                        mpd.Pubkey,
+		}
+	}
+}
+
+// Step 1: Verify the Beacon Chain credentials for a minipool if they're present
+func (t *Task) verifyBeaconWithdrawalCredentials(state *state.NetworkStateIndex) {
+	minipoolsToScrub := []minipool.Minipool{}
+
+	// Get the withdrawal credentials on Beacon for each validator if they exist
+	for minipool, details := range t.it.minipools {
+		pubkey := details.pubkey
+
+		status := state.MinipoolValidatorDetails[pubkey]
+		if status.Exists {
+			// This minipool's deposit has been seen on the Beacon Chain
+			expectedCreds := details.expectedWithdrawalCredentials
+			beaconCreds := status.WithdrawalCredentials
+			if beaconCreds != expectedCreds {
+				logger.Println("=== SCRUB DETECTED ON BEACON CHAIN ===")
+				logger.Printlnf("\tMinipool: %s", minipool.GetAddress().Hex())
+				logger.Printlnf("\tExpected creds: %s", expectedCreds.Hex())
+				logger.Printlnf("\tActual creds: %s", beaconCreds.Hex())
+				logger.Println("======================================")
+				minipoolsToScrub = append(minipoolsToScrub, minipool)
+				t.it.badOnBeaconCount++
+			} else {
+				// This minipool's credentials match, it's clean.
+				t.it.goodOnBeaconCount++
+			}
+
+			// If it was seen on Beacon we can remove it from the list of things to check on eth1.
+			// Otherwise we have to keep it in the map.
+			delete(t.it.minipools, minipool)
+		}
+	}
+
+	// Scrub the offending minipools
+	for _, minipool := range minipoolsToScrub {
+		err := t.submitVoteScrubMinipool(minipool)
+		if err != nil {
+			logger.Printlnf("ALERT: Couldn't scrub minipool %s: %s", minipool.GetAddress().Hex(), err.Error())
+		}
+	}
+
+}
+
+// Get various elements needed to do eth1 prestake and deposit contract searches
+func (t *Task) getEth1SearchArtifacts(state *state.NetworkStateIndex) error {
+
+	// Get the time of the state's EL block
+	genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
+	secondsSinceGenesis := time.Duration(state.BeaconSlotNumber*state.BeaconConfig.SecondsPerSlot) * time.Second
+	t.it.stateBlockTime = genesisTime.Add(secondsSinceGenesis)
+
+	// Get the block to start searching the deposit contract from
+	stateBlockNumber := big.NewInt(0).SetUint64(state.ElBlockNumber)
+	offset := big.NewInt(BlockStartOffset)
+	if stateBlockNumber.Cmp(offset) < 0 {
+		offset = stateBlockNumber // Deal with chains that are younger than the look-behind interval
+	}
+	targetBlockNumber := big.NewInt(0).Sub(stateBlockNumber, offset)
+	targetBlock, err := t.RP.Client.HeaderByNumber(context.Background(), targetBlockNumber)
+	if err != nil {
+		return fmt.Errorf("error getting header for EL block %d: %w", targetBlockNumber, err)
+	}
+	t.it.startBlock = targetBlock.Number
+
+	// Check the prestake event from the minipool and validate its signature
+	eventLogInterval, err := t.Cfg.GetEventLogInterval()
+	if err != nil {
+		return fmt.Errorf("error getting event log interval %w", err)
+	}
+	t.it.eventLogInterval = big.NewInt(int64(eventLogInterval))
+
+	// Put together the signature validation data
+	eth2Config := state.BeaconConfig
+	depositDomain, err := signing.ComputeDomain(eth2types.DomainDeposit, eth2Config.GenesisForkVersion, eth2types.ZeroGenesisValidatorsRoot)
+	if err != nil {
+		return fmt.Errorf("error computing deposit domain: %w", err)
+	}
+	t.it.depositDomain = depositDomain
+
+	return nil
+
+}
+
+// Step 2: Verify the MinipoolPrestaked event of each minipool
+func (t *Task) verifyPrestakeEvents() {
+
+	minipoolsToScrub := []minipool.Minipool{}
+
+	for minipool := range t.it.minipools {
+		// Get the MinipoolPrestaked event
+		prestakeData, err := minipool.GetPrestakeEvent(t.it.eventLogInterval, nil)
+		if err != nil {
+			logger.Printlnf("Error getting prestake event for minipool %s: %s", minipool.GetAddress().Hex(), err.Error())
+			continue
+		}
+
+		// Convert it into Prysm's deposit data struct
+		depositData := new(ethpb.Deposit_Data)
+		depositData.Amount = prestakeData.Amount.ToGwei().BigInt().Uint64()
+		depositData.PublicKey = prestakeData.Pubkey.Bytes()
+		depositData.WithdrawalCredentials = prestakeData.WithdrawalCredentials.Bytes()
+		depositData.Signature = prestakeData.Signature.Bytes()
+
+		// Validate the signature
+		err = prdeposit.VerifyDepositSignature(depositData, t.it.depositDomain)
+		if err != nil {
+			// The signature is illegal
+			logger.Println("=== SCRUB DETECTED ON PRESTAKE EVENT ===")
+			logger.Printlnf("Invalid prestake data for minipool %s:", minipool.GetAddress().Hex())
+			logger.Printlnf("\tError: %s", err.Error())
+			logger.Println("========================================")
+
+			// Remove this minipool from the list of things to process in the next step
+			minipoolsToScrub = append(minipoolsToScrub, minipool)
+			t.it.badPrestakeCount++
+			delete(t.it.minipools, minipool)
+		} else {
+			// The signature is good, it can proceed to the next step
+			t.it.goodPrestakeCount++
+		}
+	}
+
+	// Scrub the offending minipools
+	for _, minipool := range minipoolsToScrub {
+		err := t.submitVoteScrubMinipool(minipool)
+		if err != nil {
+			logger.Printlnf("ALERT: Couldn't scrub minipool %s: %s", minipool.GetAddress().Hex(), err.Error())
+		}
+	}
+
+}
+
+// Step 3: Verify minipools by their deposits
+func (t *Task) verifyDeposits() error {
+
+	minipoolsToScrub := []minipool.Minipool{}
+
+	// Create a "hashset" of the remaining pubkeys
+	pubkeys := make(map[types.ValidatorPubkey]bool, len(t.it.minipools))
+	for _, details := range t.it.minipools {
+		pubkeys[details.pubkey] = true
+	}
+
+	// Get the deposits from the deposit contract
+	depositMap, err := rputils.GetDeposits(t.RP, pubkeys, t.it.startBlock, t.it.eventLogInterval, nil)
+	if err != nil {
+		return err
+	}
+
+	// Check each minipool's deposit data
+	for minipool, details := range t.it.minipools {
+
+		// Get the deposit list for this minipool
+		deposits, exists := depositMap[details.pubkey]
+		if !exists || len(deposits) == 0 {
+			// Somehow this minipool doesn't have a deposit?
+			t.it.unknownMinipools++
+			continue
+		}
+
+		// Go through each deposit for this minipool and find the first one that's valid
+		for depositIndex, deposit := range deposits {
+			depositData := new(ethpb.Deposit_Data)
+			depositData.Amount = deposit.Amount
+			depositData.PublicKey = deposit.Pubkey.Bytes()
+			depositData.WithdrawalCredentials = deposit.WithdrawalCredentials.Bytes()
+			depositData.Signature = deposit.Signature.Bytes()
+
+			err := prdeposit.VerifyDepositSignature(depositData, t.it.depositDomain)
+			if err != nil {
+				// This isn't a valid deposit, so ignore it
+				logger.Printlnf("Invalid deposit for minipool %s:", minipool.GetAddress().Hex())
+				logger.Printlnf("\tTX Hash: %s", deposit.TxHash.Hex())
+				logger.Printlnf("\tBlock: %d, TX Index: %d, Deposit Index: %d", deposit.BlockNumber, deposit.TxIndex, depositIndex)
+				logger.Printlnf("\tError: %s", err.Error())
+			} else {
+				// This is a valid deposit
+				expectedCreds := details.expectedWithdrawalCredentials
+				actualCreds := deposit.WithdrawalCredentials
+				if actualCreds != expectedCreds {
+					logger.Println("=== SCRUB DETECTED ON DEPOSIT CONTRACT ===")
+					logger.Printlnf("\tTX Hash: %s", deposit.TxHash.Hex())
+					logger.Printlnf("\tBlock: %d, TX Index: %d, Deposit Index: %d", deposit.BlockNumber, deposit.TxIndex, depositIndex)
+					logger.Printlnf("\tMinipool: %s", minipool.GetAddress().Hex())
+					logger.Printlnf("\tExpected creds: %s", expectedCreds.Hex())
+					logger.Printlnf("\tActual creds: %s", actualCreds.Hex())
+					logger.Println("==========================================")
+					minipoolsToScrub = append(minipoolsToScrub, minipool)
+					t.it.badOnDepositContract++
+				} else {
+					t.it.goodOnDepositContract++
+				}
+
+				// Remove this minipool from the list of things to process in the next step
+				delete(t.it.minipools, minipool)
+				break
+			}
+		}
+	}
+
+	// Scrub the offending minipools
+	for _, minipool := range minipoolsToScrub {
+		err := t.submitVoteScrubMinipool(minipool)
+		if err != nil {
+			logger.Printlnf("ALERT: Couldn't scrub minipool %s: %s", minipool.GetAddress().Hex(), err.Error())
+		}
+	}
+
+	return nil
+
+}
+
+// Step 4: Catch-all safety mechanism that scrubs minipools without valid deposits after a certain period of time
+// This should never be used, it's simply here as a redundant check
+func (t *Task) checkSafetyScrub(state *state.NetworkStateIndex) {
+
+	minipoolsToScrub := []minipool.Minipool{}
+
+	// Warn if there are any remaining minipools - this should never happen
+	remainingMinipools := len(t.it.minipools)
+	if remainingMinipools > 0 {
+		logger.Printlnf("WARNING: %d minipools did not have deposit information", remainingMinipools)
+	} else {
+		return
+	}
+
+	// Get the scrub period
+	scrubPeriod := state.NetworkDetails.ScrubPeriod
+
+	// Get the safety period where minipools can be scrubbed without a valid deposit
+	safetyPeriod := scrubPeriod / ScrubSafetyDivider
+	if safetyPeriod < MinScrubSafetyTime {
+		safetyPeriod = MinScrubSafetyTime
+	}
+
+	for minipool := range t.it.minipools {
+		// Get the minipool's status
+		mpd := state.MinipoolDetailsByAddress[minipool.GetAddress()]
+
+		// Verify this is actually a prelaunch minipool
+		if mpd.Status != types.Prelaunch {
+			logger.Printlnf("\tMinipool %s is under review but is in %d status?", minipool.GetAddress().Hex(), types.MinipoolDepositTypes[mpd.Status])
+			continue
+		}
+
+		// Check the time it entered prelaunch against the safety period
+		statusTime := time.Unix(mpd.StatusTime.Int64(), 0)
+		if t.it.stateBlockTime.Sub(statusTime) > safetyPeriod {
+			logger.Println("=== SAFETY SCRUB DETECTED ===")
+			logger.Printlnf("\tMinipool: %s", minipool.GetAddress().Hex())
+			logger.Printlnf("\tTime since prelaunch: %s", time.Since(statusTime))
+			logger.Printlnf("\tSafety scrub period: %s", safetyPeriod)
+			logger.Println("=============================")
+			minipoolsToScrub = append(minipoolsToScrub, minipool)
+			t.it.safetyScrubs++
+			// Remove this minipool from the list of things to process in the next step
+			delete(t.it.minipools, minipool)
+		}
+	}
+
+	// Scrub the offending minipools
+	for _, minipool := range minipoolsToScrub {
+		err := t.submitVoteScrubMinipool(minipool)
+		if err != nil {
+			logger.Printlnf("ALERT: Couldn't scrub minipool %s: %s", minipool.GetAddress().Hex(), err.Error())
+		}
+	}
+
+}
+
+// Submit minipool scrub status
+func (t *Task) submitVoteScrubMinipool(mp minipool.Minipool) error {
+
+	// Log
+	logger.Printlnf("Voting to scrub minipool %s...", mp.GetAddress().Hex())
+
+	sent, err := t.Transact(&logger, fmt.Sprintf("vote to scrub minipool %s", mp.GetAddress().Hex()), mp.EstimateVoteScrubGas, mp.VoteScrub)
+	if err != nil || !sent {
+		return err
+	}
+
+	// Log
+	logger.Printlnf("Successfully voted to scrub the minipool %s.", mp.GetAddress().Hex())
+
+	// Return
+	return nil
+
+}
+
+// Prints the final tally of minipool counts
+func (t *Task) printFinalTally() {
+
+	logger.Printlnf("%s Scrub check complete.", checkPrefix)
+	logger.Printlnf("\tTotal prelaunch minipools: %d", t.it.totalMinipools)
+	logger.Printlnf("\tVacant minipools: %d", t.it.vacantMinipools)
+	logger.Printlnf("\tBeacon Chain scrubs: %d/%d", t.it.badOnBeaconCount, (t.it.badOnBeaconCount + t.it.goodOnBeaconCount))
+	logger.Printlnf("\tPrestake scrubs: %d/%d", t.it.badPrestakeCount, (t.it.badPrestakeCount + t.it.goodPrestakeCount))
+	logger.Printlnf("\tDeposit Contract scrubs: %d/%d", t.it.badOnDepositContract, (t.it.badOnDepositContract + t.it.goodOnDepositContract))
+	logger.Printlnf("\tPools without deposits: %d", t.it.unknownMinipools)
+	logger.Printlnf("\tRemaining uncovered minipools: %d", len(t.it.minipools))
+
+	// Update the metrics collector
+	if t.collector != nil {
+		t.collector.UpdateLock.Lock()
+		defer t.collector.UpdateLock.Unlock()
+
+		t.collector.TotalMinipools = float64(t.it.totalMinipools)
+		t.collector.GoodOnBeaconCount = float64(t.it.goodOnBeaconCount)
+		t.collector.BadOnBeaconCount = float64(t.it.badOnBeaconCount)
+		t.collector.GoodPrestakeCount = float64(t.it.goodPrestakeCount)
+		t.collector.BadPrestakeCount = float64(t.it.badPrestakeCount)
+		t.collector.GoodOnDepositContract = float64(t.it.goodOnDepositContract)
+		t.collector.BadOnDepositContract = float64(t.it.badOnDepositContract)
+		t.collector.DepositlessMinipools = float64(t.it.unknownMinipools)
+		t.collector.UncoveredMinipools = float64(len(t.it.minipools))
+		t.collector.LatestBlockTime = float64(t.it.stateBlockTime.Unix())
+	}
+}

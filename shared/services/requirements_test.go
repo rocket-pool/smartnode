@@ -44,13 +44,14 @@ func TestWaitNodeRegisteredWalletSelection(t *testing.T) {
 	if err := pm.SetPassword("registration-test-password"); err != nil {
 		t.Fatal(err)
 	}
-	initCfg.Do(func() { cfg = testCfg })
+	_ = initCfg.Do(func() error { cfg = testCfg; return nil })
 	initPasswordManager.Do(func() { passwordManager = pm })
-	initNodeWallet.Do(func() { nodeWallet = registrationTestWallet{address: realAddress} })
+	_ = initNodeWallet.Do(func() error { nodeWallet = registrationTestWallet{address: realAddress}; return nil })
 	initStaticState.Do(func() { staticState = (&state.NetworkState{}).ToIndexedNetworkState() })
 	t.Cleanup(func() {
 		cfg, passwordManager, addressManager, nodeWallet, staticState = nil, nil, nil, nil, nil
-		initCfg, initPasswordManager, initAddressManager, initNodeWallet, initStaticState = sync.Once{}, sync.Once{}, sync.Once{}, sync.Once{}, sync.Once{}
+		initCfg, initNodeWallet = successOnce{}, successOnce{}
+		initPasswordManager, initAddressManager, initStaticState = sync.Once{}, sync.Once{}, sync.Once{}
 	})
 
 	command := &cli.Command{

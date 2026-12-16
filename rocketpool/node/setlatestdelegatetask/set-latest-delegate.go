@@ -1,0 +1,135 @@
+package setlatestdelegatetask
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/fatih/color"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/rocket-pool/smartnode/bindings/minipool"
+	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
+	"github.com/rocket-pool/smartnode/shared/services/alerting"
+
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+// Distribute minipools task
+type Task struct {
+	startTime time.Time
+
+	task.Services
+	task.Cooldown
+}
+
+// Create distribute minipools task
+const setUseLatestDelegateColor = color.FgBlue
+
+var logger = log.NewColorLogger(setUseLatestDelegateColor)
+
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s, startTime: time.Now()}
+}
+
+// Distribute minipools
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for minipools to set use latest delegate...")
+
+	// Get the latest state
+	opts := state.CallOpts()
+
+	// Get non-finalised minipools that don't have use latest delegate set
+	minipools, err := t.getSettableMinipools(t.NodeAddress, state)
+	if err != nil {
+		return err
+	}
+	if len(minipools) == 0 {
+		return nil
+	}
+
+	// Log
+	logger.Printlnf("%d minipool(s) can have their use latest delegate set...", len(minipools))
+
+	// If the node has been running for less than 24 hours, alert the user. After that, set the flag for the minipools.
+	if time.Since(t.startTime) < 24*time.Hour {
+		logger.Println("Alerting user they have minipools that can have the 'use latest delegate' flag set...")
+		err := alerting.AlertMinipoolUseLatestDelegateSet(t.Cfg)
+		if err != nil {
+			logger.Printlnf("error alerting user they have minipools that can have the 'use latest delegate' flag set: %v", err)
+		}
+		return nil
+	}
+
+	// Set use latest delegate for minipools
+	successCount := 0
+	for _, mpd := range minipools {
+		success, err := t.setUseLatestDelegate(mpd, opts)
+		if err != nil {
+			logger.Println(fmt.Errorf("Could not set use latest delegate for minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
+			return err
+		}
+		if success {
+			successCount++
+		}
+	}
+
+	// Return
+	return nil
+
+}
+
+// Get minipools that can have use latest delegate set
+func (t *Task) getSettableMinipools(nodeAddress common.Address, state *state.NetworkStateIndex) ([]*rpstate.NativeMinipoolDetails, error) {
+
+	// Filter minipools by status
+	settableMinipools := []*rpstate.NativeMinipoolDetails{}
+	for _, mpd := range state.MinipoolDetailsByNode[nodeAddress] {
+		if mpd.Finalised {
+			// Ignore minipools that are finalised
+			continue
+		}
+		if mpd.UseLatestDelegate {
+			// Ignore minipools that already have use latest delegate set
+			continue
+		}
+		settableMinipools = append(settableMinipools, mpd)
+	}
+
+	// Return
+	return settableMinipools, nil
+
+}
+
+// Set use latest delegate for a minipool
+func (t *Task) setUseLatestDelegate(mpd *rpstate.NativeMinipoolDetails, callOpts *bind.CallOpts) (bool, error) {
+
+	// Log
+	logger.Printlnf("Setting use latest delegate for minipool %s...", mpd.MinipoolAddress.Hex())
+
+	mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, callOpts)
+	if err != nil {
+		return false, fmt.Errorf("cannot create binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
+	}
+
+	mpv3, success := minipool.GetMinipoolAsV3(mp)
+	if !success {
+		return false, fmt.Errorf("minipool %s cannot be converted to v3 (current version: %d)", mpd.MinipoolAddress.Hex(), mp.GetVersion())
+	}
+	sent, err := t.Transact(&logger, fmt.Sprintf("set use latest delegate for minipool %s", mpd.MinipoolAddress.Hex()), mpv3.EstimateSetUseLatestDelegateGas, mpv3.SetUseLatestDelegate)
+	if err != nil || !sent {
+		return false, err
+	}
+
+	// Log
+	logger.Printlnf("Successfully set use latest delegate for minipool %s.", mp.GetAddress().Hex())
+
+	// Return
+	return true, nil
+
+}

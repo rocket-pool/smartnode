@@ -1,0 +1,209 @@
+package defendpdaopropstask
+
+import (
+	"context"
+	"fmt"
+	"math/big"
+	"time"
+
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
+
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/fatih/color"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+	"github.com/rocket-pool/smartnode/bindings/types"
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	"github.com/rocket-pool/smartnode/shared/services/proposals"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+type defendableProposal struct {
+	challengeEvent *protocol.ChallengeSubmitted
+	proposal       *protocol.ProtocolDaoProposalDetails
+}
+
+type Task struct {
+	propMgr          *proposals.ProposalManager
+	lastScannedBlock *big.Int
+
+	//Smart Node parameters
+	intervalSize *big.Int
+
+	task.Services
+	task.Cooldown
+}
+
+const defendPdaoPropsColor = color.FgYellow
+
+var logger = log.NewColorLogger(defendPdaoPropsColor)
+
+func New(s *task.Services) task.Task {
+	t := &Task{Services: *s, intervalSize: big.NewInt(int64(s.EventLogInterval))}
+	// Challenge responses go out whatever the gas price. The node daemon's
+	// policy is always an AutoTxGas.
+	t.Gas = t.Gas.(rpgas.AutoTxGas).BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
+	return t
+}
+
+// Defend pDAO proposals
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for Protocol DAO proposal challenges to defend...")
+
+	// The proposal manager writes to disk, so it is made here, where a failure
+	// is retried
+	if t.propMgr == nil {
+		propMgr, err := proposals.NewProposalManager(&logger, t.Cfg, t.RP, t.BC)
+		if err != nil {
+			return fmt.Errorf("error creating proposal manager: %w", err)
+		}
+		t.propMgr = propMgr
+	}
+
+	// Get the latest state
+	opts := state.CallOpts()
+
+	// Get any proposals that need to be defended
+	defendableProps, err := t.getDefendableProposals(state, opts)
+	if err != nil {
+		return fmt.Errorf("error checking for defendable proposals: %w", err)
+	}
+	if len(defendableProps) == 0 {
+		return nil
+	}
+
+	// Defend props
+	for _, prop := range defendableProps {
+		err := t.defendProposal(prop)
+		if err != nil {
+			return fmt.Errorf("error submitting response for proposal %d, challenged index %d: %w", prop.proposal.ID, prop.challengeEvent.Index.Uint64(), err)
+		}
+	}
+	t.lastScannedBlock = big.NewInt(int64(state.ElBlockNumber))
+
+	return nil
+}
+
+// Get a list of this node's proposals with open challenges against them
+func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind.CallOpts) ([]defendableProposal, error) {
+	// Get proposals made by this node that are still in the challenge phase (Pending)
+	eligibleProps := []protocol.ProtocolDaoProposalDetails{}
+	for _, prop := range state.ProtocolDaoProposalDetails {
+		if prop.ProposerAddress == t.NodeAddress &&
+			prop.State == types.ProtocolDaoProposalState_Pending {
+			eligibleProps = append(eligibleProps, prop)
+		}
+	}
+	if len(eligibleProps) == 0 {
+		return nil, nil
+	}
+
+	// Get the window of blocks to scan from
+	var startBlock *big.Int
+	endBlock := big.NewInt(int64(state.ElBlockNumber))
+	if t.lastScannedBlock == nil {
+		// Get the slot number the first proposal was created on
+		startTime := eligibleProps[0].CreatedTime
+		genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
+		secondsPerSlot := time.Second * time.Duration(state.BeaconConfig.SecondsPerSlot)
+		startSlot := uint64(startTime.Sub(genesisTime) / secondsPerSlot)
+
+		// Get the Beacon block for the slot
+		block, exists, err := t.BC.GetBeaconBlock(fmt.Sprint(startSlot))
+		if err != nil {
+			return nil, fmt.Errorf("error getting Beacon block at slot %d: %w", startSlot, err)
+		}
+		if !exists {
+			return nil, fmt.Errorf("beacon block at slot %d was missing", startSlot)
+		}
+
+		// Get the EL block for this slot. Gloas blocks only commit to the EL block hash, so the
+		// number has to be resolved.
+		elBlockNumber, hasElBlock, err := beacon.ResolveExecutionBlockNumber(context.Background(), t.RP.Client, block)
+		if err != nil {
+			return nil, err
+		}
+		if !hasElBlock {
+			return nil, fmt.Errorf("beacon block at slot %d has no execution block", startSlot)
+		}
+		startBlock = big.NewInt(int64(elBlockNumber))
+	} else {
+		startBlock = big.NewInt(0).Add(t.lastScannedBlock, common.Big1)
+	}
+
+	// Make containers for eligible IDs
+	ids := make([]uint64, len(eligibleProps))
+	propMap := map[uint64]*protocol.ProtocolDaoProposalDetails{}
+	for i, prop := range eligibleProps {
+		ids[i] = prop.ID
+		propMap[prop.ID] = &eligibleProps[i]
+	}
+
+	// Get the RocketRewardsPool addresses
+	verifierAddresses := t.Cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
+
+	// Get any challenges issued for the proposals
+	challengeEvents, err := protocol.GetChallengeSubmittedEvents(t.RP, ids, t.intervalSize, startBlock, endBlock, verifierAddresses, opts)
+	if err != nil {
+		return nil, fmt.Errorf("error scanning for ChallengeSubmitted events: %w", err)
+	}
+
+	// Parse them out
+	defendableProposals := []defendableProposal{}
+	for _, event := range challengeEvents {
+		// Check if the challenge has been handled yet
+		propID := event.ProposalID.Uint64()
+		index := event.Index.Uint64()
+		state, err := protocol.GetChallengeState(t.RP, propID, index, opts)
+		if err != nil {
+			return nil, fmt.Errorf("error checking state of challenge on proposal %d, index %d: %w", propID, index, err)
+		}
+		if state == types.ChallengeState_Challenged {
+			logger.Printlnf("Proposal %d, index %d has been challenged by %s.", propID, index, event.Challenger.Hex())
+			defendableProposals = append(defendableProposals, defendableProposal{
+				challengeEvent: &event,
+				proposal:       propMap[propID],
+			})
+		}
+	}
+
+	return defendableProposals, nil
+}
+
+// Submit a response to a challenge against one of this node's proposals
+func (t *Task) defendProposal(prop defendableProposal) error {
+	propID := prop.proposal.ID
+	challengedIndex := prop.challengeEvent.Index.Uint64()
+	logger.Printlnf("Responding to challenge against proposal %d, index %d...", propID, challengedIndex)
+
+	// Create the response pollard
+	_, pollard, err := t.propMgr.GetArtifactsForChallengeResponse(prop.proposal.TargetBlock, challengedIndex)
+	if err != nil {
+		return fmt.Errorf("error getting pollard for response to challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
+	}
+
+	// Challenge responses ignore the gas threshold
+	sent, err := t.Transact(&logger, fmt.Sprintf("respond to challenge against proposal %d, index %d", propID, challengedIndex),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return protocol.EstimateSubmitRootGas(t.RP, propID, challengedIndex, pollard, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return protocol.SubmitRoot(t.RP, propID, challengedIndex, pollard, opts)
+		})
+	if err != nil || !sent {
+		return err
+	}
+
+	// Log
+	logger.Println("Successfully responded to challenge.")
+
+	// Return
+	return nil
+}

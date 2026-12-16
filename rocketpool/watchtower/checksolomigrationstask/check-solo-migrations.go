@@ -1,0 +1,235 @@
+package checksolomigrationstask
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/rocket-pool/smartnode/rocketpool/watchtower/collectors"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/rocket-pool/smartnode/bindings/minipool"
+	"github.com/rocket-pool/smartnode/bindings/types"
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+const (
+	soloMigrationCheckThreshold float64 = 0.85 // Fraction of PromotionStakePeriod that can go before a minipool gets scrubbed for not having changed to 0x01
+	blsPrefix                   byte    = 0x00
+	elPrefix                    byte    = 0x01
+	migrationBalanceBuffer      uint64  = 0.01 * 1e9 // 0.01 ETH in gwei
+)
+
+type Task struct {
+	collector *collectors.SoloMigrationCollector
+	running   task.Guard
+
+	task.Services
+	task.Cooldown
+}
+
+// Create check solo migrations task
+const checkSoloMigrationsColor = color.FgCyan
+
+var logger = log.NewColorLogger(checkSoloMigrationsColor)
+
+// generationPrefix starts every log line about the task\'s work
+const generationPrefix = "[Solo Migration]"
+
+const errorColor = color.FgRed
+
+var errLogger = log.NewColorLogger(errorColor)
+
+func New(s *task.Services, collector *collectors.SoloMigrationCollector) task.Task {
+	return &Task{Services: *s, collector: collector}
+}
+
+// Start the solo migration checking thread
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for solo migrations...")
+
+	// Check if the check is already running
+	if !t.running.TryStart() {
+		logger.Println("Solo migration check is already running in the background.")
+		return nil
+	}
+
+	// Run the check
+	t.running.Go(func() error {
+		t.printMessage("Starting solo migration check in a separate thread.")
+
+		err := t.checkSoloMigrations(state)
+		if err != nil {
+			return fmt.Errorf("%s %w", generationPrefix, err)
+		}
+
+		return nil
+	}, t.handleError)
+
+	// Return
+	return nil
+
+}
+
+// Check for solo staker migration validity
+func (t *Task) checkSoloMigrations(state *state.NetworkStateIndex) error {
+
+	t.printMessage(fmt.Sprintf("Checking for Beacon slot %d (EL block %d)", state.BeaconSlotNumber, state.ElBlockNumber))
+	scrubThreshold := time.Duration(state.NetworkDetails.PromotionScrubPeriod.Seconds()*soloMigrationCheckThreshold) * time.Second
+
+	genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
+	secondsForSlot := time.Duration(state.BeaconSlotNumber*state.BeaconConfig.SecondsPerSlot) * time.Second
+	blockTime := genesisTime.Add(secondsForSlot)
+
+	// Metrics
+	totalCount := float64(0)
+	doesntExistCount := float64(0)
+	invalidStateCount := float64(0)
+	timedOutCount := float64(0)
+	invalidCredentialsCount := float64(0)
+	balanceTooLowCount := float64(0)
+
+	// Go through each minipool
+	threshold := uint64(32000000000)
+	for _, mpd := range state.MinipoolDetails {
+		if mpd.Status == types.Dissolved {
+			// Ignore minipools that are already dissolved
+			continue
+		}
+
+		if !mpd.IsVacant {
+			// Ignore minipools that aren't vacant
+			continue
+		}
+
+		totalCount++
+
+		// Scrub minipools that aren't seen on Beacon yet
+		validator := state.MinipoolValidatorDetails[mpd.Pubkey]
+		if !validator.Exists {
+			t.scrubVacantMinipool(mpd.MinipoolAddress, fmt.Sprintf("minipool %s (pubkey %s) did not exist on Beacon yet, but is required to be active_ongoing for migration", mpd.MinipoolAddress.Hex(), mpd.Pubkey.Hex()))
+			doesntExistCount++
+			continue
+		}
+
+		// Scrub minipools that are in the wrong state
+		if validator.Status != beacon.ValidatorState_ActiveOngoing {
+			t.scrubVacantMinipool(mpd.MinipoolAddress, fmt.Sprintf("minipool %s (pubkey %s) was in state %v, but is required to be active_ongoing for migration", mpd.MinipoolAddress.Hex(), mpd.Pubkey.Hex(), validator.Status))
+			invalidStateCount++
+			continue
+		}
+
+		// Check the withdrawal credentials
+		withdrawalCreds := validator.WithdrawalCredentials
+		switch withdrawalCreds[0] {
+		case blsPrefix:
+			creationTime := time.Unix(mpd.StatusTime.Int64(), 0)
+			remainingTime := creationTime.Add(scrubThreshold).Sub(blockTime)
+			if remainingTime < 0 {
+				t.scrubVacantMinipool(mpd.MinipoolAddress, fmt.Sprintf("minipool timed out (created %s, current time %s, scrubbed after %s)", creationTime, blockTime, scrubThreshold))
+				timedOutCount++
+				continue
+			}
+			continue
+		case elPrefix:
+			if withdrawalCreds != mpd.WithdrawalCredentials {
+				t.scrubVacantMinipool(mpd.MinipoolAddress, fmt.Sprintf("withdrawal credentials do not match (expected %s, actual %s)", mpd.WithdrawalCredentials.Hex(), withdrawalCreds.Hex()))
+				invalidCredentialsCount++
+				continue
+			}
+		default:
+			t.scrubVacantMinipool(mpd.MinipoolAddress, fmt.Sprintf("unexpected prefix in withdrawal credentials: %s", withdrawalCreds.Hex()))
+			invalidCredentialsCount++
+			continue
+		}
+
+		// Check the balance
+		creationBalanceGwei := mpd.PreMigrationBalance.ToGwei().BigInt().Uint64()
+		currentBalance := validator.Balance
+
+		// Add the minipool balance to the Beacon balance in case it already got skimmed
+		minipoolBalanceGwei := mpd.Balance.ToGwei().BigInt().Uint64()
+		currentBalance += minipoolBalanceGwei
+
+		if currentBalance < threshold {
+			t.scrubVacantMinipool(mpd.MinipoolAddress, fmt.Sprintf("current balance of %d is lower than the threshold of %d", currentBalance, threshold))
+			balanceTooLowCount++
+			continue
+		}
+		if currentBalance < (creationBalanceGwei - migrationBalanceBuffer) {
+			t.scrubVacantMinipool(mpd.MinipoolAddress, fmt.Sprintf("current balance of %d is lower than the creation balance of %d, and below the acceptable buffer threshold of %d", currentBalance, creationBalanceGwei, migrationBalanceBuffer))
+			balanceTooLowCount++
+			continue
+		}
+
+	}
+
+	// Update the metrics collector
+	if t.collector != nil {
+		t.collector.UpdateLock.Lock()
+		defer t.collector.UpdateLock.Unlock()
+
+		// Get the time of the state's EL block
+		genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
+		secondsSinceGenesis := time.Duration(state.BeaconSlotNumber*state.BeaconConfig.SecondsPerSlot) * time.Second
+		stateBlockTime := genesisTime.Add(secondsSinceGenesis)
+
+		t.collector.LatestBlockTime = float64(stateBlockTime.Unix())
+		t.collector.TotalMinipools = totalCount
+
+		t.collector.DoesntExist = doesntExistCount
+		t.collector.InvalidState = invalidStateCount
+		t.collector.TimedOut = timedOutCount
+		t.collector.InvalidCredentials = invalidCredentialsCount
+		t.collector.BalanceTooLow = balanceTooLowCount
+	}
+
+	return nil
+
+}
+
+// Scrub a vacant minipool
+func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
+
+	// Log
+	t.printMessage("=== SCRUBBING SOLO MIGRATION ===")
+	t.printMessage(fmt.Sprintf("Minipool: %s", address.Hex()))
+	t.printMessage(fmt.Sprintf("Reason:   %s", reason))
+	t.printMessage("================================")
+
+	// Make the binding
+	mp, err := minipool.NewMinipool(t.RP, address, nil)
+	if err != nil {
+		t.printMessage(fmt.Sprintf("error scrubbing migration of minipool %s: %s", address.Hex(), err.Error()))
+		return
+	}
+
+	sent, err := t.Transact(&logger, "vote to scrub the minipool", mp.EstimateVoteScrubGas, mp.VoteScrub)
+	if err != nil {
+		t.printMessage(err.Error())
+		return
+	}
+	if !sent {
+		return
+	}
+
+	// Log
+	logger.Printlnf("Successfully voted to scrub minipool %s.", mp.GetAddress().Hex())
+
+}
+
+func (t *Task) handleError(err error) {
+	errLogger.Println(err)
+	errLogger.Println("*** Solo migration check failed. ***")
+}
+
+// Print a message from the tree generation goroutine
+func (t *Task) printMessage(message string) {
+	logger.Printlnf("%s %s", generationPrefix, message)
+}

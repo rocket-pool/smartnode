@@ -1,0 +1,158 @@
+package distributeminipoolstask
+
+import (
+	"fmt"
+
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/fatih/color"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/rocket-pool/smartnode/bindings/minipool"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+	rptypes "github.com/rocket-pool/smartnode/bindings/types"
+	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
+	"github.com/rocket-pool/smartnode/shared/units"
+
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/alerting"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+// Distribute minipools task
+type Task struct {
+	distributeThreshold units.Wei
+	eight               units.Wei
+
+	task.Services
+	task.Cooldown
+}
+
+// Create distribute minipools task
+const distributeMinipoolsColor = color.FgHiGreen
+
+var logger = log.NewColorLogger(distributeMinipoolsColor)
+
+// New returns nil when auto-distribute is off.
+func New(s *task.Services) task.Task {
+	t := &Task{Services: *s, eight: units.NewEth(8).ToWei()}
+	t.distributeThreshold = t.Cfg.Smartnode.GetDistributeThreshold().ToWei()
+	if t.Cfg.Smartnode.GetAutoTxGasThreshold().IsZero() {
+		logger.Println("Automatic tx gas threshold is 0, disabling auto-distribute.")
+		return nil
+	}
+	if t.distributeThreshold.IsZero() {
+		logger.Println("Auto-distribute threshold is 0, disabling auto-distribute.")
+		return nil
+	}
+	if t.distributeThreshold.Cmp(t.eight) >= 0 {
+		logger.Printlnf("WARNING: Auto-distribute threshold is more than 8 ETH (%s ETH), reducing to 7.5 ETH for safety", t.distributeThreshold.ToEth())
+		t.distributeThreshold = units.NewMilliEth(7500).ToWei()
+	}
+	return t
+}
+
+// Distribute minipools
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for minipools to distribute...")
+
+	// Get the latest state
+	opts := state.CallOpts()
+
+	// Get prelaunch minipools
+	minipools, err := t.getDistributableMinipools(t.NodeAddress, state)
+	if err != nil {
+		return err
+	}
+	if len(minipools) == 0 {
+		return nil
+	}
+
+	// Log
+	logger.Printlnf("%d minipool(s) can have their balances distributed...", len(minipools))
+
+	// Distribute minipools
+	for _, mpd := range minipools {
+		sent, err := t.distributeMinipool(mpd, opts)
+		if err == nil && !sent {
+			// The gas policy declined; nothing happened to alert on
+			continue
+		}
+		if alertErr := alerting.AlertMinipoolBalanceDistributed(t.Cfg, mpd.MinipoolAddress, err == nil); alertErr != nil {
+			logger.Printlnf("error alerting minipool balance distributed: %v", alertErr)
+		}
+		if err != nil {
+			logger.Println(fmt.Errorf("Could not distribute balance of minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
+			return err
+		}
+	}
+
+	// Return
+	return nil
+
+}
+
+// Get distributable minipools
+func (t *Task) getDistributableMinipools(nodeAddress common.Address, state *state.NetworkStateIndex) ([]*rpstate.NativeMinipoolDetails, error) {
+
+	// Filter minipools by status
+	distributableMinipools := []*rpstate.NativeMinipoolDetails{}
+	for _, mpd := range state.MinipoolDetailsByNode[nodeAddress] {
+		if mpd.Status != rptypes.Staking || mpd.Finalised {
+			// Ignore minipools that aren't staking and non-finalized
+			continue
+		}
+		if mpd.Version < 3 {
+			// Ignore minipools with legacy delegates
+			continue
+		}
+		if mpd.DistributableBalance.Cmp(t.eight) >= 0 {
+			// Ignore minipools with distributable balances >= 8 ETH
+			continue
+		}
+		if mpd.DistributableBalance.Cmp(t.distributeThreshold) >= 0 {
+			distributableMinipools = append(distributableMinipools, mpd)
+		}
+	}
+
+	// Return
+	return distributableMinipools, nil
+
+}
+
+// Distribute a minipool
+func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *bind.CallOpts) (bool, error) {
+
+	// Log
+	logger.Printlnf("Distributing minipool %s (total balance of %.6f ETH)...", mpd.MinipoolAddress.Hex(), mpd.Balance.ToEth())
+
+	mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, callOpts)
+	if err != nil {
+		return false, fmt.Errorf("cannot create binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
+	}
+
+	mpv3, success := minipool.GetMinipoolAsV3(mp)
+	if !success {
+		return false, fmt.Errorf("minipool %s cannot be converted to v3 (current version: %d)", mpd.MinipoolAddress.Hex(), mp.GetVersion())
+	}
+	sent, err := t.Transact(&logger, fmt.Sprintf("distribute minipool %s", mpd.MinipoolAddress.Hex()),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return mpv3.EstimateDistributeBalanceGas(true, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return mpv3.DistributeBalance(true, opts)
+		})
+	if err != nil || !sent {
+		return false, err
+	}
+
+	// Log
+	logger.Printlnf("Successfully distributed balance of minipool %s.", mp.GetAddress().Hex())
+
+	// Return
+	return true, nil
+
+}

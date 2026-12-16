@@ -1,0 +1,137 @@
+package defendchallengeperformancetask
+
+import (
+	"fmt"
+	"math/big"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/rocket-pool/smartnode/bindings/megapool"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+)
+
+type challengeBondSource interface {
+	header(uint64) (*types.Header, error)
+	bondEvents(common.Address, *big.Int, *big.Int) ([]*big.Int, error)
+	status(*big.Int, *big.Int) (megapool.PerformanceChallengeStatus, error)
+}
+
+func (s onchainPerformanceChallenges) bondEvents(node common.Address, from, to *big.Int) ([]*big.Int, error) {
+	return megapool.GetChallengeBondCandidates(s.rp, node, s.interval, from, to, &bind.CallOpts{BlockNumber: to})
+}
+
+type challengeBond struct {
+	id     *big.Int
+	status megapool.PerformanceChallengeStatus
+}
+
+type challengeBondDiscovery struct {
+	checkpoint *types.Header
+	node       common.Address
+	pending    []*big.Int
+}
+
+// Bonds outlive challenge finalisation/defeat. Keep tracking them until settled
+// and rebuild history on restart or reorg, without a deadline-based cutoff.
+func (d *challengeBondDiscovery) discover(source challengeBondSource, node common.Address, block uint64) ([]challengeBond, uint64, error) {
+	head, err := source.header(block)
+	if err != nil {
+		return nil, 0, err
+	}
+	var from *big.Int
+	var candidates []*big.Int
+	if d.checkpoint != nil && d.node == node && d.checkpoint.Number.Cmp(head.Number) <= 0 {
+		previous, err := source.header(d.checkpoint.Number.Uint64())
+		if err != nil {
+			return nil, 0, err
+		}
+		if previous.Hash() == d.checkpoint.Hash() {
+			from = new(big.Int).Add(d.checkpoint.Number, big.NewInt(1))
+			candidates = append(candidates, d.pending...)
+		}
+	}
+	if from == nil || from.Cmp(head.Number) <= 0 {
+		ids, err := source.bondEvents(node, from, head.Number)
+		if err != nil {
+			return nil, 0, err
+		}
+		candidates = append(candidates, ids...)
+	}
+	seen := map[string]bool{}
+	pending := []*big.Int{}
+	bonds := []challengeBond{}
+	for _, id := range candidates {
+		if seen[id.String()] {
+			continue
+		}
+		seen[id.String()] = true
+		status, err := source.status(id, head.Number)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !keepChallengeBond(status, node) {
+			continue
+		}
+		pending = append(pending, id)
+		bonds = append(bonds, challengeBond{id: id, status: status})
+	}
+	confirmed, err := source.header(block)
+	if err != nil {
+		return nil, 0, err
+	}
+	if confirmed.Hash() != head.Hash() {
+		return nil, 0, fmt.Errorf("execution chain changed during challenge bond discovery")
+	}
+	d.checkpoint, d.node, d.pending = head, node, pending
+	return bonds, head.Time, nil
+}
+
+func keepChallengeBond(status megapool.PerformanceChallengeStatus, node common.Address) bool {
+	if status.BondSettled {
+		return false
+	}
+	if status.Responded {
+		return status.Responder == node
+	}
+	return status.Proposer == node
+}
+
+func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
+	bonds, timestamp, err := t.bondDiscovery.discover(onchainPerformanceChallenges{rp: t.RP, interval: t.intervalSize}, node, block)
+	if err != nil {
+		return err
+	}
+	for _, bond := range bonds {
+		claim := bond.status.CanClaimReward(node)
+		if !claim && !bond.status.CanReleaseBond(timestamp) {
+			continue
+		}
+		if err := t.settleChallengeBond(bond.id, claim); err != nil {
+			logger.Printlnf("error settling challenge %s bond: %v", bond.id, err)
+		}
+	}
+	return nil
+}
+
+func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
+	estimate := megapool.EstimateReleaseChallengeBondGas
+	submit := megapool.ReleaseChallengeBond
+	action := "release bond"
+	if claim {
+		estimate, submit, action = megapool.EstimateClaimChallengeRewardGas, megapool.ClaimChallengeReward, "claim defender reward as staked RPL"
+	}
+	sent, err := t.Transact(&logger, fmt.Sprintf("%s for challenge %s", action, id),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return estimate(t.RP, id, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			logger.Printlnf("Challenge %s: %s.", id, action)
+			return submit(t.RP, id, opts)
+		})
+	if err != nil || !sent {
+		return err
+	}
+	logger.Printlnf("Challenge %s: successfully completed %s.", id, action)
+	return nil
+}

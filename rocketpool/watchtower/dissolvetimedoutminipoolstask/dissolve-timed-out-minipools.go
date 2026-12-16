@@ -1,0 +1,110 @@
+package dissolvetimedoutminipoolstask
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/rocket-pool/smartnode/bindings/minipool"
+	rptypes "github.com/rocket-pool/smartnode/bindings/types"
+
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+// Settings
+const MinipoolStatusBatchSize = 20
+
+// Dissolve timed out minipools task
+type Task struct {
+	task.Services
+	task.Cooldown
+}
+
+// Create dissolve timed out minipools task
+const dissolveTimedOutMinipoolsColor = color.FgMagenta
+
+var logger = log.NewColorLogger(dissolveTimedOutMinipoolsColor)
+
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
+}
+
+// Dissolve timed out minipools
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for timed out minipools to dissolve...")
+
+	// Get timed out minipools
+	minipools, err := t.getTimedOutMinipools(state)
+	if err != nil {
+		return err
+	}
+	if len(minipools) == 0 {
+		return nil
+	}
+
+	// Log
+	logger.Printlnf("%d minipool(s) have timed out and will be dissolved...", len(minipools))
+
+	// Dissolve minipools
+	for _, mp := range minipools {
+		if err := t.dissolveMinipool(mp); err != nil {
+			logger.Println(fmt.Errorf("Could not dissolve minipool %s: %w", mp.GetAddress().Hex(), err))
+		}
+	}
+
+	// Return
+	return nil
+
+}
+
+// Get timed out minipools
+func (t *Task) getTimedOutMinipools(state *state.NetworkStateIndex) ([]minipool.Minipool, error) {
+
+	opts := state.CallOpts()
+
+	timedOutMinipools := []minipool.Minipool{}
+	genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
+	secondsSinceGenesis := time.Duration(state.BeaconSlotNumber*state.BeaconConfig.SecondsPerSlot) * time.Second
+	blockTime := genesisTime.Add(secondsSinceGenesis)
+
+	// Filter minipools by status
+	launchTimeoutBig := state.NetworkDetails.MinipoolLaunchTimeout
+	launchTimeout := time.Duration(launchTimeoutBig.Uint64()) * time.Second
+	for _, mpd := range state.MinipoolDetails {
+		statusTime := time.Unix(mpd.StatusTime.Int64(), 0)
+		if mpd.Status == rptypes.Prelaunch && blockTime.Sub(statusTime) >= launchTimeout {
+			mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, opts)
+			if err != nil {
+				return nil, fmt.Errorf("error creating binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
+			}
+			timedOutMinipools = append(timedOutMinipools, mp)
+		}
+	}
+
+	// Return
+	return timedOutMinipools, nil
+
+}
+
+// Dissolve a minipool
+func (t *Task) dissolveMinipool(mp minipool.Minipool) error {
+
+	// Log
+	logger.Printlnf("Dissolving minipool %s...", mp.GetAddress().Hex())
+
+	sent, err := t.Transact(&logger, "dissolve the minipool", mp.EstimateDissolveGas, mp.Dissolve)
+	if err != nil || !sent {
+		return err
+	}
+
+	// Log
+	logger.Printlnf("Successfully dissolved minipool %s.", mp.GetAddress().Hex())
+
+	// Return
+	return nil
+
+}

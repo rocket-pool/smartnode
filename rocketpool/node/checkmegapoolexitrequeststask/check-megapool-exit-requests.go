@@ -1,0 +1,295 @@
+package checkmegapoolexitrequeststask
+
+import (
+	"context"
+	"fmt"
+	"math/big"
+	"strconv"
+	"time"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/fatih/color"
+
+	eth2types "github.com/wealdtech/go-eth2-types/v2"
+
+	"github.com/rocket-pool/smartnode/bindings/megapool"
+	"github.com/rocket-pool/smartnode/bindings/network"
+	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+	rpvalidator "github.com/rocket-pool/smartnode/rocketpool/validator"
+
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+// Keep exit requests in the scan for seven days after the cooperative phase.
+const exitRequestEnforcementWindow = 7 * 24 * time.Hour
+
+const megapoolExitRetryInterval = 24 * time.Hour
+
+// Check megapool exit requests task
+type Task struct {
+	intervalSize *big.Int
+
+	task.Services
+	task.Cooldown
+}
+
+// Create check megapool exit requests task
+const checkMegapoolExitRequestsColor = color.FgCyan
+
+var logger = log.NewColorLogger(checkMegapoolExitRequestsColor)
+
+// New returns nil before Saturn 2.
+func New(s *task.Services) task.Task {
+	if !s.Saturn2Deployed {
+		logger.Println("Saturn 2 is not deployed, disabling the megapool exit requests check.")
+		return nil
+	}
+	return &Task{Services: *s, intervalSize: big.NewInt(int64(s.EventLogInterval))}
+}
+
+// Check for megapool validators that did not respond to an exit request
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for megapool validators that did not respond to an exit request...")
+
+	// Get the latest state
+	opts := state.CallOpts()
+
+	// Get the cooperative exit phase duration
+	cooperativeExitPhase, err := protocol.GetCooperativeExitPhase(t.RP, opts)
+	if err != nil {
+		return err
+	}
+
+	// Search the cooperative phase plus the enforcement window so overdue requests can be retried.
+	lookbackDuration := cooperativeExitPhase + exitRequestEnforcementWindow
+	lookbackBlocks := uint64(lookbackDuration / (time.Duration(state.BeaconConfig.SecondsPerSlot) * time.Second))
+	if lookbackBlocks == 0 {
+		lookbackBlocks = 1
+	}
+	var fromBlock *big.Int
+	if state.ElBlockNumber > lookbackBlocks {
+		fromBlock = big.NewInt(int64(state.ElBlockNumber - lookbackBlocks))
+	} else {
+		fromBlock = big.NewInt(0)
+	}
+	toBlock := big.NewInt(int64(state.ElBlockNumber))
+
+	exitAddresses := t.Cfg.Smartnode.GetPreviousRocketNetworkExitAddresses()
+	exitRequests, err := network.GetMegapoolExitRequests(t.RP, t.intervalSize, fromBlock, toBlock, exitAddresses, opts)
+	if err != nil {
+		return err
+	}
+	if len(exitRequests) == 0 {
+		return nil
+	}
+
+	// Get this node's megapool address, if one is deployed
+	ownMegapoolDeployed := false
+	nodeDetails, exists := state.NodeDetailsByAddress[t.NodeAddress]
+	if exists {
+		ownMegapoolDeployed = nodeDetails.MegapoolDeployed
+	}
+
+	for _, request := range exitRequests {
+
+		status, err := t.BC.GetValidatorStatus(request.Pubkey, nil)
+		if err != nil {
+			logger.Printlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
+			continue
+		}
+		if !status.Exists {
+			logger.Printlnf("Validator %s not found on the beacon chain", request.Pubkey.Hex())
+			continue
+		}
+
+		validatorIndex, err := strconv.ParseUint(status.Index, 10, 64)
+		if err != nil {
+			logger.Printlnf("Error parsing validator index %s: %s", status.Index, err.Error())
+			continue
+		}
+
+		// An initiated exit satisfies the request
+		if status.ExitEpoch != beacon.FarFutureEpoch {
+			logger.Printlnf("Validator %d has already exited", validatorIndex)
+			continue
+		}
+
+		// If the megapool belongs to this node, cooperate signing and submitting a voluntary exit
+		if ownMegapoolDeployed && request.MegapoolAddress == nodeDetails.MegapoolAddress {
+			logger.Printlnf("Megapool %s (validator %d) belongs to this node; submitting a voluntary exit", request.MegapoolAddress.Hex(), validatorIndex)
+			err := t.exitOwnMegapoolValidator(state, request, status)
+			if err != nil {
+				logger.Printlnf("Error exiting megapool %s validator %d: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+			}
+			continue
+		}
+
+		// Enforcing other operators' exit requests is an opt-in duty.
+		if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
+			logger.Println("Skipping checks on megapool exit requests as the enforcer role is not enabled")
+			continue
+		}
+
+		mp, err := megapool.NewMegapool(t.RP, request.MegapoolAddress, opts)
+		if err != nil {
+			logger.Printlnf("Error creating a binding for megapool %s: %s", request.MegapoolAddress.Hex(), err.Error())
+			continue
+		}
+
+		validatorInfo, err := mp.GetValidatorInfo(request.ValidatorId, nil)
+		if err != nil {
+			logger.Printlnf("Error getting megapool %s validator %d: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+			continue
+		}
+		if !validatorInfo.Staked || validatorInfo.Exited || validatorInfo.Dissolved {
+			continue
+		}
+
+		// Use the current chain time and state when deciding whether to submit an exit.
+		header, err := t.RP.Client.HeaderByNumber(context.Background(), nil)
+		if err != nil {
+			logger.Printlnf("Error getting the latest execution block: %s", err.Error())
+			continue
+		}
+		now := time.Unix(int64(header.Time), 0)
+		deadline := time.Unix(int64(request.RequestTimestamp), 0).Add(cooperativeExitPhase)
+		if now.Before(deadline) {
+			continue
+		}
+
+		if mp.GetVersion() < 2 {
+			logger.Printlnf("Validator %d has an expired exit request but cannot be forced to exit because megapool %s is on delegate version %d.", validatorIndex, request.MegapoolAddress.Hex(), mp.GetVersion())
+			continue
+		}
+
+		// Consensus ignores exit requests for validators that have not been active long enough.
+		head, err := t.BC.GetBeaconHead()
+		if err != nil {
+			logger.Printlnf("Error getting the beacon head: %s", err.Error())
+			continue
+		}
+		if status.ActivationEpoch > head.Epoch || head.Epoch-status.ActivationEpoch < state.BeaconConfig.ShardCommitteePeriod {
+			logger.Printlnf("Validator %d has not been active long enough to exit; skipping EL exit submission.", validatorIndex)
+			continue
+		}
+
+		action := "ForceExit"
+		if validatorInfo.Exiting {
+			// An exit submission from any enforcer will delay retries
+			lookback := uint64(megapoolExitRetryInterval / (time.Duration(state.BeaconConfig.SecondsPerSlot) * time.Second))
+			from := new(big.Int).Sub(header.Number, new(big.Int).SetUint64(lookback))
+			if from.Sign() < 0 {
+				from.SetUint64(0)
+			}
+			lastSubmission, err := network.GetLatestMegapoolExitSubmission(t.RP, request.MegapoolAddress, request.ValidatorId, t.intervalSize, from, header.Number)
+			if err != nil {
+				logger.Printlnf("Error checking megapool %s validator %d exit submissions: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+				continue
+			}
+			if !lastSubmission.IsZero() && now.Before(lastSubmission.Add(megapoolExitRetryInterval)) {
+				logger.Printlnf("Megapool %s validator %d exit request is still within the retry interval; skipping.", request.MegapoolAddress.Hex(), request.ValidatorId)
+				continue
+			}
+			action = "RetryExit"
+		}
+		logger.Printlnf("Megapool %s (validator %d) uses version %d; submitting %s", request.MegapoolAddress.Hex(), validatorIndex, mp.GetVersion(), action)
+		if err := t.submitMegapoolExit(request, validatorInfo.Exiting); err != nil {
+			logger.Printlnf("Error submitting %s for megapool %s validator %d: %s", action, request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+			continue
+		}
+	}
+
+	// Return
+	return nil
+
+}
+
+// Sign and broadcast the voluntary exit for a megapool validator belonging to this node
+func (t *Task) exitOwnMegapoolValidator(state *state.NetworkStateIndex, request network.MegapoolExitRequest, status beacon.ValidatorStatus) error {
+
+	// Check the validator status on the megapool
+	validatorInfo, exists := state.GetMegapoolValidatorInfo(request.MegapoolAddress, request.Pubkey)
+	if !exists {
+		return fmt.Errorf("validator %s not found in the megapool validator info map", request.Pubkey.Hex())
+	}
+	if !validatorInfo.ValidatorInfo.Staked {
+		return fmt.Errorf("megapool %s validator %d is not staked", request.MegapoolAddress.Hex(), request.ValidatorId)
+	}
+
+	// Get the validator private key
+	validatorKey, err := t.Wallet.GetValidatorKeyByPubkey(request.Pubkey)
+	if err != nil {
+		return err
+	}
+
+	// Get beacon head
+	head, err := t.BC.GetBeaconHead()
+	if err != nil {
+		return err
+	}
+
+	// Get voluntary exit signature domain
+	signatureDomain, err := t.BC.GetDomainData(eth2types.DomainVoluntaryExit[:], head.Epoch, false)
+	if err != nil {
+		return err
+	}
+
+	// Get signed voluntary exit message
+	signature, err := rpvalidator.GetSignedExitMessage(validatorKey, status.Index, head.Epoch, signatureDomain)
+	if err != nil {
+		return err
+	}
+
+	// Broadcast voluntary exit message
+	if err := t.BC.ExitValidator(status.Index, head.Epoch, signature); err != nil {
+		return err
+	}
+
+	// Log
+	logger.Printlnf("Successfully submitted a voluntary exit for validator %s (megapool %s).", status.Index, request.MegapoolAddress.Hex())
+
+	// Return
+	return nil
+}
+
+func (t *Task) submitMegapoolExit(request network.MegapoolExitRequest, retry bool) error {
+	estimate := network.EstimateForceMegapoolExitGas
+	submit := network.ForceMegapoolExit
+	action := "ForceExit"
+	if retry {
+		estimate = network.EstimateRetryMegapoolExitGas
+		submit = network.RetryMegapoolExit
+		action = "RetryExit"
+	}
+
+	exitFee, err := network.GetExitFee(t.RP, nil)
+	if err != nil {
+		return err
+	}
+
+	sent, err := t.Transact(&logger, fmt.Sprintf("%s on megapool %s validator %d", action, request.MegapoolAddress.Hex(), request.ValidatorId),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			// Fund the EIP-7002 exit fee for both gas estimation and submission
+			opts.Value = exitFee
+			return estimate(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return submit(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
+		})
+	if err != nil || !sent {
+		return err
+	}
+
+	// Log
+	logger.Printlnf("Successfully submitted %s for megapool %s validator %d.", action, request.MegapoolAddress.Hex(), request.ValidatorId)
+
+	// Return
+	return nil
+}

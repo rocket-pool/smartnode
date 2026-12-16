@@ -1,0 +1,123 @@
+package prestakemegapoolvalidatortask
+
+import (
+	"context"
+	"fmt"
+	"math/big"
+	"time"
+
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/fatih/color"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/rocket-pool/smartnode/bindings/deposit"
+	"github.com/rocket-pool/smartnode/bindings/megapool"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+// Prestake megapool validator task
+type Task struct {
+	autoAssignmentDelay uint16
+
+	task.Services
+	task.Cooldown
+}
+
+// Create prestake megapool validator task
+const prestakeMegapoolValidatorColor = color.FgHiGreen
+
+var logger = log.NewColorLogger(prestakeMegapoolValidatorColor)
+
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s, autoAssignmentDelay: s.Cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)}
+}
+
+// Prestake megapool validator
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking for megapool validators to pre-stake...")
+
+	// Check if the megapool is deployed
+	deployed, err := megapool.GetMegapoolDeployed(t.RP, t.NodeAddress, nil)
+	if err != nil {
+		return err
+	}
+	if !deployed {
+		return nil
+	}
+
+	// Get the megapool address
+	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, t.NodeAddress, nil)
+	if err != nil {
+		return err
+	}
+
+	// Check the next megapool address to be assigned (at the top of the queue)
+	nextAssignment, err := deposit.GetQueueTop(t.RP, nil)
+	if err != nil {
+		return err
+	}
+
+	// Check if the next megapool address is the same as the deployed megapool address
+	if nextAssignment.Receiver.Cmp(megapoolAddress) != 0 {
+		return nil
+	}
+
+	// Log
+	logger.Printlnf("The next validator to be assigned belongs to this node's megapool")
+
+	// Check when the last assignment happened and wait autoAssignmentDelay hours
+	// Get the head moved block
+	block, err := t.RP.Client.HeaderByNumber(context.Background(), nextAssignment.HeadMovedBlock)
+	if err != nil {
+		return fmt.Errorf("Can't get the block time when the last assignment happened: %w", err)
+	}
+	lastAssignment := time.Unix(int64(block.Time), 0)
+
+	remainingTime := time.Until(lastAssignment.Add(time.Duration(t.autoAssignmentDelay) * time.Hour))
+	if remainingTime < 0 {
+		logger.Printlnf("%d hours have passed since the last assignment. Trying to assign", t.autoAssignmentDelay)
+
+		// Check if the assignment is possible
+		if nextAssignment.AssignmentPossible {
+			// Call assign
+			err := t.assignDeposit()
+			if err != nil {
+				logger.Printlnf("error assigning the deposit: %v", err)
+				return err
+			}
+		}
+	} else {
+		logger.Printlnf("Time left until the automatic stake %s", remainingTime)
+	}
+
+	// Return
+	return nil
+
+}
+
+func (t *Task) assignDeposit() error {
+
+	sent, err := t.Transact(&logger, "assign deposits",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return deposit.EstimateAssignDepositsGas(t.RP, big.NewInt(1), opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return deposit.AssignDeposits(t.RP, big.NewInt(1), opts)
+		})
+	if err != nil || !sent {
+		return err
+	}
+
+	// Log
+	logger.Println("Successfully assigned ETH to the next megapool validator.")
+
+	// Return
+	return nil
+}

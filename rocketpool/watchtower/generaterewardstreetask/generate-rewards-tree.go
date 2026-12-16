@@ -1,0 +1,245 @@
+package generaterewardstreetask
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fatih/color"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+
+	"github.com/rocket-pool/smartnode/bindings/rewards"
+	"github.com/rocket-pool/smartnode/bindings/rocketpool"
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services"
+	"github.com/rocket-pool/smartnode/shared/services/config"
+	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+// Generate rewards Merkle Tree task
+type Task struct {
+	running task.Guard
+
+	task.Services
+	task.Cooldown
+}
+
+// Create generate rewards Merkle Tree task
+const generateRewardsTreeColor = color.FgHiCyan
+
+var logger = log.NewColorLogger(generateRewardsTreeColor)
+
+const errorColor = color.FgRed
+
+var errLogger = log.NewColorLogger(errorColor)
+
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
+}
+
+// Check for generation requests
+func (t *Task) Run(_ *state.NetworkStateIndex) error {
+	logger.Println("Checking for manual rewards tree generation requests...")
+
+	// Check if rewards generation is already running
+	if t.running.Running() {
+		logger.Println("Tree generation is already running.")
+		return nil
+	}
+
+	// Check for requests
+	requestDir := t.Cfg.Smartnode.GetWatchtowerFolder(true)
+	files, err := os.ReadDir(requestDir)
+	if os.IsNotExist(err) {
+		logger.Println("Watchtower storage directory doesn't exist, creating...")
+		err = os.Mkdir(requestDir, 0755)
+		if err != nil {
+			return fmt.Errorf("Error creating watchtower storage directory: %w", err)
+		}
+	} else if err != nil {
+		return fmt.Errorf("Error enumerating files in watchtower storage directory: %w", err)
+	}
+
+	for _, file := range files {
+		filename := file.Name()
+		if strings.HasSuffix(filename, config.RegenerateRewardsTreeRequestSuffix) && !file.IsDir() {
+			// Get the index
+			indexString := strings.TrimSuffix(filename, config.RegenerateRewardsTreeRequestSuffix)
+			index, err := strconv.ParseUint(indexString, 0, 64)
+			if err != nil {
+				return fmt.Errorf("Error parsing index from [%s]: %w", filename, err)
+			}
+
+			// Claim the generator; leave the request for a later pass if it's busy
+			if !t.running.TryStart() {
+				return nil
+			}
+
+			// Delete the file
+			path := filepath.Join(requestDir, filename)
+			err = os.Remove(path)
+			if err != nil {
+				t.running.Done()
+				return fmt.Errorf("Error removing request file [%s]: %w", path, err)
+			}
+
+			// Generate the rewards tree
+			t.running.Go(func() error { return t.generateRewardsTree(index) }, t.handleError)
+
+			// Return after the first request, do others at other intervals
+			return nil
+		}
+	}
+
+	return nil
+}
+
+func (t *Task) generateRewardsTree(index uint64) error {
+
+	// Begin generation of the tree
+	generationPrefix := fmt.Sprintf("[Interval %d Tree]", index)
+	logger.Printlnf("%s Starting generation of Merkle rewards tree for interval %d.", generationPrefix, index)
+
+	// Get previous rewards pool addresses
+	previousRewardsPoolAddresses := t.Cfg.Smartnode.GetPreviousRewardsPoolAddresses()
+
+	rewardsClient := rprewards.NewRewardsExecutionClientFromConfig(t.RP, t.Cfg)
+
+	// Find the event for this interval
+	rewardsEvent, err := rewardsClient.GetRewardSnapshotEvent(previousRewardsPoolAddresses, index, nil)
+	if err != nil {
+		return fmt.Errorf("%s Error getting event for interval %d: %w", generationPrefix, index, err)
+	}
+	logger.Printlnf("%s Found snapshot event: Beacon block %s, execution block %s", generationPrefix, rewardsEvent.ConsensusBlock.String(), rewardsEvent.ExecutionBlock.String())
+
+	// Get the EL block
+	elBlockHeader, err := t.RP.Client.HeaderByNumber(context.Background(), rewardsEvent.ExecutionBlock)
+	if err != nil {
+		return fmt.Errorf("%s Error getting execution block: %w", generationPrefix, err)
+	}
+
+	var stateManager state.NetworkStateProvider
+
+	// Try getting the rETH address as a canary to see if the block is available
+	client := t.RP
+	opts := &bind.CallOpts{
+		BlockNumber: elBlockHeader.Number,
+	}
+	address, err := client.RocketStorage.GetAddress(opts, crypto.Keccak256Hash([]byte("contract.addressrocketTokenRETH")))
+	if err == nil {
+		// Create the state manager with using the primary or fallback (not necessarily archive) EC
+		stateManager = state.NewNetworkStateManager(client, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
+	} else {
+		// Check if an Archive EC is provided, and if using it would potentially resolve the error
+		errMessage := err.Error()
+		logger.Printlnf("%s Error getting state for block %d: %s", generationPrefix, elBlockHeader.Number.Uint64(), errMessage)
+		// The state was missing so fall back to the archive node
+		archiveEcUrl := t.Cfg.Smartnode.ArchiveECUrl.Value.(string)
+		if archiveEcUrl != "" {
+			logger.Printlnf("%s Primary EC cannot retrieve state for historical block %d, using archive EC [%s]", generationPrefix, elBlockHeader.Number.Uint64(), archiveEcUrl)
+			ec, err := services.NewEthClient(archiveEcUrl)
+			if err != nil {
+				return fmt.Errorf("Error connecting to archive EC: %w", err)
+			}
+			client, err = rocketpool.NewRocketPool(ec, common.HexToAddress(t.Cfg.Smartnode.GetStorageAddress()))
+			if err != nil {
+				return fmt.Errorf("Error creating Rocket Pool client connected to archive EC: %w", err)
+			}
+
+			// Get the rETH address from the archive EC
+			address, err = client.RocketStorage.GetAddress(opts, crypto.Keccak256Hash([]byte("contract.addressrocketTokenRETH")))
+			if err != nil {
+				return fmt.Errorf("Error verifying rETH address with Archive EC: %w", err)
+			}
+
+			// Create a new rocketpool-go instance
+			archiveRP, err := rocketpool.NewRocketPool(ec, *t.RP.RocketStorageContract.Address)
+			if err != nil {
+				return fmt.Errorf("Error instantiating client with Archive EC: %w", err)
+			}
+
+			// Create the state manager with the archive EC
+			stateManager = state.NewNetworkStateManager(archiveRP, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
+		} else {
+			// No archive node specified
+			return fmt.Errorf("***ERROR*** Primary EC cannot retrieve state for historical block %d and the Archive EC is not specified.", elBlockHeader.Number.Uint64())
+		}
+	}
+
+	// Sanity check the rETH address to make sure the client is working right
+	if address != t.Cfg.Smartnode.GetRethAddress() {
+		return fmt.Errorf("***ERROR*** Your Primary EC provided %s as the rETH address, but it should have been %s!", address.Hex(), t.Cfg.Smartnode.GetRethAddress().Hex())
+	}
+
+	// Get the state for the target slot
+	state, err := stateManager.GetStateForSlot(rewardsEvent.ConsensusBlock.Uint64())
+	if err != nil {
+		return fmt.Errorf("%s error getting state for beacon slot %d: %w", generationPrefix, rewardsEvent.ConsensusBlock.Uint64(), err)
+	}
+
+	// Generate the tree
+	return t.generateRewardsTreeImpl(client, index, generationPrefix, rewardsEvent, elBlockHeader, state)
+}
+
+// Implementation for rewards tree generation using a viable EC
+func (t *Task) generateRewardsTreeImpl(rp *rocketpool.RocketPool, index uint64, generationPrefix string, rewardsEvent rewards.RewardsEvent, elBlockHeader *types.Header, state *state.NetworkStateIndex) error {
+
+	// Determine the end of the interval
+	snapshotEnd := &rprewards.SnapshotEnd{
+		ConsensusBlock: rewardsEvent.ConsensusBlock.Uint64(),
+		ExecutionBlock: rewardsEvent.ExecutionBlock.Uint64(),
+		Slot:           state.BeaconConfig.FirstSlotAtLeast(rewardsEvent.IntervalEndTime.Unix()),
+	}
+
+	// Generate the rewards file
+	start := time.Now()
+	treegen, err := rprewards.NewTreeGenerator(&logger, generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, index, rewardsEvent.IntervalStartTime, rewardsEvent.IntervalEndTime, snapshotEnd, elBlockHeader, rewardsEvent.IntervalsPassed.Uint64())
+	if err != nil {
+		return fmt.Errorf("%s Error creating Merkle tree generator: %w", generationPrefix, err)
+	}
+	treeResult, err := treegen.GenerateTree(state)
+	if err != nil {
+		return fmt.Errorf("%s Error generating Merkle tree: %w", generationPrefix, err)
+	}
+	rewardsFile := treeResult.RewardsFile
+	for address, network := range treeResult.InvalidNetworkNodes {
+		logger.Printlnf("%s WARNING: Node %s has invalid network %d assigned! Using 0 (mainnet) instead.", generationPrefix, address.Hex(), network)
+	}
+	logger.Printlnf("%s Finished in %s", generationPrefix, time.Since(start).String())
+
+	// Validate the Merkle root
+	root := rewardsFile.GetMerkleRoot()
+	if root != rewardsEvent.MerkleRoot.Hex() {
+		logger.Printlnf("%s WARNING: your Merkle tree had a root of %s, but the canonical Merkle tree's root was %s. This file will not be usable for claiming rewards.", generationPrefix, root, rewardsEvent.MerkleRoot.Hex())
+	} else {
+		logger.Printlnf("%s Your Merkle tree's root of %s matches the canonical root! You will be able to use this file for claiming rewards.", generationPrefix, root)
+	}
+
+	rewardsFile.SetMinipoolPerformanceFileCID("---")
+
+	// Save the files
+	logger.Printlnf("%s Saving JSON files...", generationPrefix)
+	_, _, err = treegen.SaveFiles(treeResult, false)
+	if err != nil {
+		return fmt.Errorf("%s failed to save rewards artifacts: %w", generationPrefix, err)
+	}
+
+	logger.Printlnf("%s Merkle tree generation complete!", generationPrefix)
+	return nil
+
+}
+
+func (t *Task) handleError(err error) {
+	errLogger.Println(err)
+	errLogger.Println("*** Rewards tree generation failed. ***")
+}

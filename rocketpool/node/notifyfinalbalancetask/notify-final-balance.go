@@ -1,0 +1,174 @@
+package notifyfinalbalancetask
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
+
+	"github.com/fatih/color"
+
+	"github.com/rocket-pool/smartnode/bindings/megapool"
+	"github.com/rocket-pool/smartnode/bindings/rocketpool"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
+	"github.com/rocket-pool/smartnode/bindings/types"
+
+	log "github.com/rocket-pool/smartnode/shared/logger"
+	"github.com/rocket-pool/smartnode/shared/services"
+	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	"github.com/rocket-pool/smartnode/shared/services/state"
+)
+
+type finalBalanceCandidate struct {
+	id     uint32
+	pubkey types.ValidatorPubkey
+}
+
+// Notify final balance task
+type Task struct {
+	task.Services
+	task.Cooldown
+}
+
+// Create notify final balance task
+const notifyFinalBalanceColor = color.FgHiMagenta
+
+var logger = log.NewColorLogger(notifyFinalBalanceColor)
+
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
+}
+
+// Notify Final Balance
+func (t *Task) Run(state *state.NetworkStateIndex) error {
+	// Log
+	logger.Println("Checking if there are megapool validators with a final balance withdrawn...")
+
+	nodeDetails, exists := state.NodeDetailsByAddress[t.NodeAddress]
+	if !exists {
+		return fmt.Errorf("node account %s not found in state", t.NodeAddress.Hex())
+	}
+
+	if !nodeDetails.MegapoolDeployed {
+		return nil
+	}
+
+	megapoolAddress := nodeDetails.MegapoolAddress
+
+	mp, err := megapool.NewMegaPoolV1(t.RP, megapoolAddress, nil)
+	if err != nil {
+		return err
+	}
+
+	var candidates []finalBalanceCandidate
+	pubkeys := state.MegapoolToPubkeysMap[megapoolAddress]
+	for _, pubkey := range pubkeys {
+		validatorInfo, exists := state.GetMegapoolValidatorInfo(megapoolAddress, pubkey)
+		if !exists {
+			logger.Printlnf("Validator %s not found in the megapool validator info map", pubkey.String())
+			continue
+		}
+		if !validatorInfo.ValidatorInfo.Staked {
+			continue
+		}
+		if !validatorInfo.ValidatorInfo.Exiting || validatorInfo.ValidatorInfo.Exited {
+			continue
+		}
+		candidates = append(candidates, finalBalanceCandidate{
+			id:     validatorInfo.ValidatorId,
+			pubkey: pubkey,
+		})
+	}
+
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	head, err := t.BC.GetBeaconHead()
+	if err != nil {
+		return fmt.Errorf("error getting beacon head: %w", err)
+	}
+	candidatePubkeys := make([]types.ValidatorPubkey, len(candidates))
+	for i, candidate := range candidates {
+		candidatePubkeys[i] = candidate.pubkey
+	}
+	statuses, err := t.BC.GetValidatorStatuses(candidatePubkeys, nil)
+	if err != nil {
+		return fmt.Errorf("error getting validator statuses at beacon head: %w", err)
+	}
+
+	for _, candidate := range candidates {
+		status := statuses[candidate.pubkey]
+		if !beacon.HasFinalBalanceWithdrawal(status) {
+			logger.Printlnf("Validator id %d is not ready for a final balance proof at beacon head (epoch %d): %s. Will retry on next cycle.", candidate.id, head.Epoch, finalBalancePendingReason(status, head.Epoch))
+			continue
+		}
+
+		logger.Printlnf("The validator id %d needs a final balance proof", candidate.id)
+		err := t.createFinalBalanceProof(t.RP, mp, state, candidate.id, status)
+		if err != nil {
+			logger.Printlnf("Error creating final balance proof for validator %d: %s", candidate.id, err)
+		}
+	}
+
+	// Return
+	return nil
+
+}
+
+func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Megapool, state *state.NetworkStateIndex, validatorId uint32, validatorDetails beacon.ValidatorStatus) error {
+
+	logger.Printlnf("Crafting a final balance proof.")
+
+	validatorIndex, err := strconv.ParseUint(validatorDetails.Index, 10, 64)
+	if err != nil {
+		return fmt.Errorf("error parsing the validator index: %w", err)
+	}
+
+	slotsPerEpoch := state.BeaconConfig.SlotsPerEpoch
+	if slotsPerEpoch == 0 {
+		slotsPerEpoch = 32
+	}
+	slot := validatorDetails.WithdrawableEpoch * slotsPerEpoch
+
+	proof, err := services.BuildMegapoolFinalBalanceProof(t.Cmd, rp, slot, validatorIndex, validatorDetails.Pubkey)
+	if err != nil {
+		return fmt.Errorf("error getting withdrawal proof for validator 0x%s (index: %d): %w", validatorDetails.Pubkey.String(), validatorIndex, err)
+	}
+
+	logger.Printlnf("The validator final balance proof has been successfully created.")
+
+	sent, err := t.Transact(&logger, fmt.Sprintf("notify final balance on megapool validator %d", validatorId),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return services.EstimateMegapoolNotifyFinalBalanceGas(rp, mp.GetAddress(), validatorId, proof, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return task.TxHash(services.NotifyMegapoolFinalBalance(rp, mp.GetAddress(), validatorId, proof, opts))
+		})
+	if err != nil || !sent {
+		return err
+	}
+
+	// Log
+	logger.Printlnf("Successfully notified validator %d final balance.", validatorId)
+
+	// Return
+	return nil
+}
+
+func finalBalancePendingReason(status beacon.ValidatorStatus, currentEpoch uint64) string {
+	if !status.Exists {
+		return "validator not yet included in the beacon head"
+	}
+	withdrawableEpoch := status.WithdrawableEpoch
+	if withdrawableEpoch == 0 || withdrawableEpoch == beacon.FarFutureEpoch {
+		return "withdrawable epoch not yet set on the beacon head"
+	}
+	if currentEpoch < withdrawableEpoch {
+		return fmt.Sprintf("waiting for withdrawable_epoch %d", withdrawableEpoch)
+	}
+
+	return beacon.FinalBalanceSweepNote(status)
+}
