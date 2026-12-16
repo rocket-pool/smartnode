@@ -88,7 +88,7 @@ func (t *Task) Init(_ *cli.Command) error {
 		return nil
 	}
 
-	t.intervalSize = big.NewInt(int64(t.Cfg.Geth.EventLogInterval))
+	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
 	t.validPropCache = map[uint64]bool{}
 	t.rootSubmissionCache = map[uint64]map[uint64]*protocol.RootSubmitted{}
 	return nil

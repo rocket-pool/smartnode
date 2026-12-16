@@ -51,7 +51,7 @@ func (t *Task) Init(_ *cli.Command) error {
 	// Challenge responses go out whatever the gas price. The node daemon's
 	// policy is always an AutoTxGas.
 	t.Gas = t.Gas.(rpgas.AutoTxGas).BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
-	t.intervalSize = big.NewInt(int64(t.Cfg.Geth.EventLogInterval))
+	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
 	return nil
 }
 
