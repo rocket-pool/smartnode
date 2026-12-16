@@ -91,5 +91,8 @@ func GetNetworkStateProvider(c *cli.Command) (state.NetworkStateProvider, error)
 		networkStateProv = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, nil)
 		return nil
 	})
-	return networkStateProv, err
+	if err != nil {
+		return nil, err
+	}
+	return networkStateProv, nil
 }

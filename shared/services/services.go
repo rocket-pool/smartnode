@@ -164,7 +164,10 @@ func GetDocker(c *cli.Command) (*client.Client, error) {
 		docker, err = client.New(client.WithAPIVersion(dockerAPIVersion))
 		return err
 	})
-	return docker, err
+	if err != nil {
+		return nil, err
+	}
+	return docker, nil
 }
 
 func GetBeaconState(bc beacon.Client) (eth2.BeaconState, error) {
@@ -224,7 +227,10 @@ func getConfig(c *cli.Command) (*config.RocketPoolConfig, error) {
 		}
 		return nil
 	})
-	return cfg, err
+	if err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 func getPasswordManager(cfg *config.RocketPoolConfig) *passwords.PasswordManager {
@@ -279,7 +285,10 @@ func getWallet(c *cli.Command, cfg *config.RocketPoolConfig, pm *passwords.Passw
 			nodeWallet.AddKeystore("teku", tkkeystore.NewKeystore(keychainPath, pm))
 			return nil
 		})
-		return nodeWallet, err
+		if err != nil {
+			return nil, err
+		}
+		return nodeWallet, nil
 	}
 
 	// CLI path: fresh call so masquerade state is always current.
@@ -320,7 +329,10 @@ func getEthClient(c *cli.Command, cfg *config.RocketPoolConfig) (*ExecutionClien
 		}
 		return err
 	})
-	return ecManager, err
+	if err != nil {
+		return nil, err
+	}
+	return ecManager, nil
 }
 
 // getStaticExecutionClient returns a StaticExecutionClient backed by the
@@ -344,7 +356,10 @@ func getRocketPool(cfg *config.RocketPoolConfig, client rocketpool.ExecutionClie
 		rocketPool, err = rocketpool.NewRocketPool(client, common.HexToAddress(cfg.Smartnode.GetStorageAddress()))
 		return err
 	})
-	return rocketPool, err
+	if err != nil {
+		return nil, err
+	}
+	return rocketPool, nil
 }
 
 func getRocketSignerRegistry(cfg *config.RocketPoolConfig, client rocketpool.ExecutionClient) (*contracts.RocketSignerRegistry, error) {
@@ -357,7 +372,10 @@ func getRocketSignerRegistry(cfg *config.RocketPoolConfig, client rocketpool.Exe
 		rocketSignerRegistry, err = contracts.NewRocketSignerRegistry(common.HexToAddress(address), client)
 		return err
 	})
-	return rocketSignerRegistry, err
+	if err != nil {
+		return nil, err
+	}
+	return rocketSignerRegistry, nil
 }
 
 func getBeaconClient(c *cli.Command, cfg *config.RocketPoolConfig) (*BeaconClientManager, error) {
@@ -385,7 +403,10 @@ func getBeaconClient(c *cli.Command, cfg *config.RocketPoolConfig) (*BeaconClien
 		}
 		return err
 	})
-	return bcManager, err
+	if err != nil {
+		return nil, err
+	}
+	return bcManager, nil
 }
 
 // Get a gwei amount from a root flag, or the default if the flag is unset or zero
