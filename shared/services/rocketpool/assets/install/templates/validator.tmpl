@@ -57,6 +57,8 @@ services:
       - PBS_URL={{.PbsUrl}}
       - ENABLE_PBS={{.IsPbsEnabled}}
       - EPBS_BUILDER_URLS={{.Epbs.GetBuilderUrlString}}
+      - EPBS_COMMIT_BOOST_URL={{.GetEpbsCommitBoostUrl}}
+      - EPBS_COMMIT_BOOST_AUTH_DATA={{.GetEpbsCommitBoostAuthData}}
       - EPBS_MIN_BID_GWEI={{.Epbs.GetMinBidGwei}}
       - EPBS_MAX_EXECUTION_PAYMENT_GWEI={{.Epbs.GetMaxExecutionPaymentGwei}}
       - EPBS_BUILDER_BOOST_FACTOR={{.Epbs.GetBuilderBoostFactor}}

@@ -587,10 +587,10 @@ func newRocketPoolConfig(rpDir string, isNativeMode bool, networks *NetworksConf
 		EnableCommitBoost: config.Parameter{
 			ID:                 "enableCommitBoost",
 			Name:               "Enable Commit-Boost",
-			Description:        "Enable Commit-Boost, which connects your validator to one or more relays of your choice. The relays act as intermediaries between you and professional block builders that find and extract opportunities. The builders will give you a healthy tip in return, which tends to be worth more than blocks you built on your own.\n\n",
+			Description:        "Enable Commit-Boost, which connects your validator to one or more relays of your choice. The relays act as intermediaries between you and professional block builders that find and extract opportunities. The builders will give you a healthy tip in return, which tends to be worth more than blocks you built on your own.\n\nFor ePBS (Commit-Boost v0.12.1+), the Smart Node automatically manages a delegate key and points supported validator clients (Prysm, Lodestar, Lighthouse) at Commit-Boost instead of direct ePBS builder URLs.\n\n",
 			Type:               config.ParameterType_Bool,
 			Default:            map[config.Network]interface{}{config.Network_All: false},
-			AffectsContainers:  []config.ContainerID{config.ContainerID_Eth2, config.ContainerID_CommitBoost},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_Eth2, config.ContainerID_Validator, config.ContainerID_CommitBoost},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
 		},
@@ -1391,6 +1391,27 @@ func (cfg *RocketPoolConfig) PbsUrl() string {
 	return ""
 }
 
+// GetEpbsCommitBoostUrl returns the Commit-Boost URL for ePBS validator builder
+// requests when Commit-Boost is enabled with an active delegate key.
+func (cfg *RocketPoolConfig) GetEpbsCommitBoostUrl() string {
+	if cfg.EnableCommitBoost.Value != true || !cfg.CommitBoost.HasDelegateKey() {
+		return ""
+	}
+	if cfg.CommitBoost.Mode.Value == config.Mode_Local {
+		return fmt.Sprintf("http://%s:%d", CommitBoostContainerName, cfg.CommitBoost.Port.Value)
+	}
+	return strings.TrimSpace(fmt.Sprint(cfg.CommitBoost.ExternalUrl.Value))
+}
+
+// GetEpbsCommitBoostAuthData returns the 0x-prefixed Commit-Boost delegate
+// public key used as ePBS auth_data when Commit-Boost ePBS is active.
+func (cfg *RocketPoolConfig) GetEpbsCommitBoostAuthData() string {
+	if cfg.GetEpbsCommitBoostUrl() == "" {
+		return ""
+	}
+	return cfg.CommitBoost.GetDelegatePubkey()
+}
+
 // Gets the tag of the ec container
 // Used by text/template to format eth1.yml
 func (cfg *RocketPoolConfig) GetECContainerTag() (string, error) {
@@ -1919,6 +1940,9 @@ func (cfg *RocketPoolConfig) Validate() []string {
 		case config.Mode_External:
 			if cfg.ExecutionClientMode.Value.(config.Mode) == config.Mode_Local && cfg.CommitBoost.ExternalUrl.Value.(string) == "" {
 				errors = append(errors, "You have Commit-Boost enabled in external mode but don't have a URL set. Please enter the external Commit-Boost server URL to use it.")
+			}
+			if err := cfg.CommitBoost.ValidateExternalDelegatePubkey(); err != nil {
+				errors = append(errors, err.Error())
 			}
 		default:
 			errors = append(errors, "You do not have a Commit-Boost mode configured. You must either select a mode in the `rocketpool service config` UI, or disable Commit-Boost.")

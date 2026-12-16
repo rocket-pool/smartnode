@@ -72,7 +72,10 @@ func (configPage *CommitBoostConfigPage) createContent() {
 		&configPage.masterConfig.CommitBoost.OpenRpcPort,
 		&configPage.masterConfig.CommitBoost.ContainerTag,
 	}
-	externalParams := []*cfgtypes.Parameter{&configPage.masterConfig.CommitBoost.ExternalUrl}
+	externalParams := []*cfgtypes.Parameter{
+		&configPage.masterConfig.CommitBoost.ExternalUrl,
+		&configPage.masterConfig.CommitBoost.ExternalDelegatePubkey,
+	}
 
 	configPage.localItems = createParameterizedFormItems(localParams, configPage.layout)
 	configPage.externalItems = createParameterizedFormItems(externalParams, configPage.layout)
