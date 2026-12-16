@@ -48,15 +48,13 @@ func (m *Task) Init(c *cli.Command) error {
 	logger := log.NewColorLogger(manageFeeRecipientColor)
 
 	// Get services
-	cfg, err := services.GetConfig(c)
+	s, err := task.LoadServices(c)
 	if err != nil {
 		return err
 	}
+	cfg, rp, bc := s.Cfg, s.RP, s.BC
+
 	w, err := services.GetHdWallet(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
 	if err != nil {
 		return err
 	}
@@ -64,11 +62,6 @@ func (m *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
-
 	*m = Task{
 		c:   c,
 		log: logger,

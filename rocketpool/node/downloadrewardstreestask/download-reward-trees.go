@@ -45,27 +45,16 @@ func (d *Task) Init(c *cli.Command) error {
 	logger := log.NewColorLogger(downloadRewardsTreesColor)
 
 	// Get services
-	cfg, err := services.GetConfig(c)
+	s, err := task.LoadServices(c)
 	if err != nil {
 		return err
 	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
+	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
+
 	docker, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
-
 	*d = Task{
 		c:   c,
 		log: logger,

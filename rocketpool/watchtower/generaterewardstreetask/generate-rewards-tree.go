@@ -53,22 +53,11 @@ func (t *Task) Init(c *cli.Command) error {
 	errorLogger := log.NewColorLogger(errorColor)
 
 	// Get services
-	cfg, err := services.GetConfig(c)
+	s, err := task.LoadServices(c)
 	if err != nil {
 		return err
 	}
-	ec, err := services.GetEthClient(c)
-	if err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
+	cfg, rp, bc, ec := s.Cfg, s.RP, s.BC, s.EC
 
 	*t = Task{
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},

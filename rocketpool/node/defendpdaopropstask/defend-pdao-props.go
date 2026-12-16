@@ -19,7 +19,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
@@ -62,22 +61,11 @@ const defendPdaoPropsColor = color.FgYellow
 func (t *Task) Init(c *cli.Command) error {
 	logger := log.NewColorLogger(defendPdaoPropsColor)
 	// Get services
-	cfg, err := services.GetConfig(c)
+	s, err := task.LoadServices(c)
 	if err != nil {
 		return err
 	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
+	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	gas := rpgas.LoadAutoTxGas(cfg, &logger)
 

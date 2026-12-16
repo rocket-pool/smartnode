@@ -48,28 +48,13 @@ const challengeValidatorsExitingColor = color.FgHiBlue
 func (t *Task) Init(c *cli.Command) error {
 	logger := log.NewColorLogger(challengeValidatorsExitingColor)
 	// Get services
-	cfg, err := services.GetConfig(c)
+	s, err := task.LoadServices(c)
 	if err != nil {
 		return err
 	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	ec, err := services.GetEthClient(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	// Get the beacon client
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
+	cfg, w, rp, bc, ec := s.Cfg, s.Wallet, s.RP, s.BC, s.EC
 
+	// Get the beacon client
 	*t = Task{
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,

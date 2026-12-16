@@ -59,22 +59,12 @@ func (t *Task) Init(c *cli.Command) error {
 	logger := log.NewColorLogger(distributeMinipoolsColor)
 
 	// Get services
-	cfg, err := services.GetConfig(c)
+	s, err := task.LoadServices(c)
 	if err != nil {
 		return err
 	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
+	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
+
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err

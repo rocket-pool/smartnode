@@ -50,18 +50,12 @@ func (t *Task) Init(c *cli.Command) error {
 	logger := log.NewColorLogger(provisionExpressTicketsColor)
 
 	// Get services
-	cfg, err := services.GetConfig(c)
+	s, err := task.LoadServices(c)
 	if err != nil {
 		return err
 	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
+	cfg, w, rp := s.Cfg, s.Wallet, s.RP
+
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
