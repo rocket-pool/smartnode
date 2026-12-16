@@ -9,32 +9,15 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/rocketpool/node/collectors"
+	"github.com/rocket-pool/smartnode/rocketpool/task"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 )
 
-func runMetricsServer(ctx context.Context, c *cli.Command, logger log.ColorLogger, stateLocker *collectors.StateLocker) error {
-
-	// Get services
-	cfg, err := services.GetConfig(c)
-	if err != nil {
-		return err
-	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
+func runMetricsServer(ctx context.Context, s *task.Services, logger log.ColorLogger, stateLocker *collectors.StateLocker) error {
+	c, cfg, rp, bc := s.Cmd, s.Cfg, s.RP, s.BC
 	ec, err := services.GetEthClient(c)
 	if err != nil {
 		return err
@@ -49,21 +32,16 @@ func runMetricsServer(ctx context.Context, c *cli.Command, logger log.ColorLogge
 		}
 	}
 
-	nodeAccount, err := w.GetNodeAccount()
-	if err != nil {
-		return fmt.Errorf("Error getting node account: %w", err)
-	}
-
 	// Create the collectors
 	demandCollector := collectors.NewDemandCollector(rp, stateLocker)
 	performanceCollector := collectors.NewPerformanceCollector(rp, stateLocker)
 	supplyCollector := collectors.NewSupplyCollector(rp, stateLocker)
 	rplCollector := collectors.NewRplCollector(rp, cfg, stateLocker)
 	odaoCollector := collectors.NewOdaoCollector(rp, stateLocker)
-	nodeCollector := collectors.NewNodeCollector(rp, bc, ec, nodeAccount.Address, cfg, stateLocker)
-	trustedNodeCollector := collectors.NewTrustedNodeCollector(rp, bc, nodeAccount.Address, cfg, stateLocker)
-	beaconCollector := collectors.NewBeaconCollector(rp, bc, ec, nodeAccount.Address, stateLocker)
-	smoothingPoolCollector := collectors.NewSmoothingPoolCollector(rp, ec, stateLocker)
+	nodeCollector := collectors.NewNodeCollector(rp, bc, ec, s.NodeAddress, cfg, stateLocker)
+	trustedNodeCollector := collectors.NewTrustedNodeCollector(rp, bc, s.NodeAddress, cfg, stateLocker)
+	beaconCollector := collectors.NewBeaconCollector(rp, bc, ec, s.NodeAddress, stateLocker)
+	smoothingPoolCollector := collectors.NewSmoothingPoolCollector(rp, stateLocker)
 	governanceCollector := collectors.NewGovernanceCollector(rp)
 	versionUpdateCollector := collectors.NewVersionUpdateCollector(logger.Printlnf)
 
@@ -86,7 +64,7 @@ func runMetricsServer(ctx context.Context, c *cli.Command, logger log.ColorLogge
 
 	// RocketDash supports Ethereum mainnet and Hoodi.
 	if chainID := cfg.Smartnode.GetChainID(); chainID == 1 || chainID == 560048 {
-		registry.MustRegister(collectors.NewRocketDashCollector(rp, cfg, ec, bc, nodeAccount.Address))
+		registry.MustRegister(collectors.NewRocketDashCollector(rp, cfg, ec, bc, s.NodeAddress))
 	}
 
 	// Start the HTTP server

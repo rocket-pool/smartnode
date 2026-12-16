@@ -256,7 +256,7 @@ func run(c *cli.Command) error {
 	// Run metrics loop
 	go func() {
 		defer wg.Done()
-		if err := runMetricsServer(ctx, c, log.NewColorLogger(MetricsColor), stateLocker); err != nil {
+		if err := runMetricsServer(ctx, &d.services, log.NewColorLogger(MetricsColor), stateLocker); err != nil {
 			errorLog.Println(err)
 		}
 	}()
@@ -301,6 +301,7 @@ type nodeDaemon struct {
 	protocolVersion *version.Version
 	isObserveMode   bool
 	stateProvider   state.NetworkStateProvider
+	services        task.Services
 
 	tasks []task.Task
 }
@@ -404,6 +405,7 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 		HdWallet:         hdWallet,
 		Gas:              rpgas.LoadAutoTxGas(cfg, rp, updateLog),
 	}
+	d.services = s
 
 	// Make the tasks, in the order they run, and drop the disabled ones
 	d.tasks = []task.Task{
