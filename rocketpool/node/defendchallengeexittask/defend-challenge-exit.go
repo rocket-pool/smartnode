@@ -184,7 +184,6 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 		}
 	}
 
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
 		return err

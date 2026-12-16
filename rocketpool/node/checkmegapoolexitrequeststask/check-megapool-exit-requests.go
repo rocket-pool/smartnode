@@ -342,7 +342,6 @@ func (t *Task) submitMegapoolExit(request network.MegapoolExitRequest, retry boo
 		return fmt.Errorf("could not estimate the gas required for %s on megapool %s validator %d: %w", action, request.MegapoolAddress.Hex(), request.ValidatorId, err)
 	}
 
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
 		return err

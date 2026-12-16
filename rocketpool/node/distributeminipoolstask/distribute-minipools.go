@@ -209,7 +209,6 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 		return false, fmt.Errorf("Could not estimate the gas required to distribute minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
 
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
 		return false, err

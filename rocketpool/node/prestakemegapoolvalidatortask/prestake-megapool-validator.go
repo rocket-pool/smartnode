@@ -161,7 +161,6 @@ func (t *Task) assignDeposit(callopts *bind.CallOpts) error {
 		t.log.Printlnf("error estimating assignment %v", err)
 		return err
 	}
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
 		return err

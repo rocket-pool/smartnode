@@ -320,7 +320,6 @@ func (t *Task) forceExitMinipool(mpd *rpstate.NativeMinipoolDetails) error {
 		return fmt.Errorf("could not estimate the gas required to force exit minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
 
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
 		return err
@@ -369,7 +368,6 @@ func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.Networ
 		t.log.Printlnf("Could not estimate the gas required to penalise minipool %s: %s", validator.minipoolAddress.Hex(), err.Error())
 		return err
 	}
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
 		return err

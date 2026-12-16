@@ -81,4 +81,14 @@ func TestAutoTxGasApply(t *testing.T) {
 	if opts.GasFeeCap != nil || opts.GasLimit != 0 {
 		t.Fatal("declined Apply changed opts")
 	}
+
+	// Fee at the threshold with a bypass: sent anyway, with the same fees and limit
+	opts = &bind.TransactOpts{}
+	ok, err = g.BypassingThreshold("NOTICE: bypassing").Apply(opts, limits, &logger)
+	if err != nil || !ok {
+		t.Fatalf("bypassing Apply = %v, %v; want true, nil", ok, err)
+	}
+	if opts.GasFeeCap.Cmp(maxFee) != 0 || opts.GasTipCap.Cmp(prio) != 0 || opts.GasLimit != limits.Safe {
+		t.Fatalf("bypassing opts = %s / %s / %d", opts.GasFeeCap, opts.GasTipCap, opts.GasLimit)
+	}
 }

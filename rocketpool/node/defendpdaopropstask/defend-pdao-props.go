@@ -87,7 +87,7 @@ func (t *Task) Init(c *cli.Command) error {
 		w:                w,
 		rp:               rp,
 		bc:               bc,
-		gas:              gas,
+		gas:              gas.BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety."),
 		nodeAddress:      account.Address,
 		propMgr:          propMgr,
 		lastScannedBlock: nil,
@@ -238,14 +238,9 @@ func (t *Task) defendProposal(prop defendableProposal) error {
 		return fmt.Errorf("error estimating the gas required to respond to challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
 	}
 
-	// Get the max fee
-	// Set the gas settings
-	ok, err := t.gas.Apply(opts, gasLimits, t.log)
-	if err != nil {
+	// Set the gas settings; challenge responses ignore the gas threshold
+	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
 		return err
-	}
-	if !ok {
-		t.log.Println("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
 	}
 
 	// Respond to the challenge

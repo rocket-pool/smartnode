@@ -200,7 +200,6 @@ func (t *Task) createExitProof(rp *rocketpool.RocketPool, beaconState eth2.Beaco
 		t.log.Printlnf("Could not estimate the gas required to notify exit on megapool validator %d: %v", validatorId, err)
 		return err
 	}
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
 		return err

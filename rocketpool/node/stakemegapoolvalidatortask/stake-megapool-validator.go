@@ -406,7 +406,6 @@ func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.Beacon
 		t.log.Printlnf("Could not estimate the gas required to stake megapool validator %d: %v", validatorId, err)
 		return err
 	}
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
 		return err

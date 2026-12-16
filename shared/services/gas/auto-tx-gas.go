@@ -17,8 +17,9 @@ type AutoTxGas struct {
 	MaxFee         *big.Int   // Nil means use the oracle's suggested fee
 	MaxPriorityFee *big.Int
 
-	cfg *config.RocketPoolConfig
-	rp  *rocketpool.RocketPool
+	cfg          *config.RocketPoolConfig
+	rp           *rocketpool.RocketPool
+	bypassNotice string // Set by BypassingThreshold
 }
 
 var _ Policy = AutoTxGas{}
@@ -48,6 +49,14 @@ func LoadAutoTxGas(cfg *config.RocketPoolConfig, rp *rocketpool.RocketPool, logg
 	}
 }
 
+// BypassingThreshold returns a copy of g that sends the transaction even when
+// the fee is not below the threshold, logging notice instead of declining. It
+// is for duties that can't wait for gas prices to come down.
+func (g AutoTxGas) BypassingThreshold(notice string) AutoTxGas {
+	g.bypassNotice = notice
+	return g
+}
+
 // Apply uses the manual max fee, or the oracle's suggestion if none is set, and
 // declines the transaction if that fee is not below the auto-tx threshold.
 func (g AutoTxGas) Apply(opts *bind.TransactOpts, limits gaslimit.Limits, logger *log.ColorLogger) (bool, error) {
@@ -60,7 +69,10 @@ func (g AutoTxGas) Apply(opts *bind.TransactOpts, limits gaslimit.Limits, logger
 		}
 	}
 	if !limits.PrintAndCheck(true, g.Threshold, logger, units.NewWei(maxFee), 0) {
-		return false, nil
+		if g.bypassNotice == "" {
+			return false, nil
+		}
+		logger.Println(g.bypassNotice)
 	}
 	opts.GasFeeCap = maxFee
 	opts.GasTipCap = GetPriorityFee(g.MaxPriorityFee, maxFee)

@@ -136,7 +136,6 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 	if err != nil {
 		return err
 	}
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
 		return err

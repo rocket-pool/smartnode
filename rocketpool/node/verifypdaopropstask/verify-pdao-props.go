@@ -473,7 +473,6 @@ func (t *Task) submitChallenge(challenge challenge) error {
 		return fmt.Errorf("error estimating the gas required to submit challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
 	}
 
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
 		return err
@@ -516,7 +515,6 @@ func (t *Task) submitDefeat(defeat defeat) error {
 		return fmt.Errorf("error estimating the gas required to defeat proposal %d with index %d: %w", propID, challengedIndex, err)
 	}
 
-	// Get the max fee
 	// Set the gas settings
 	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
 		return err
