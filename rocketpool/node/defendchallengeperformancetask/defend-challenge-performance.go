@@ -78,19 +78,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
 	logger.Println("Checking for performance challenges ...")
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
 	// Settlement applies to challenges of either pool type, including those
 	// against other nodes. It must run even when this node has no megapool.
-	if err := t.settleChallengeBonds(nodeAccount.Address, state.ElBlockNumber); err != nil {
+	if err := t.settleChallengeBonds(t.NodeAddress, state.ElBlockNumber); err != nil {
 		logger.Printlnf("error checking performance challenge bonds: %v", err)
 	}
 
 	ownMegapool := common.Address{}
-	if nodeDetails, ok := state.NodeDetailsByAddress[nodeAccount.Address]; ok && nodeDetails.MegapoolDeployed {
+	if nodeDetails, ok := state.NodeDetailsByAddress[t.NodeAddress]; ok && nodeDetails.MegapoolDeployed {
 		ownMegapool = nodeDetails.MegapoolAddress
 	}
 	challenges, timestamp, err := t.discovery.discover(onchainPerformanceChallenges{rp: t.RP, interval: t.intervalSize}, common.Address{}, state.ElBlockNumber)
@@ -99,8 +94,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 	enforcer := t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool)
 	for _, challenge := range challenges {
-		own := challenge.nodeAddress == nodeAccount.Address || (ownMegapool != (common.Address{}) && challenge.megapoolAddress == ownMegapool)
-		if !shouldHandlePerformanceChallenge(own, challenge.proposer == nodeAccount.Address, enforcer, challenge.expired(timestamp)) {
+		own := challenge.nodeAddress == t.NodeAddress || (ownMegapool != (common.Address{}) && challenge.megapoolAddress == ownMegapool)
+		if !shouldHandlePerformanceChallenge(own, challenge.proposer == t.NodeAddress, enforcer, challenge.expired(timestamp)) {
 			continue
 		}
 		if len(challenge.minipoolAddresses) > 0 {
@@ -116,7 +111,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			}
 			continue
 		}
-		if challenge.proposer == nodeAccount.Address {
+		if challenge.proposer == t.NodeAddress {
 			continue
 		}
 		// Recheck live status before potentially expensive proofs; final submission
@@ -126,7 +121,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			logger.Printlnf("error reading challenge %s: %v", challenge.challengeId, err)
 			continue
 		}
-		if !status.CanDefend(nodeAccount.Address, timestamp) {
+		if !status.CanDefend(t.NodeAddress, timestamp) {
 			logger.Printlnf("Challenge %s: no longer eligible for defense; skipping.", challenge.challengeId)
 			continue
 		}

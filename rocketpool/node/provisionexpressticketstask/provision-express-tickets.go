@@ -39,14 +39,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
 	logger.Println("Checking for express tickets to provision...")
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Check if express tickets have been provisioned
-	provisioned, err := node.GetExpressTicketsProvisioned(t.RP, nodeAccount.Address, nil)
+	provisioned, err := node.GetExpressTicketsProvisioned(t.RP, t.NodeAddress, nil)
 	if err != nil {
 		return err
 	}
@@ -56,13 +50,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// GetExpressTicketCount will provide the expected number of express tickets since the node is not provisioned
-	expressTicketCount, err := node.GetExpressTicketCount(t.RP, nodeAccount.Address, nil)
+	expressTicketCount, err := node.GetExpressTicketCount(t.RP, t.NodeAddress, nil)
 	if err != nil {
 		return err
 	}
 
 	if expressTicketCount > 0 {
-		err = t.provisionExpress(nodeAccount.Address)
+		err = t.provisionExpress(t.NodeAddress)
 		if err != nil {
 			return err
 		}

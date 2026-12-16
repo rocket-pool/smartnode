@@ -63,12 +63,6 @@ func New(s *task.Services) task.Task {
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	nodeTrusted := state != nil
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Check node trusted status
 	if !nodeTrusted {
 		if t.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Generate {
@@ -98,6 +92,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		opts := &bind.CallOpts{
 			BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
 		}
+		var err error
 		startTime, err = tokens.GetRPLInflationIntervalStartTime(t.RP, opts)
 		if err != nil {
 			return fmt.Errorf("start time is zero, but error getting Rocket Pool deployment block: %w", err)
@@ -153,7 +148,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Return if this node has already submitted the tree for the current interval and there's a file present
-		hasSubmitted, err := t.hasSubmittedTree(nodeAccount.Address, currentIndexBig)
+		hasSubmitted, err := t.hasSubmittedTree(t.NodeAddress, currentIndexBig)
 		if err != nil {
 			return fmt.Errorf("error checking if Merkle tree submission has already been processed: %w", err)
 		}

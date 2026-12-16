@@ -164,12 +164,6 @@ func New(s *task.Services) task.Task {
 
 // Submit network balances
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Check if balance submission is enabled
 	if !state.NetworkDetails.SubmitBalancesEnabled {
 		return nil
@@ -260,7 +254,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// Check if we have reported these specific values before
 		balances.SlotTimestamp = uint64(targetSlotTime.Unix())
-		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockBalances(nodeAccount.Address, targetBlockNumber, balances)
+		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockBalances(t.NodeAddress, targetBlockNumber, balances)
 		if err != nil {
 			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
 			return
@@ -271,7 +265,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// We haven't submitted these values, check if we've submitted any for this block so we can log it
-		hasSubmitted, err := t.hasSubmittedBlockBalances(nodeAccount.Address, targetBlockNumber)
+		hasSubmitted, err := t.hasSubmittedBlockBalances(t.NodeAddress, targetBlockNumber)
 		if err != nil {
 			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
 			return

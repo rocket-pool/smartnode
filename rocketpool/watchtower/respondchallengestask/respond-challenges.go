@@ -30,17 +30,11 @@ func New(s *task.Services) task.Task {
 
 // Respond to challenges
 func (t *Task) Run(_ *state.NetworkStateIndex) error {
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Log
 	logger.Println("Checking for challenges to respond to...")
 
 	// Check for active challenges
-	isChallenged, err := trustednode.GetMemberIsChallenged(t.RP, nodeAccount.Address, nil)
+	isChallenged, err := trustednode.GetMemberIsChallenged(t.RP, t.NodeAddress, nil)
 	if err != nil {
 		return err
 	}
@@ -49,7 +43,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	logger.Printlnf("Node %s has an active challenge against it, responding...", nodeAccount.Address.Hex())
+	logger.Printlnf("Node %s has an active challenge against it, responding...", t.NodeAddress.Hex())
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -58,7 +52,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Get the gas limit
-	gasLimits, err := trustednode.EstimateDecideChallengeGas(t.RP, nodeAccount.Address, opts)
+	gasLimits, err := trustednode.EstimateDecideChallengeGas(t.RP, t.NodeAddress, opts)
 	if err != nil {
 		return fmt.Errorf("Could not estimate the gas required to respond to the challenge: %w", err)
 	}
@@ -69,7 +63,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Respond to challenge
-	hash, err := trustednode.DecideChallenge(t.RP, nodeAccount.Address, opts)
+	hash, err := trustednode.DecideChallenge(t.RP, t.NodeAddress, opts)
 	if err != nil {
 		return err
 	}
@@ -81,7 +75,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Log & return
-	logger.Printlnf("Successfully responded to challenge against node %s.", nodeAccount.Address.Hex())
+	logger.Printlnf("Successfully responded to challenge against node %s.", t.NodeAddress.Hex())
 	return nil
 
 }

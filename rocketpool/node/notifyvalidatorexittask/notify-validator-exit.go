@@ -40,15 +40,9 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
 	logger.Println("Checking if there are megapool validators exiting...")
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
-	nodeDetails, exists := state.NodeDetailsByAddress[nodeAccount.Address]
+	nodeDetails, exists := state.NodeDetailsByAddress[t.NodeAddress]
 	if !exists {
-		return fmt.Errorf("node account %s not found in state", nodeAccount.Address.Hex())
+		return fmt.Errorf("node account %s not found in state", t.NodeAddress.Hex())
 	}
 
 	if !nodeDetails.MegapoolDeployed {

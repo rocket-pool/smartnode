@@ -301,19 +301,13 @@ func New(s *task.Services) task.Task {
 
 // Submit RPL price
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Check if submission is enabled
 	if !state.NetworkDetails.SubmitPricesEnabled {
 		return nil
 	}
 
 	// Check if Optimism rate is stale and submit
-	err = t.submitOptimismPrice()
+	err := t.submitOptimismPrice()
 	if err != nil {
 		// Error is not fatal for this task so print and continue
 		logger.Printlnf("Error submitting Optimism price: %s", err.Error())
@@ -390,7 +384,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		} else {
 			lastSubmissionSlotTimestamp = lastSubmissionEvent.SlotTimestamp.Uint64()
 
-			hasSubmittedPastBlock, err = t.hasSubmittedSpecificBlockPrices(nodeAccount.Address, lastSubmissionBlock, lastSubmissionSlotTimestamp, state.NetworkDetails.RplPrice.BigInt())
+			hasSubmittedPastBlock, err = t.hasSubmittedSpecificBlockPrices(t.NodeAddress, lastSubmissionBlock, lastSubmissionSlotTimestamp, state.NetworkDetails.RplPrice.BigInt())
 			if err != nil {
 				logger.Printlnf("Error checking if node has submitted prices for block %d: %s", lastSubmissionBlock, err.Error())
 				return err
@@ -458,7 +452,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		submissionTimestamp := uint64(nextSubmissionTime.Unix())
 
 		// Check if we have reported these specific values before
-		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockPrices(nodeAccount.Address, targetBlockNumber, submissionTimestamp, rplPrice)
+		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockPrices(t.NodeAddress, targetBlockNumber, submissionTimestamp, rplPrice)
 		if err != nil {
 			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
 			return
@@ -469,7 +463,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// We haven't submitted these values, check if we've submitted any for this block so we can log it
-		hasSubmitted, err := t.hasSubmittedBlockPrices(nodeAccount.Address, targetBlockNumber, submissionTimestamp)
+		hasSubmitted, err := t.hasSubmittedBlockPrices(t.NodeAddress, targetBlockNumber, submissionTimestamp)
 		if err != nil {
 			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
 			return

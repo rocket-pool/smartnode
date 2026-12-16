@@ -62,12 +62,6 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
 	}
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Get the cooperative exit phase duration
 	cooperativeExitPhase, err := protocol.GetCooperativeExitPhase(t.RP, opts)
 	if err != nil {
@@ -99,7 +93,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Get this node's megapool address, if one is deployed
 	ownMegapoolDeployed := false
-	nodeDetails, exists := state.NodeDetailsByAddress[nodeAccount.Address]
+	nodeDetails, exists := state.NodeDetailsByAddress[t.NodeAddress]
 	if exists {
 		ownMegapoolDeployed = nodeDetails.MegapoolDeployed
 	}

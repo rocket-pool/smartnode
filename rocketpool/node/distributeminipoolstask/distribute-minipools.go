@@ -65,14 +65,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
 	}
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Get prelaunch minipools
-	minipools, err := t.getDistributableMinipools(nodeAccount.Address, state, opts)
+	minipools, err := t.getDistributableMinipools(t.NodeAddress, state, opts)
 	if err != nil {
 		return err
 	}

@@ -39,12 +39,6 @@ func (d *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
 	logger.Println("Checking for new rewards tree files to download...")
 
-	// Get node account
-	nodeAccount, err := d.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Get the current interval
 	currentIndex := state.NetworkDetails.RewardIndex
 
@@ -53,7 +47,7 @@ func (d *Task) Run(state *state.NetworkStateIndex) error {
 	for i := uint64(0); i < currentIndex; i++ {
 		// Check if the tree file exists
 		treeFilePath := d.Cfg.Smartnode.GetRewardsTreePath(i, true, config.RewardsExtensionJSON)
-		_, err = os.Stat(treeFilePath)
+		_, err := os.Stat(treeFilePath)
 		if os.IsNotExist(err) {
 			logger.Printlnf("You are missing the rewards tree file for interval %d.", i)
 			missingIntervals = append(missingIntervals, i)
@@ -69,7 +63,7 @@ func (d *Task) Run(state *state.NetworkStateIndex) error {
 	// Download missing intervals
 	for _, missingInterval := range missingIntervals {
 		fmt.Printf("Downloading interval %d file... ", missingInterval)
-		intervalInfo, err := rprewards.GetIntervalInfo(d.RP, d.Cfg, nodeAccount.Address, missingInterval, nil)
+		intervalInfo, err := rprewards.GetIntervalInfo(d.RP, d.Cfg, d.NodeAddress, missingInterval, nil)
 		if err != nil {
 			return fmt.Errorf("error getting interval %d info: %w", missingInterval, err)
 		}

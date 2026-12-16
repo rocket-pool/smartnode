@@ -42,14 +42,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
 	logger.Println("Checking for megapool validators to pre-stake...")
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Check if the megapool is deployed
-	deployed, err := megapool.GetMegapoolDeployed(t.RP, nodeAccount.Address, nil)
+	deployed, err := megapool.GetMegapoolDeployed(t.RP, t.NodeAddress, nil)
 	if err != nil {
 		return err
 	}
@@ -58,7 +52,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the megapool address
-	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, nodeAccount.Address, nil)
+	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, t.NodeAddress, nil)
 	if err != nil {
 		return err
 	}

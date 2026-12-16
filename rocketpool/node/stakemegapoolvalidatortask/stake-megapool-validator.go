@@ -128,14 +128,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
 	}
 
-	// Get node account
-	nodeAccount, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Check if the megapool is deployed
-	deployed, err := megapool.GetMegapoolDeployed(t.RP, nodeAccount.Address, opts)
+	deployed, err := megapool.GetMegapoolDeployed(t.RP, t.NodeAddress, opts)
 	if err != nil {
 		return err
 	}
@@ -144,7 +138,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the megapool address
-	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, nodeAccount.Address, opts)
+	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, t.NodeAddress, opts)
 	if err != nil {
 		return err
 	}
