@@ -3,6 +3,9 @@ package gas
 import (
 	"math/big"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/rocket-pool/smartnode/bindings/rocketpool"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/units"
@@ -11,15 +14,20 @@ import (
 // AutoTxGas is the node-task view of the Smartnode auto-tx gas settings.
 type AutoTxGas struct {
 	Threshold      units.Gwei // Zero disables automatic transactions
-	MaxFee         *big.Int
+	MaxFee         *big.Int   // Nil means use the oracle's suggested fee
 	MaxPriorityFee *big.Int
+
+	cfg *config.RocketPoolConfig
+	rp  *rocketpool.RocketPool
 }
+
+var _ Policy = AutoTxGas{}
 
 // LoadAutoTxGas reads the auto-tx gas threshold, manual max fee, and priority
 // fee from cfg. A missing or zero priority fee is replaced with the default
 // and logged as a warning. A zero max fee is returned as a nil *big.Int so
 // callers can fall back to oracle pricing.
-func LoadAutoTxGas(cfg *config.RocketPoolConfig, logger *log.ColorLogger) AutoTxGas {
+func LoadAutoTxGas(cfg *config.RocketPoolConfig, rp *rocketpool.RocketPool, logger *log.ColorLogger) AutoTxGas {
 	var maxFee *big.Int
 	if manualMaxFee := cfg.Smartnode.GetManualMaxFee(); manualMaxFee.IsPositive() {
 		maxFee = manualMaxFee.ToWei().BigInt()
@@ -35,7 +43,29 @@ func LoadAutoTxGas(cfg *config.RocketPoolConfig, logger *log.ColorLogger) AutoTx
 		Threshold:      cfg.Smartnode.GetAutoTxGasThreshold(),
 		MaxFee:         maxFee,
 		MaxPriorityFee: priorityFee.ToWei().BigInt(),
+		cfg:            cfg,
+		rp:             rp,
 	}
+}
+
+// Apply uses the manual max fee, or the oracle's suggestion if none is set, and
+// declines the transaction if that fee is not below the auto-tx threshold.
+func (g AutoTxGas) Apply(opts *bind.TransactOpts, limits gaslimit.Limits, logger *log.ColorLogger) (bool, error) {
+	maxFee := g.MaxFee
+	if maxFee == nil || maxFee.Sign() == 0 {
+		var err error
+		maxFee, err = GetHeadlessMaxFeeWeiWithLatestBlock(g.cfg, g.rp)
+		if err != nil {
+			return false, err
+		}
+	}
+	if !limits.PrintAndCheck(true, g.Threshold, logger, units.NewWei(maxFee), 0) {
+		return false, nil
+	}
+	opts.GasFeeCap = maxFee
+	opts.GasTipCap = GetPriorityFee(g.MaxPriorityFee, maxFee)
+	opts.GasLimit = limits.Safe
+	return true, nil
 }
 
 // Checks if the user-inputted priorityFee is greater than the oracle based maxFee

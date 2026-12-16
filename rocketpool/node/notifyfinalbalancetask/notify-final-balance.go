@@ -2,7 +2,6 @@ package notifyfinalbalancetask
 
 import (
 	"fmt"
-	"math/big"
 	"strconv"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
@@ -24,7 +23,6 @@ import (
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type finalBalanceCandidate struct {
@@ -34,17 +32,14 @@ type finalBalanceCandidate struct {
 
 // Notify final balance task
 type Task struct {
-	c              *cli.Command
-	log            log.ColorLogger
-	cfg            *config.RocketPoolConfig
-	w              wallet.Wallet
-	rp             *rocketpool.RocketPool
-	bc             beacon.Client
-	d              *client.Client
-	gasThreshold   units.Gwei
-	maxFee         *big.Int
-	maxPriorityFee *big.Int
-	gasLimit       uint64
+	c   *cli.Command
+	log log.ColorLogger
+	cfg *config.RocketPoolConfig
+	w   wallet.Wallet
+	rp  *rocketpool.RocketPool
+	bc  beacon.Client
+	d   *client.Client
+	gas rpgas.Policy
 
 	task.Cooldown
 }
@@ -68,20 +63,17 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 
 	*t = Task{
-		c:              c,
-		log:            logger,
-		cfg:            cfg,
-		w:              w,
-		rp:             rp,
-		bc:             bc,
-		d:              d,
-		gasThreshold:   gas.Threshold,
-		maxFee:         gas.MaxFee,
-		maxPriorityFee: gas.MaxPriorityFee,
-		gasLimit:       0,
+		c:   c,
+		log: logger,
+		cfg: cfg,
+		w:   w,
+		rp:  rp,
+		bc:  bc,
+		d:   d,
+		gas: gas,
 	}
 	return nil
 }
@@ -203,24 +195,11 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 		t.log.Printlnf("Could not estimate the gas required to notify final balance on megapool validator %d: %s", validatorId, err)
 		return err
 	}
-	gas := big.NewInt(int64(gasLimits.Safe))
 	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+		return err
 	}
-
-	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return nil
-	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
 
 	// Call Notify Final Balance
 	tx, err := services.NotifyMegapoolFinalBalance(rp, mp.GetAddress(), validatorId, proof, opts)

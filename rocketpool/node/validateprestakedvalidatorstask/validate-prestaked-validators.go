@@ -31,7 +31,6 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/types/eth2/generic"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const (
@@ -54,16 +53,13 @@ const (
 
 // Validate prestaked validators task
 type Task struct {
-	c              *cli.Command
-	log            log.ColorLogger
-	cfg            *config.RocketPoolConfig
-	w              wallet.Wallet
-	rp             *rocketpool.RocketPool
-	bc             beacon.Client
-	gasThreshold   units.Gwei
-	maxFee         *big.Int
-	maxPriorityFee *big.Int
-	gasLimit       uint64
+	c   *cli.Command
+	log log.ColorLogger
+	cfg *config.RocketPoolConfig
+	w   wallet.Wallet
+	rp  *rocketpool.RocketPool
+	bc  beacon.Client
+	gas rpgas.Policy
 
 	task.Cooldown
 }
@@ -81,18 +77,15 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 	*t = Task{
-		c:              c,
-		log:            logger,
-		cfg:            cfg,
-		w:              w,
-		rp:             rp,
-		bc:             bc,
-		gasThreshold:   gas.Threshold,
-		maxFee:         gas.MaxFee,
-		maxPriorityFee: gas.MaxPriorityFee,
-		gasLimit:       0,
+		c:   c,
+		log: logger,
+		cfg: cfg,
+		w:   w,
+		rp:  rp,
+		bc:  bc,
+		gas: gas,
 	}
 	return nil
 }
@@ -216,19 +209,10 @@ func (t *Task) challenge(info megapool.ValidatorPrestakeInfo) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Sign() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return false, err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+		return false, err
 	}
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return false, nil
-	}
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gasLimits.Safe
 
 	tx, err := megapool.ChallengeInvalidSignature(t.rp, info.MegapoolAddress, info.ValidatorId, opts)
 	if err != nil {
@@ -304,19 +288,10 @@ func (t *Task) dissolvePendingDeposit(info megapool.ValidatorPrestakeInfo, depos
 	if err != nil {
 		return false, err
 	}
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Sign() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return false, err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+		return false, err
 	}
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return false, nil
-	}
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gasLimits.Safe
 
 	tx, err := megapool.DissolvePendingDeposit(t.rp, info.MegapoolAddress, info.ValidatorId, slotTimestamp, megapool.PendingDepositProofVersion1, proofData, opts)
 	if err != nil {
@@ -406,19 +381,10 @@ func (t *Task) upgradeExpiredDelegate(megapoolAddress common.Address) (bool, err
 	if err != nil {
 		return false, err
 	}
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Sign() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return false, err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+		return false, err
 	}
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return false, nil
-	}
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gasLimits.Safe
 
 	txHash, err := mp.DelegateUpgrade(opts)
 	if err != nil {

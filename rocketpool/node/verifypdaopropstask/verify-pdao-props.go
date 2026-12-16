@@ -25,7 +25,6 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type challenge struct {
@@ -73,10 +72,7 @@ type Task struct {
 	w                   wallet.Wallet
 	rp                  *rocketpool.RocketPool
 	bc                  beacon.Client
-	gasThreshold        units.Gwei
-	maxFee              *big.Int
-	maxPriorityFee      *big.Int
-	gasLimit            uint64
+	gas                 rpgas.Policy
 	nodeAddress         common.Address
 	propMgr             *proposals.ProposalManager
 	lastScannedBlock    *big.Int
@@ -108,7 +104,7 @@ func (t *Task) Init(c *cli.Command) error {
 		return nil
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 
 	// Get the event interval size
 	intervalSize := big.NewInt(int64(cfg.Geth.EventLogInterval))
@@ -132,10 +128,7 @@ func (t *Task) Init(c *cli.Command) error {
 		w:                   w,
 		rp:                  rp,
 		bc:                  bc,
-		gasThreshold:        gas.Threshold,
-		maxFee:              gas.MaxFee,
-		maxPriorityFee:      gas.MaxPriorityFee,
-		gasLimit:            0,
+		gas:                 gas,
 		nodeAddress:         account.Address,
 		propMgr:             propMgr,
 		lastScannedBlock:    nil,
@@ -479,25 +472,12 @@ func (t *Task) submitChallenge(challenge challenge) error {
 	if err != nil {
 		return fmt.Errorf("error estimating the gas required to submit challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
 	}
-	gas := big.NewInt(int64(gasLimits.Safe))
 
 	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		return err
 	}
-
-	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, units.NewWei(maxFee), t.gasLimit) {
-		return nil
-	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
 
 	// Respond to the challenge
 	hash, err := protocol.CreateChallenge(t.rp, propID, challengedIndex, challenge.challengedNode, challenge.witness, opts)
@@ -535,25 +515,12 @@ func (t *Task) submitDefeat(defeat defeat) error {
 	if err != nil {
 		return fmt.Errorf("error estimating the gas required to defeat proposal %d with index %d: %w", propID, challengedIndex, err)
 	}
-	gas := big.NewInt(int64(gasLimits.Safe))
 
 	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		return err
 	}
-
-	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, units.NewWei(maxFee), t.gasLimit) {
-		return nil
-	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
 
 	// Respond to the challenge
 	hash, err := protocol.DefeatProposal(t.rp, propID, challengedIndex, opts)

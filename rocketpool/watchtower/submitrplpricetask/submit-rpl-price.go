@@ -289,6 +289,7 @@ type Task struct {
 	log     *log.ColorLogger
 	errLog  *log.ColorLogger
 	cfg     *config.RocketPoolConfig
+	gas     rpgas.Policy
 	w       wallet.Wallet
 	ec      rocketpool.ExecutionClient
 	rp      *rocketpool.RocketPool
@@ -321,6 +322,7 @@ func (t *Task) Init(c *cli.Command) error {
 		log:      &logger,
 		errLog:   &errorLogger,
 		cfg:      cfg,
+		gas:      utils.WatchtowerGas{Cfg: cfg},
 		ec:       ec,
 		w:        w,
 		rp:       rp,
@@ -654,16 +656,10 @@ func (t *Task) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice
 		return fmt.Errorf("Could not estimate the gas required to submit RPL price: %w", err)
 	}
 
-	// Print the gas info
-	maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-	if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-		return nil
-	}
-
 	// Set the gas settings
-	opts.GasFeeCap = maxFee.BigInt()
-	opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-	opts.GasLimit = gasLimits.Safe
+	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		return err
+	}
 
 	var hash common.Hash
 	// Submit RPL price
@@ -774,16 +770,10 @@ func (t *Task) submitOptimismPrice() error {
 			return fmt.Errorf("Error estimating gas limit of submitOptimismPrice: %w", err)
 		}
 
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
 		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
+		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+			return err
+		}
 
 		t.log.Println("Submitting rate to Optimism...")
 
@@ -895,16 +885,10 @@ func (t *Task) submitPolygonPrice() error {
 			return fmt.Errorf("Error estimating gas limit of submitPolygonPrice: %w", err)
 		}
 
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
 		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
+		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+			return err
+		}
 
 		t.log.Println("Submitting rate to Polygon...")
 
@@ -1039,16 +1023,10 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 			return fmt.Errorf("Error estimating gas limit of submitArbitrumPrice: %w", err)
 		}
 
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
 		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
+		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+			return err
+		}
 
 		t.log.Println("Submitting rate to Arbitrum %s...", priceMessengerAddress)
 
@@ -1179,15 +1157,10 @@ func (t *Task) submitZkSyncEraPrice() error {
 			return fmt.Errorf("Error estimating gas limit of submitZkSyncEraPrice: %w", err)
 		}
 
-		// Print the gas info
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
 		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
+		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+			return err
+		}
 
 		t.log.Println("Submitting rate to zkSync Era...")
 
@@ -1299,16 +1272,10 @@ func (t *Task) submitBasePrice() error {
 			return fmt.Errorf("Error estimating gas limit of submitBasePrice: %w", err)
 		}
 
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
 		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
+		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+			return err
+		}
 
 		t.log.Println("Submitting rate to Base...")
 
@@ -1445,16 +1412,10 @@ func (t *Task) submitScrollPrice() error {
 			return fmt.Errorf("Error estimating gas limit of submitScrollPrice: %w", err)
 		}
 
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
 		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
+		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+			return err
+		}
 
 		t.log.Println("Submitting rate to Scroll...")
 

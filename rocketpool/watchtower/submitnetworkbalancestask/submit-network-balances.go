@@ -32,6 +32,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
@@ -65,6 +66,7 @@ type Task struct {
 	log     *log.ColorLogger
 	errLog  *log.ColorLogger
 	cfg     *config.RocketPoolConfig
+	gas     rpgas.Policy
 	w       wallet.Wallet
 	ec      rocketpool.ExecutionClient
 	rp      *rocketpool.RocketPool
@@ -181,6 +183,7 @@ func (t *Task) Init(c *cli.Command) error {
 		log:      &logger,
 		errLog:   &errorLogger,
 		cfg:      cfg,
+		gas:      utils.WatchtowerGas{Cfg: cfg},
 		w:        w,
 		ec:       ec,
 		rp:       rp,
@@ -775,16 +778,10 @@ func (t *Task) submitBalances(balances networkBalances) error {
 		}
 	}
 
-	// Print the gas info
-	maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-	if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-		return nil
-	}
-
 	// Set the gas settings
-	opts.GasFeeCap = maxFee.BigInt()
-	opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-	opts.GasLimit = gasLimits.Safe
+	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		return err
+	}
 	var hash common.Hash
 	// Submit balances
 	hash, err = network.SubmitBalances(t.rp, balances.Block, balances.SlotTimestamp, balances.ClampedTotalBalanceWei, balances.TotalStaking, balances.RETHSupply, opts)

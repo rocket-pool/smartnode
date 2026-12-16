@@ -24,25 +24,21 @@ import (
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Defend this node's validators and optionally enforce community challenges.
 type Task struct {
-	c              *cli.Command
-	log            log.ColorLogger
-	cfg            *config.RocketPoolConfig
-	w              wallet.Wallet
-	rp             *rocketpool.RocketPool
-	bc             beacon.Client
-	d              *client.Client
-	gasThreshold   units.Gwei
-	maxFee         *big.Int
-	maxPriorityFee *big.Int
-	gasLimit       uint64
-	intervalSize   *big.Int
-	discovery      performanceChallengeDiscovery
-	bondDiscovery  challengeBondDiscovery
+	c             *cli.Command
+	log           log.ColorLogger
+	cfg           *config.RocketPoolConfig
+	w             wallet.Wallet
+	rp            *rocketpool.RocketPool
+	bc            beacon.Client
+	d             *client.Client
+	gas           rpgas.Policy
+	intervalSize  *big.Int
+	discovery     performanceChallengeDiscovery
+	bondDiscovery challengeBondDiscovery
 
 	task.Cooldown
 }
@@ -97,8 +93,7 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
-	gasThreshold, maxFee, priorityFee := gas.Threshold, gas.MaxFee, gas.MaxPriorityFee
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 
 	eventLogInterval, err := cfg.GetEventLogInterval()
 	if err != nil {
@@ -106,18 +101,15 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 
 	*t = Task{
-		c:              c,
-		log:            logger,
-		cfg:            cfg,
-		w:              w,
-		rp:             rp,
-		bc:             bc,
-		d:              d,
-		gasThreshold:   gasThreshold,
-		maxFee:         maxFee,
-		maxPriorityFee: priorityFee,
-		gasLimit:       0,
-		intervalSize:   big.NewInt(int64(eventLogInterval)),
+		c:            c,
+		log:          logger,
+		cfg:          cfg,
+		w:            w,
+		rp:           rp,
+		bc:           bc,
+		d:            d,
+		gas:          gas,
+		intervalSize: big.NewInt(int64(eventLogInterval)),
 	}
 	return nil
 }
@@ -257,22 +249,14 @@ func (t *Task) submitChallengeTransaction(id *big.Int, action string, opts *bind
 	if err != nil {
 		return err
 	}
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Sign() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	// Set the gas settings
+	ok, err := t.gas.Apply(opts, limits, &t.log)
+	if err != nil {
+		return err
 	}
-	if !limits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
+	if !ok {
 		t.log.Printlnf("Challenge %s: deferring %s because the gas price exceeds the configured threshold.", id, action)
 		return nil
-	}
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = limits.Safe
-	if t.gasLimit != 0 {
-		opts.GasLimit = t.gasLimit
 	}
 	t.log.Printlnf("Challenge %s: submitting %s.", id, action)
 	hash, err := submit()

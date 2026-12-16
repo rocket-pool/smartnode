@@ -9,8 +9,6 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type challengeBondSource interface {
@@ -131,17 +129,9 @@ func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
 	if err != nil {
 		return err
 	}
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Sign() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
+		return err
 	}
-	if !gasInfo.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return nil
-	}
-	opts.GasFeeCap, opts.GasTipCap, opts.GasLimit = maxFee, rpgas.GetPriorityFee(t.maxPriorityFee, maxFee), gasInfo.Safe
 	t.log.Printlnf("Challenge %s: %s.", id, action)
 	hash, err := submit(t.rp, id, opts)
 	if err != nil {

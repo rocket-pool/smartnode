@@ -30,11 +30,11 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Submit rewards Merkle Tree task
@@ -43,6 +43,7 @@ type Task struct {
 	log              *log.ColorLogger
 	errLog           *log.ColorLogger
 	cfg              *config.RocketPoolConfig
+	gas              rpgas.Policy
 	w                wallet.Wallet
 	rp               *rocketpool.RocketPool
 	ec               rocketpool.ExecutionClient
@@ -77,6 +78,7 @@ func (t *Task) Init(c *cli.Command) error {
 		log:              &logger,
 		errLog:           &errorLogger,
 		cfg:              cfg,
+		gas:              utils.WatchtowerGas{Cfg: cfg},
 		ec:               ec,
 		bc:               bc,
 		w:                w,
@@ -421,15 +423,10 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 		return false, fmt.Errorf("Could not estimate the gas required to submit the rewards tree: %w", err)
 	}
 
-	// Print the gas info
-	maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-	if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-		return false, nil
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		return false, err
 	}
-
-	opts.GasFeeCap = maxFee.BigInt()
-	opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-	opts.GasLimit = gasLimits.Safe
 
 	var hash common.Hash
 	// Submit rewards snapshot

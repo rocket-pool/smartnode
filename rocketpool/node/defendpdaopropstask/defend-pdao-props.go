@@ -25,7 +25,6 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type defendableProposal struct {
@@ -40,10 +39,7 @@ type Task struct {
 	w                wallet.Wallet
 	rp               *rocketpool.RocketPool
 	bc               beacon.Client
-	gasThreshold     units.Gwei
-	maxFee           *big.Int
-	maxPriorityFee   *big.Int
-	gasLimit         uint64
+	gas              rpgas.Policy
 	nodeAddress      common.Address
 	propMgr          *proposals.ProposalManager
 	lastScannedBlock *big.Int
@@ -67,7 +63,7 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 
 	// Get the event interval size
 	intervalSize := big.NewInt(int64(cfg.Geth.EventLogInterval))
@@ -91,10 +87,7 @@ func (t *Task) Init(c *cli.Command) error {
 		w:                w,
 		rp:               rp,
 		bc:               bc,
-		gasThreshold:     gas.Threshold,
-		maxFee:           gas.MaxFee,
-		maxPriorityFee:   gas.MaxPriorityFee,
-		gasLimit:         0,
+		gas:              gas,
 		nodeAddress:      account.Address,
 		propMgr:          propMgr,
 		lastScannedBlock: nil,
@@ -244,25 +237,16 @@ func (t *Task) defendProposal(prop defendableProposal) error {
 	if err != nil {
 		return fmt.Errorf("error estimating the gas required to respond to challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
 	}
-	gas := big.NewInt(int64(gasLimits.Safe))
 
 	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	// Set the gas settings
+	ok, err := t.gas.Apply(opts, gasLimits, t.log)
+	if err != nil {
+		return err
 	}
-
-	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, units.NewWei(maxFee), t.gasLimit) {
+	if !ok {
 		t.log.Println("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
 	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
 
 	// Respond to the challenge
 	hash, err := protocol.SubmitRoot(t.rp, propID, challengedIndex, pollard, opts)

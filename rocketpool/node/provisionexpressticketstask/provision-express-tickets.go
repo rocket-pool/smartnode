@@ -1,8 +1,6 @@
 package provisionexpressticketstask
 
 import (
-	"math/big"
-
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/fatih/color"
@@ -21,22 +19,18 @@ import (
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Provision Express Tickets task
 type Task struct {
-	c              *cli.Command
-	log            log.ColorLogger
-	cfg            *config.RocketPoolConfig
-	w              wallet.Wallet
-	rp             *rocketpool.RocketPool
-	d              *client.Client
-	gasThreshold   units.Gwei
-	disabled       bool
-	maxFee         *big.Int
-	maxPriorityFee *big.Int
-	gasLimit       uint64
+	c        *cli.Command
+	log      log.ColorLogger
+	cfg      *config.RocketPoolConfig
+	w        wallet.Wallet
+	rp       *rocketpool.RocketPool
+	d        *client.Client
+	gas      rpgas.Policy
+	disabled bool
 
 	task.Cooldown
 }
@@ -61,7 +55,7 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 	disabled := false
 	if gas.Threshold.IsZero() {
 		logger.Println("Automatic tx gas threshold is 0, disabling auto-provision.")
@@ -69,17 +63,14 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 
 	*t = Task{
-		c:              c,
-		log:            logger,
-		cfg:            cfg,
-		w:              w,
-		rp:             rp,
-		d:              d,
-		gasThreshold:   gas.Threshold,
-		disabled:       disabled,
-		maxFee:         gas.MaxFee,
-		maxPriorityFee: gas.MaxPriorityFee,
-		gasLimit:       0,
+		c:        c,
+		log:      logger,
+		cfg:      cfg,
+		w:        w,
+		rp:       rp,
+		d:        d,
+		gas:      gas,
+		disabled: disabled,
 	}
 	return nil
 }
@@ -145,24 +136,11 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 	if err != nil {
 		return err
 	}
-	gas := big.NewInt(int64(gasLimits.Safe))
 	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+		return err
 	}
-
-	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return nil
-	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
 
 	// Provision Express Tickets
 	hash, err := node.ProvisionExpressTickets(t.rp, nodeAddress, opts)

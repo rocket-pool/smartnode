@@ -30,7 +30,6 @@ import (
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Keep exit requests in the scan for seven days after the cooperative phase.
@@ -40,18 +39,15 @@ const megapoolExitRetryInterval = 24 * time.Hour
 
 // Check megapool exit requests task
 type Task struct {
-	c              *cli.Command
-	log            log.ColorLogger
-	cfg            *config.RocketPoolConfig
-	w              wallet.Wallet
-	rp             *rocketpool.RocketPool
-	bc             beacon.Client
-	d              *client.Client
-	gasThreshold   units.Gwei
-	maxFee         *big.Int
-	maxPriorityFee *big.Int
-	gasLimit       uint64
-	intervalSize   *big.Int
+	c            *cli.Command
+	log          log.ColorLogger
+	cfg          *config.RocketPoolConfig
+	w            wallet.Wallet
+	rp           *rocketpool.RocketPool
+	bc           beacon.Client
+	d            *client.Client
+	gas          rpgas.Policy
+	intervalSize *big.Int
 
 	task.Cooldown
 }
@@ -75,8 +71,7 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
-	gasThreshold, maxFee, priorityFee := gas.Threshold, gas.MaxFee, gas.MaxPriorityFee
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 
 	// Get the event log interval
 	eventLogInterval, err := cfg.GetEventLogInterval()
@@ -85,18 +80,15 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 
 	*t = Task{
-		c:              c,
-		log:            logger,
-		cfg:            cfg,
-		w:              w,
-		rp:             rp,
-		bc:             bc,
-		d:              d,
-		gasThreshold:   gasThreshold,
-		maxFee:         maxFee,
-		maxPriorityFee: priorityFee,
-		gasLimit:       0,
-		intervalSize:   big.NewInt(int64(eventLogInterval)),
+		c:            c,
+		log:          logger,
+		cfg:          cfg,
+		w:            w,
+		rp:           rp,
+		bc:           bc,
+		d:            d,
+		gas:          gas,
+		intervalSize: big.NewInt(int64(eventLogInterval)),
 	}
 	return nil
 }
@@ -349,30 +341,12 @@ func (t *Task) submitMegapoolExit(request network.MegapoolExitRequest, retry boo
 	if err != nil {
 		return fmt.Errorf("could not estimate the gas required for %s on megapool %s validator %d: %w", action, request.MegapoolAddress.Hex(), request.ValidatorId, err)
 	}
-	var gas *big.Int
-	if t.gasLimit != 0 {
-		gas = new(big.Int).SetUint64(t.gasLimit)
-	} else {
-		gas = new(big.Int).SetUint64(gasInfo.Safe)
-	}
 
 	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
+		return err
 	}
-
-	// Print the gas info
-	if !gasInfo.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return nil
-	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
 
 	// Submit the EL exit request via the network exit contract
 	hash, err := submit(t.rp, request.MegapoolAddress, request.ValidatorId, opts)

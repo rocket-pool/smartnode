@@ -21,9 +21,9 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const (
@@ -38,6 +38,7 @@ type Task struct {
 	log    log.ColorLogger
 	errLog log.ColorLogger
 	cfg    *config.RocketPoolConfig
+	gas    rpgas.Policy
 	w      wallet.Wallet
 	rp     *rocketpool.RocketPool
 	ec     rocketpool.ExecutionClient
@@ -74,6 +75,7 @@ func (t *Task) Init(c *cli.Command) error {
 		log:              logger,
 		errLog:           errorLogger,
 		cfg:              cfg,
+		gas:              utils.WatchtowerGas{Cfg: cfg},
 		w:                w,
 		rp:               rp,
 		ec:               ec,
@@ -269,16 +271,15 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 		return
 	}
 
-	// Print the gas info
-	maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-	if !gasLimits.PrintAndCheck(false, units.NewGwei(0), &t.log, maxFee, 0) {
+	// Set the gas settings
+	ok, err := t.gas.Apply(opts, gasLimits, &t.log)
+	if err != nil {
+		t.printMessage(fmt.Sprintf("could not set the gas settings: %s", err.Error()))
 		return
 	}
-
-	// Set the gas settings
-	opts.GasFeeCap = maxFee.BigInt()
-	opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-	opts.GasLimit = gasLimits.Safe
+	if !ok {
+		return
+	}
 
 	// Cancel the reduction
 	hash, err := mp.VoteScrub(opts)

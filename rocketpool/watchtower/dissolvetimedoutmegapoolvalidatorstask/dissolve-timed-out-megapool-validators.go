@@ -17,9 +17,9 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 // Dissolve timed out megapool validators task
@@ -27,6 +27,7 @@ type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
 	cfg *config.RocketPoolConfig
+	gas rpgas.Policy
 	w   wallet.Wallet
 	ec  rocketpool.ExecutionClient
 	rp  *rocketpool.RocketPool
@@ -54,6 +55,7 @@ func (t *Task) Init(c *cli.Command) error {
 		c:        c,
 		log:      logger,
 		cfg:      cfg,
+		gas:      utils.WatchtowerGas{Cfg: cfg},
 		w:        w,
 		ec:       ec,
 		rp:       rp,
@@ -125,16 +127,10 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 		return fmt.Errorf("Could not estimate the gas required to dissolve the megapool validator: %w", err)
 	}
 
-	// Print the gas info
-	maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-	if !gasLimits.PrintAndCheck(false, units.NewGwei(0), &t.log, maxFee, 0) {
-		return nil
-	}
-
 	// Set the gas settings
-	opts.GasFeeCap = maxFee.BigInt()
-	opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-	opts.GasLimit = gasLimits.Safe
+	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+		return err
+	}
 
 	// Dissolve
 	hash, err := mp.DissolveValidator(validator.ValidatorId, opts)

@@ -39,13 +39,10 @@ type Task struct {
 	rp                  *rocketpool.RocketPool
 	bc                  beacon.Client
 	d                   *client.Client
-	gasThreshold        units.Gwei
+	gas                 rpgas.Policy
 	distributeThreshold units.Wei
 	disabled            bool
 	eight               units.Wei
-	maxFee              *big.Int
-	maxPriorityFee      *big.Int
-	gasLimit            uint64
 
 	task.Cooldown
 }
@@ -70,7 +67,7 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
+	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
 	distributeThreshold := cfg.Smartnode.GetDistributeThreshold().ToWei()
 	eight := units.NewEth(8).ToWei()
 	disabled := false
@@ -93,13 +90,10 @@ func (t *Task) Init(c *cli.Command) error {
 		rp:                  rp,
 		bc:                  bc,
 		d:                   d,
-		gasThreshold:        gas.Threshold,
+		gas:                 gas,
 		distributeThreshold: distributeThreshold,
 		disabled:            disabled,
 		eight:               eight,
-		maxFee:              gas.MaxFee,
-		maxPriorityFee:      gas.MaxPriorityFee,
-		gasLimit:            0,
 	}
 	return nil
 }
@@ -214,30 +208,12 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 	if err != nil {
 		return false, fmt.Errorf("Could not estimate the gas required to distribute minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
-	var gas *big.Int
-	if t.gasLimit != 0 {
-		gas = new(big.Int).SetUint64(t.gasLimit)
-	} else {
-		gas = new(big.Int).SetUint64(gasLimits.Safe)
-	}
 
 	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return false, err
-		}
+	// Set the gas settings
+	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+		return false, err
 	}
-
-	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return false, nil
-	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
 
 	// Distribute minipool
 	hash, err := mpv3.DistributeBalance(true, opts)
