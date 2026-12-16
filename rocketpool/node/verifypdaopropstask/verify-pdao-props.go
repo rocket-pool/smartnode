@@ -65,7 +65,6 @@ type challengeArtifactChecker interface {
 type Task struct {
 	disabled            bool
 	c                   *cli.Command
-	log                 *log.ColorLogger
 	gas                 rpgas.Policy
 	nodeAddress         common.Address
 	propMgr             *proposals.ProposalManager
@@ -84,13 +83,10 @@ var _ task.Task = (*Task)(nil)
 
 const verifyPdaoPropsColor = color.FgYellow
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(verifyPdaoPropsColor)
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(verifyPdaoPropsColor)
+
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	// Make sure the user opted into this duty
 	if !s.Cfg.Smartnode.VerifyProposals.Value.(bool) {
@@ -118,7 +114,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services:            s,
 		c:                   c,
-		log:                 &logger,
 		gas:                 gas,
 		nodeAddress:         account.Address,
 		propMgr:             propMgr,
@@ -188,7 +183,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Println("Checking for Protocol DAO proposals to challenge...")
+	logger.Println("Checking for Protocol DAO proposals to challenge...")
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -230,7 +225,7 @@ func (t *Task) getChallengesandDefeats(ns *state.NetworkStateIndex, opts *bind.C
 	artifactChecker := &liveChallengeArtifactChecker{propMgr: t.propMgr}
 
 	return getChallengesFromState(
-		ns, t.nodeAddress, t.log, t.BC, t.RP.Client,
+		ns, t.nodeAddress, &logger, t.BC, t.RP.Client,
 		nodeGetter, treeProvider, stateGetter, eventProvider, artifactChecker,
 		t.validPropCache, t.rootSubmissionCache, t.lastScannedBlock,
 	)
@@ -450,7 +445,7 @@ func getChallengeOrDefeatForProposal(
 func (t *Task) submitChallenge(challenge challenge) error {
 	propID := challenge.proposalID
 	challengedIndex := challenge.challengedIndex
-	t.log.Printlnf("Submitting challenge against proposal %d, index %d...", propID, challengedIndex)
+	logger.Printlnf("Submitting challenge against proposal %d, index %d...", propID, challengedIndex)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -465,7 +460,7 @@ func (t *Task) submitChallenge(challenge challenge) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -476,13 +471,13 @@ func (t *Task) submitChallenge(challenge challenge) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Println("Successfully submitted challenge.")
+	logger.Println("Successfully submitted challenge.")
 
 	// Return
 	return nil
@@ -492,7 +487,7 @@ func (t *Task) submitChallenge(challenge challenge) error {
 func (t *Task) submitDefeat(defeat defeat) error {
 	propID := defeat.proposalID
 	challengedIndex := defeat.challengedIndex
-	t.log.Printlnf("Proposal %d has been defeated with node index %d, submitting defeat...", propID, challengedIndex)
+	logger.Printlnf("Proposal %d has been defeated with node index %d, submitting defeat...", propID, challengedIndex)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -507,7 +502,7 @@ func (t *Task) submitDefeat(defeat defeat) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -518,13 +513,13 @@ func (t *Task) submitDefeat(defeat defeat) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Println("Successfully defeated proposal.")
+	logger.Println("Successfully defeated proposal.")
 
 	// Return
 	return nil

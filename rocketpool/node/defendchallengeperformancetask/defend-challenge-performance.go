@@ -25,7 +25,6 @@ import (
 // Defend this node's validators and optionally enforce community challenges.
 type Task struct {
 	c             *cli.Command
-	log           log.ColorLogger
 	d             *client.Client
 	gas           rpgas.Policy
 	intervalSize  *big.Int
@@ -72,14 +71,10 @@ func (c *megapoolPerformanceChallenge) getChallengedEpochs() []uint64 {
 // Create the performance challenge defense task
 const defendChallengePerformanceColor = color.FgHiBlue
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(defendChallengePerformanceColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(defendChallengePerformanceColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -95,7 +90,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services:     s,
 		c:            c,
-		log:          logger,
 		d:            d,
 		gas:          gas,
 		intervalSize: big.NewInt(int64(eventLogInterval)),
@@ -111,7 +105,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Println("Checking for performance challenges ...")
+	logger.Println("Checking for performance challenges ...")
 
 	// Get node account
 	nodeAccount, err := t.Wallet.GetNodeAccount()
@@ -121,7 +115,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Settlement applies to challenges of either pool type, including those
 	// against other nodes. It must run even when this node has no megapool.
 	if err := t.settleChallengeBonds(nodeAccount.Address, state.ElBlockNumber); err != nil {
-		t.log.Printlnf("error checking performance challenge bonds: %v", err)
+		logger.Printlnf("error checking performance challenge bonds: %v", err)
 	}
 
 	ownMegapool := common.Address{}
@@ -139,15 +133,15 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			continue
 		}
 		if len(challenge.minipoolAddresses) > 0 {
-			t.log.Printlnf("Challenge %s: node %s, minipools %v.", challenge.challengeId, challenge.nodeAddress, challenge.minipoolAddresses)
+			logger.Printlnf("Challenge %s: node %s, minipools %v.", challenge.challengeId, challenge.nodeAddress, challenge.minipoolAddresses)
 		} else {
-			t.log.Printlnf("Challenge %s: megapool %s, validator IDs %v.", challenge.challengeId, challenge.megapoolAddress, challenge.validatorIds)
+			logger.Printlnf("Challenge %s: megapool %s, validator IDs %v.", challenge.challengeId, challenge.megapoolAddress, challenge.validatorIds)
 		}
-		t.log.Printlnf("Challenge %s: proposer %s, start epoch %d, %d claimed missed epochs, response deadline %s.", challenge.challengeId, challenge.proposer, challenge.startEpoch, len(challenge.getChallengedEpochs()), time.Unix(challenge.responseDeadline.Int64(), 0).UTC().Format(time.RFC3339))
+		logger.Printlnf("Challenge %s: proposer %s, start epoch %d, %d claimed missed epochs, response deadline %s.", challenge.challengeId, challenge.proposer, challenge.startEpoch, len(challenge.getChallengedEpochs()), time.Unix(challenge.responseDeadline.Int64(), 0).UTC().Format(time.RFC3339))
 		if challenge.expired(timestamp) {
-			t.log.Printlnf("Challenge %s: response deadline has passed; preparing finalisation.", challenge.challengeId)
+			logger.Printlnf("Challenge %s: response deadline has passed; preparing finalisation.", challenge.challengeId)
 			if err := t.finaliseChallenge(challenge); err != nil {
-				t.log.Printlnf("error finalising challenge %s: %v", challenge.challengeId, err)
+				logger.Printlnf("error finalising challenge %s: %v", challenge.challengeId, err)
 			}
 			continue
 		}
@@ -158,21 +152,21 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// is simulated again to catch responses mined before submission.
 		status, err := megapool.GetPerformanceChallengeStatus(t.RP, challenge.challengeId, nil)
 		if err != nil {
-			t.log.Printlnf("error reading challenge %s: %v", challenge.challengeId, err)
+			logger.Printlnf("error reading challenge %s: %v", challenge.challengeId, err)
 			continue
 		}
 		if !status.CanDefend(nodeAccount.Address, timestamp) {
-			t.log.Printlnf("Challenge %s: no longer eligible for defense; skipping.", challenge.challengeId)
+			logger.Printlnf("Challenge %s: no longer eligible for defense; skipping.", challenge.challengeId)
 			continue
 		}
-		t.log.Printlnf("Challenge %s: building a defense proof.", challenge.challengeId)
+		logger.Printlnf("Challenge %s: building a defense proof.", challenge.challengeId)
 		defense, err := services.BuildPerformanceChallengeDefense(t.c, challenge.binding())
 		if err != nil {
-			t.log.Printlnf("challenge %s: %v", challenge.challengeId, err)
+			logger.Printlnf("challenge %s: %v", challenge.challengeId, err)
 			continue
 		}
 		if err := t.submitDefense(challenge, defense); err != nil {
-			t.log.Printlnf("error defending challenge %s: %v", challenge.challengeId, err)
+			logger.Printlnf("error defending challenge %s: %v", challenge.challengeId, err)
 		}
 	}
 	return nil
@@ -216,14 +210,14 @@ func (t *Task) submitDefense(challenge megapoolPerformanceChallenge, defense meg
 		return err
 	}
 	if defense.MinipoolAddress != (common.Address{}) {
-		t.log.Printlnf("Challenge %s: using minipool %s, beacon validator index %s.", defense.ChallengeId, defense.MinipoolAddress, defense.Validator.ValidatorIndex)
+		logger.Printlnf("Challenge %s: using minipool %s, beacon validator index %s.", defense.ChallengeId, defense.MinipoolAddress, defense.Validator.ValidatorIndex)
 	} else {
-		t.log.Printlnf("Challenge %s: using megapool validator %d, beacon validator index %s.", defense.ChallengeId, defense.ValidatorId, defense.Validator.ValidatorIndex)
+		logger.Printlnf("Challenge %s: using megapool validator %d, beacon validator index %s.", defense.ChallengeId, defense.ValidatorId, defense.Validator.ValidatorIndex)
 	}
 	if defense.Participation != nil {
-		t.log.Printlnf("Challenge %s: prepared a timely target participation proof for epoch %d, anchored at beacon slot %d, to defeat the entire challenge.", defense.ChallengeId, challenge.startEpoch+defense.Offset, defense.Slot.Slot)
+		logger.Printlnf("Challenge %s: prepared a timely target participation proof for epoch %d, anchored at beacon slot %d, to defeat the entire challenge.", defense.ChallengeId, challenge.startEpoch+defense.Offset, defense.Slot.Slot)
 	} else {
-		t.log.Printlnf("Challenge %s: prepared an activation proof with activation epoch %d after start epoch %d, anchored at beacon slot %d, to defeat the entire challenge.", defense.ChallengeId, defense.Validator.Validator.ActivationEpoch, challenge.startEpoch, defense.Slot.Slot)
+		logger.Printlnf("Challenge %s: prepared an activation proof with activation epoch %d after start epoch %d, anchored at beacon slot %d, to defeat the entire challenge.", defense.ChallengeId, defense.Validator.Validator.ActivationEpoch, challenge.startEpoch, defense.Slot.Slot)
 	}
 	return t.submitChallengeTransaction(defense.ChallengeId, "defense", opts, func() (gaslimit.Limits, error) {
 		return defense.EstimateGas(t.RP, opts)
@@ -239,22 +233,22 @@ func (t *Task) submitChallengeTransaction(id *big.Int, action string, opts *bind
 		return err
 	}
 	// Set the gas settings
-	ok, err := t.gas.Apply(opts, limits, &t.log)
+	ok, err := t.gas.Apply(opts, limits, &logger)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		t.log.Printlnf("Challenge %s: deferring %s because the gas price exceeds the configured threshold.", id, action)
+		logger.Printlnf("Challenge %s: deferring %s because the gas price exceeds the configured threshold.", id, action)
 		return nil
 	}
-	t.log.Printlnf("Challenge %s: submitting %s.", id, action)
+	logger.Printlnf("Challenge %s: submitting %s.", id, action)
 	hash, err := submit()
 	if err != nil {
 		return err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger); err != nil {
 		return err
 	}
-	t.log.Printlnf("Challenge %s: successfully completed %s.", id, action)
+	logger.Printlnf("Challenge %s: successfully completed %s.", id, action)
 	return nil
 }

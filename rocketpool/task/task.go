@@ -11,9 +11,9 @@ import (
 
 // Task is a duty the node daemon runs on every pass of its task loop.
 type Task interface {
-	// Init loads the services and settings the task needs. It is called once
-	// on a zero-value task before the first Run.
-	Init(c *cli.Command) error
+	// Init sets the task up with the shared services and loads anything else
+	// it needs. It is called once on a zero-value task before the first Run.
+	Init(c *cli.Command, s Services) error
 
 	// Run performs the task against the latest network state.
 	Run(state *state.NetworkStateIndex) error

@@ -108,7 +108,7 @@ func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
 			continue
 		}
 		if err := t.settleChallengeBond(bond.id, claim); err != nil {
-			t.log.Printlnf("error settling challenge %s bond: %v", bond.id, err)
+			logger.Printlnf("error settling challenge %s bond: %v", bond.id, err)
 		}
 	}
 	return nil
@@ -129,17 +129,17 @@ func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
 	if err != nil {
 		return err
 	}
-	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
 		return err
 	}
-	t.log.Printlnf("Challenge %s: %s.", id, action)
+	logger.Printlnf("Challenge %s: %s.", id, action)
 	hash, err := submit(t.RP, id, opts)
 	if err != nil {
 		return err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger); err != nil {
 		return err
 	}
-	t.log.Printlnf("Challenge %s: successfully completed %s.", id, action)
+	logger.Printlnf("Challenge %s: successfully completed %s.", id, action)
 	return nil
 }

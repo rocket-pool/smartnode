@@ -20,12 +20,10 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/rpc"
-	"github.com/fatih/color"
 
 	"github.com/rocket-pool/smartnode/bindings/contracts"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/flashbots"
 )
@@ -176,7 +174,7 @@ func TestSubmitExitChallengesBundle(t *testing.T) {
 				{Megapool: common.Address{3}, ValidatorIds: []uint32{0, 10}},
 				{Megapool: common.Address{4}, ValidatorIds: []uint32{20}},
 			}
-			task := &Task{Services: rptask.Services{Cfg: cfg, RP: rp, EC: local}, log: log.NewColorLogger(color.FgYellow)}
+			task := &Task{Services: rptask.Services{Cfg: cfg, RP: rp, EC: local}}
 			tx, bundled, err := task.submitExitChallenges(batch, opts)
 			if test.wantError == "" {
 				if err != nil {

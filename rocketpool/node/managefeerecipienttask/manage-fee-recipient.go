@@ -25,7 +25,6 @@ import (
 // Manage fee recipient task
 type Task struct {
 	c            *cli.Command
-	log          log.ColorLogger
 	d            *client.Client
 	stateManager state.NetworkStateProvider
 
@@ -38,20 +37,17 @@ var _ task.Task = (*Task)(nil)
 // Create manage fee recipient task
 const manageFeeRecipientColor = color.FgHiCyan
 
-func (m *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(manageFeeRecipientColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(manageFeeRecipientColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (m *Task) Init(c *cli.Command, s task.Services) error {
 
 	// Fee recipient management targets the real node address, even in observe mode
-	s.Wallet, err = services.GetHdWallet(c)
+	hdWallet, err := services.GetHdWallet(c)
 	if err != nil {
 		return err
 	}
+	s.Wallet = hdWallet
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
@@ -59,10 +55,9 @@ func (m *Task) Init(c *cli.Command) error {
 	*m = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		d:        d,
 	}
-	m.stateManager = state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &m.log)
+	m.stateManager = state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger)
 	return nil
 
 }
@@ -81,7 +76,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	m.log.Println("Checking for correct fee recipient...")
+	logger.Println("Checking for correct fee recipient...")
 
 	// Get node account
 	nodeAccount, err := m.Wallet.GetNodeAccount()
@@ -95,7 +90,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	am := wallet.NewAddressManager(m.Cfg.Smartnode.GetNodeAddressPath())
 	masqAddress, masqErr := am.LoadAddress()
 	if masqErr == nil && am.IsObserve() {
-		m.log.Printlnf("Node is masquerading as %s; fee recipient management always targets the real node (%s) stored on disk.", masqAddress.Hex(), nodeAccount.Address.Hex())
+		logger.Printlnf("Node is masquerading as %s; fee recipient management always targets the real node (%s) stored on disk.", masqAddress.Hex(), nodeAccount.Address.Hex())
 		var stateErr error
 		state, stateErr = m.stateManager.GetHeadStateForNode(nodeAccount.Address)
 		if stateErr != nil {
@@ -129,19 +124,19 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	if !fileExists || !correctAddress {
-		m.log.Printlnf("WARNING: Fee recipient files did not contain the correct fee recipient of %s, regenerating...", correctFeeRecipient.Hex())
+		logger.Printlnf("WARNING: Fee recipient files did not contain the correct fee recipient of %s, regenerating...", correctFeeRecipient.Hex())
 		// Regenerate the fee recipient files
 		err = rpsvc.UpdateGlobalFeeRecipientFile(correctFeeRecipient, m.Cfg)
 		err = alerting.AlertFeeRecipientChanged(m.Cfg, correctFeeRecipient, err == nil)
 		if err != nil {
-			m.log.Printlnf("error alerting fee recipient changed: %v", err)
+			logger.Printlnf("error alerting fee recipient changed: %v", err)
 		}
 		if err != nil {
-			m.log.Println("***ERROR***")
-			m.log.Printlnf("Error updating fee recipient files: %s", err.Error())
-			m.log.Println("Shutting down the validator client for safety to prevent you from being penalized...")
+			logger.Println("***ERROR***")
+			logger.Printlnf("Error updating fee recipient files: %s", err.Error())
+			logger.Println("Shutting down the validator client for safety to prevent you from being penalized...")
 
-			err = validator.StopValidator(m.Cfg, m.BC, &m.log, m.d)
+			err = validator.StopValidator(m.Cfg, m.BC, &logger, m.d)
 			if err != nil {
 				return fmt.Errorf("error stopping validator client: %w", err)
 			}
@@ -149,8 +144,8 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Restart the VC
-		m.log.Println("Fee recipient files updated successfully! Restarting validator client...")
-		err = validator.RestartValidator(m.Cfg, m.BC, &m.log, m.d)
+		logger.Println("Fee recipient files updated successfully! Restarting validator client...")
+		err = validator.RestartValidator(m.Cfg, m.BC, &logger, m.d)
 		if err != nil {
 			return fmt.Errorf("error restarting validator client: %w", err)
 		}
@@ -170,7 +165,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log & return
-	m.log.Println("Successfully checked for the correct fee recipient, you are now validating safely.")
+	logger.Println("Successfully checked for the correct fee recipient, you are now validating safely.")
 
 	return nil
 }

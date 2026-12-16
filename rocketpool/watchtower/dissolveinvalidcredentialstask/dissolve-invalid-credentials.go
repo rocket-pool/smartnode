@@ -23,7 +23,6 @@ import (
 // Dissolve timed out minipools task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	gas rpgas.Policy
 
 	task.Services
@@ -35,21 +34,16 @@ var _ task.Task = (*Task)(nil)
 // Create dissolve timed out megapool validators task
 const dissolveInvalidCredentialsColor = color.FgHiRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(dissolveInvalidCredentialsColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(dissolveInvalidCredentialsColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	// Get the beacon client
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      logger,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
@@ -62,7 +56,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return err
 	}
 	// Log
-	t.log.Println("Checking for invalid info on megapool validators to dissolve...")
+	logger.Println("Checking for invalid info on megapool validators to dissolve...")
 
 	// Dissolve validators
 	err := t.dissolveInvalidCredentialValidators(state)
@@ -83,44 +77,44 @@ func (t *Task) dissolveInvalidCredentialValidators(state *state.NetworkStateInde
 			validatorFromState, err := t.BC.GetValidatorStatus(types.ValidatorPubkey(validator.Pubkey), nil)
 			if err != nil {
 				pubkey := types.BytesToValidatorPubkey(validator.Pubkey).String()
-				t.log.Printlnf("error getting the beacon state for validator 0x%s on megapool %s: %s", pubkey, validator.MegapoolAddress, err)
+				logger.Printlnf("error getting the beacon state for validator 0x%s on megapool %s: %s", pubkey, validator.MegapoolAddress, err)
 				continue
 			}
 			if !validatorFromState.Exists {
 				continue
 			}
 			if !bytes.Equal(validatorFromState.WithdrawalCredentials.Bytes(), expectedWithdrawalAddress.Bytes()) {
-				t.log.Printlnf("Validator %s has an invalid credential %s while the expected is %s. Dissolving...", validatorFromState.Index, validatorFromState.WithdrawalCredentials, expectedWithdrawalAddress.Bytes())
+				logger.Printlnf("Validator %s has an invalid credential %s while the expected is %s. Dissolving...", validatorFromState.Index, validatorFromState.WithdrawalCredentials, expectedWithdrawalAddress.Bytes())
 				t.dissolveMegapoolValidator(validator)
 			}
 			// Withdrawable epoch should be FAR_FUTURE_EPOCH
 			if validatorFromState.WithdrawableEpoch != beacon.FarFutureEpoch {
-				t.log.Printlnf("Validator %s has a withdrawable epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.WithdrawableEpoch, beacon.FarFutureEpoch)
+				logger.Printlnf("Validator %s has a withdrawable epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.WithdrawableEpoch, beacon.FarFutureEpoch)
 				t.dissolveMegapoolValidator(validator)
 			}
 			// Exit epoch should be FAR_FUTURE_EPOCH
 			if validatorFromState.ExitEpoch != beacon.FarFutureEpoch {
-				t.log.Printlnf("Validator %s has an exit epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.ExitEpoch, beacon.FarFutureEpoch)
+				logger.Printlnf("Validator %s has an exit epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.ExitEpoch, beacon.FarFutureEpoch)
 				t.dissolveMegapoolValidator(validator)
 			}
 			// Slashed should be false
 			if validatorFromState.Slashed {
-				t.log.Printlnf("Validator %s is slashed while the expected is false. Dissolving...", validatorFromState.Index)
+				logger.Printlnf("Validator %s is slashed while the expected is false. Dissolving...", validatorFromState.Index)
 				t.dissolveMegapoolValidator(validator)
 			}
 			// Effective balance should be less than 32 ETH
 			if validatorFromState.EffectiveBalance >= 32000000000 {
-				t.log.Printlnf("Validator %s has an effective balance of %d while the expected is less than 32 ETH. Dissolving...", validatorFromState.Index, validatorFromState.EffectiveBalance)
+				logger.Printlnf("Validator %s has an effective balance of %d while the expected is less than 32 ETH. Dissolving...", validatorFromState.Index, validatorFromState.EffectiveBalance)
 				t.dissolveMegapoolValidator(validator)
 			}
 			// Activation eligibility epoch should be FAR_FUTURE_EPOCH
 			if validatorFromState.ActivationEligibilityEpoch != beacon.FarFutureEpoch {
-				t.log.Printlnf("Validator %s has an activation eligibility epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.ActivationEligibilityEpoch, beacon.FarFutureEpoch)
+				logger.Printlnf("Validator %s has an activation eligibility epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.ActivationEligibilityEpoch, beacon.FarFutureEpoch)
 				t.dissolveMegapoolValidator(validator)
 			}
 			// Activation epoch should be FAR_FUTURE_EPOCH
 			if validatorFromState.ActivationEpoch != beacon.FarFutureEpoch {
-				t.log.Printlnf("Validator %s has an activation epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.ActivationEpoch, beacon.FarFutureEpoch)
+				logger.Printlnf("Validator %s has an activation epoch of %d while the expected is %d. Dissolving...", validatorFromState.Index, validatorFromState.ActivationEpoch, beacon.FarFutureEpoch)
 				t.dissolveMegapoolValidator(validator)
 			}
 		}
@@ -131,38 +125,38 @@ func (t *Task) dissolveInvalidCredentialValidators(state *state.NetworkStateInde
 
 func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInfo) {
 	// Log
-	t.log.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
+	logger.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
-		t.log.Printlnf("error getting the node account transactor: %v", err)
+		logger.Printlnf("error getting the node account transactor: %v", err)
 		return
 	}
 
 	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.BC, t.RP.Client)
 	if err != nil {
-		t.log.Printlnf("error getting the head beacon state: %v", err)
+		logger.Printlnf("error getting the head beacon state: %v", err)
 		return
 	}
 
 	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, types.ValidatorPubkey(validator.Pubkey), beaconState)
 	if err != nil {
-		t.log.Printlnf("error getting validator proof: %v", err)
+		logger.Printlnf("error getting validator proof: %v", err)
 		return
 	}
 
 	// Get the gas limit
 	gasLimits, err := services.EstimateMegapoolDissolveWithProofGas(t.RP, validator.MegapoolAddress, validator.ValidatorId, slotTimestamp, validatorProof, slotProof, opts)
 	if err != nil {
-		t.log.Printlnf("error estimating the gas required to dissolve the validator: %v", err)
+		logger.Printlnf("error estimating the gas required to dissolve the validator: %v", err)
 		return
 	}
 
 	// Set the gas settings
-	ok, err := t.gas.Apply(opts, gasLimits, &t.log)
+	ok, err := t.gas.Apply(opts, gasLimits, &logger)
 	if err != nil {
-		t.log.Printlnf("error setting the gas settings: %v", err)
+		logger.Printlnf("error setting the gas settings: %v", err)
 		return
 	}
 	if !ok {
@@ -172,17 +166,17 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	// Dissolve
 	tx, err := services.DissolveMegapoolWithProof(t.RP, validator.MegapoolAddress, validator.ValidatorId, slotTimestamp, validatorProof, slotProof, opts)
 	if err != nil {
-		t.log.Printlnf("error dissolving the validator: %v", err)
+		logger.Printlnf("error dissolving the validator: %v", err)
 		return
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 	if err != nil {
-		t.log.Printlnf("error waiting for the transaction to be included in a block: %v", err)
+		logger.Printlnf("error waiting for the transaction to be included in a block: %v", err)
 		return
 	}
 
 	// Log
-	t.log.Printlnf("Successfully dissolved megapool validator ID: %s from megapool %s. (Invalid credentials)", validator.ValidatorId, validator.MegapoolAddress)
+	logger.Printlnf("Successfully dissolved megapool validator ID: %s from megapool %s. (Invalid credentials)", validator.ValidatorId, validator.MegapoolAddress)
 }

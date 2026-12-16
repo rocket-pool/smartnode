@@ -31,10 +31,8 @@ const (
 )
 
 type Task struct {
-	c      *cli.Command
-	log    log.ColorLogger
-	errLog log.ColorLogger
-	gas    rpgas.Policy
+	c   *cli.Command
+	gas rpgas.Policy
 
 	// Collector receives the task's metrics; set by the daemon before Init
 	Collector        *collectors.SoloMigrationCollector
@@ -49,24 +47,20 @@ var _ task.Task = (*Task)(nil)
 
 // Create check solo migrations task
 const checkSoloMigrationsColor = color.FgCyan
+
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(checkSoloMigrationsColor)
+
 const errorColor = color.FgRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(checkSoloMigrationsColor)
-	errorLogger := log.NewColorLogger(errorColor)
+var errLogger = log.NewColorLogger(errorColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services:         s,
 		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
 		c:                c,
-		log:              logger,
-		errLog:           errorLogger,
 		gas:              utils.WatchtowerGas{Cfg: s.Cfg},
 		Collector:        t.Collector,
 		generationPrefix: "[Solo Migration]",
@@ -86,11 +80,11 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Println("Checking for solo migrations...")
+	logger.Println("Checking for solo migrations...")
 
 	// Check if the check is already running
 	if !t.running.TryStart() {
-		t.log.Println("Solo migration check is already running in the background.")
+		logger.Println("Solo migration check is already running in the background.")
 		return nil
 	}
 
@@ -260,7 +254,7 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 	}
 
 	// Set the gas settings
-	ok, err := t.gas.Apply(opts, gasLimits, &t.log)
+	ok, err := t.gas.Apply(opts, gasLimits, &logger)
 	if err != nil {
 		t.printMessage(fmt.Sprintf("could not set the gas settings: %s", err.Error()))
 		return
@@ -277,24 +271,24 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		t.printMessage(fmt.Sprintf("error waiting for scrub transaction: %s", err.Error()))
 		return
 	}
 
 	// Log
-	t.log.Printlnf("Successfully voted to scrub minipool %s.", mp.GetAddress().Hex())
+	logger.Printlnf("Successfully voted to scrub minipool %s.", mp.GetAddress().Hex())
 
 }
 
 func (t *Task) handleError(err error) {
-	t.errLog.Println(err)
-	t.errLog.Println("*** Solo migration check failed. ***")
+	errLogger.Println(err)
+	errLogger.Println("*** Solo migration check failed. ***")
 	t.running.Done()
 }
 
 // Print a message from the tree generation goroutine
 func (t *Task) printMessage(message string) {
-	t.log.Printlnf("%s %s", t.generationPrefix, message)
+	logger.Printlnf("%s %s", t.generationPrefix, message)
 }

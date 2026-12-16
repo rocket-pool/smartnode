@@ -29,7 +29,6 @@ import (
 // Stake megapool validator task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	d   *client.Client
 	gas rpgas.Policy
 
@@ -42,14 +41,10 @@ var _ task.Task = (*Task)(nil)
 // Create stake megapool validator task
 const defendChallengeExitColor = color.FgHiGreen
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(defendChallengeExitColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(defendChallengeExitColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -60,7 +55,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		d:        d,
 		gas:      gas,
 	}
@@ -70,7 +64,7 @@ func (t *Task) Init(c *cli.Command) error {
 // Prestake megapool validator
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking for validators with an incorrect exit challenge ...")
+	logger.Println("Checking for validators with an incorrect exit challenge ...")
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -115,14 +109,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		if validatorInfo[i].Locked {
 			if validatorInfo[i].BeaconStatus.WithdrawableEpoch != beacon.FarFutureEpoch {
 				exiting = true
-				t.log.Printlnf("The validator %d was correctly challenged and needs an exit proof", validatorInfo[i].ValidatorId)
+				logger.Printlnf("The validator %d was correctly challenged and needs an exit proof", validatorInfo[i].ValidatorId)
 			} else {
-				t.log.Printlnf("The validator %d was incorrectly challenged and needs a not-exiting proof", validatorInfo[i].ValidatorId)
+				logger.Printlnf("The validator %d was incorrectly challenged and needs a not-exiting proof", validatorInfo[i].ValidatorId)
 			}
 
 			err := t.defendChallenge(t.RP, mp, validatorInfo[i].ValidatorId, types.ValidatorPubkey(validatorInfo[i].PubKey), exiting)
 			if err != nil {
-				t.log.Printlnf("error defending the challenge: %v", err)
+				logger.Printlnf("error defending the challenge: %v", err)
 			}
 		}
 
@@ -141,7 +135,7 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 		return err
 	}
 
-	t.log.Printlnf("Crafting a validator proof.")
+	logger.Printlnf("Crafting a validator proof.")
 
 	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.BC, rp.Client)
 	if err != nil {
@@ -149,7 +143,7 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 	}
 	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, validatorPubkey, beaconState)
 	if err != nil {
-		t.log.Printlnf("[ERROR] There was an error during the proof creation process: %v", err)
+		logger.Printlnf("[ERROR] There was an error during the proof creation process: %v", err)
 		return err
 	}
 	if exiting && validatorProof.Validator.WithdrawableEpoch >= beacon.FarFutureEpoch {
@@ -159,7 +153,7 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 		return fmt.Errorf("validator %d is exiting in the selected beacon state; will retry on next cycle", validatorId)
 	}
 
-	t.log.Printlnf("The beacon state proof has been successfully created.")
+	logger.Printlnf("The beacon state proof has been successfully created.")
 	var gasLimits gaslimit.Limits
 
 	if !exiting {
@@ -176,19 +170,19 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
 	var tx *coretypes.Transaction
 	if !exiting {
-		t.log.Printlnf("Notifying that validator %d is not exiting.", validatorId)
+		logger.Printlnf("Notifying that validator %d is not exiting.", validatorId)
 		tx, err = services.NotifyMegapoolNotExit(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
 		if err != nil {
 			return err
 		}
 	} else {
-		t.log.Printlnf("Notifying that validator %d is exiting.", validatorId)
+		logger.Printlnf("Notifying that validator %d is exiting.", validatorId)
 		tx, err = services.NotifyMegapoolExit(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
 		if err != nil {
 			return err
@@ -199,13 +193,13 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully responded to exit-challenge for validator %d.", validatorId)
+	logger.Printlnf("Successfully responded to exit-challenge for validator %d.", validatorId)
 
 	// Return
 	return nil

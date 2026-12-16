@@ -28,7 +28,6 @@ import (
 // Distribute minipools task
 type Task struct {
 	c         *cli.Command
-	log       log.ColorLogger
 	d         *client.Client
 	gas       rpgas.Policy
 	startTime time.Time
@@ -42,14 +41,10 @@ var _ task.Task = (*Task)(nil)
 // Create distribute minipools task
 const setUseLatestDelegateColor = color.FgBlue
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(setUseLatestDelegateColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(setUseLatestDelegateColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -63,7 +58,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services:  s,
 		c:         c,
-		log:       logger,
 		d:         d,
 		gas:       gas,
 		startTime: startTime,
@@ -74,7 +68,7 @@ func (t *Task) Init(c *cli.Command) error {
 // Distribute minipools
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking for minipools to set use latest delegate...")
+	logger.Println("Checking for minipools to set use latest delegate...")
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -97,14 +91,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Printlnf("%d minipool(s) can have their use latest delegate set...", len(minipools))
+	logger.Printlnf("%d minipool(s) can have their use latest delegate set...", len(minipools))
 
 	// If the node has been running for less than 24 hours, alert the user. After that, set the flag for the minipools.
 	if time.Since(t.startTime) < 24*time.Hour {
-		t.log.Println("Alerting user they have minipools that can have the 'use latest delegate' flag set...")
+		logger.Println("Alerting user they have minipools that can have the 'use latest delegate' flag set...")
 		err := alerting.AlertMinipoolUseLatestDelegateSet(t.Cfg)
 		if err != nil {
-			t.log.Printlnf("error alerting user they have minipools that can have the 'use latest delegate' flag set: %v", err)
+			logger.Printlnf("error alerting user they have minipools that can have the 'use latest delegate' flag set: %v", err)
 		}
 		return nil
 	}
@@ -114,7 +108,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	for _, mpd := range minipools {
 		success, err := t.setUseLatestDelegate(mpd, opts)
 		if err != nil {
-			t.log.Println(fmt.Errorf("Could not set use latest delegate for minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
+			logger.Println(fmt.Errorf("Could not set use latest delegate for minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
 			return err
 		}
 		if success {
@@ -153,7 +147,7 @@ func (t *Task) getSettableMinipools(nodeAddress common.Address, state *state.Net
 func (t *Task) setUseLatestDelegate(mpd *rpstate.NativeMinipoolDetails, callOpts *bind.CallOpts) (bool, error) {
 
 	// Log
-	t.log.Printlnf("Setting use latest delegate for minipool %s...", mpd.MinipoolAddress.Hex())
+	logger.Printlnf("Setting use latest delegate for minipool %s...", mpd.MinipoolAddress.Hex())
 
 	mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, callOpts)
 	if err != nil {
@@ -177,7 +171,7 @@ func (t *Task) setUseLatestDelegate(mpd *rpstate.NativeMinipoolDetails, callOpts
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -188,13 +182,13 @@ func (t *Task) setUseLatestDelegate(mpd *rpstate.NativeMinipoolDetails, callOpts
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return false, err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully set use latest delegate for minipool %s.", mp.GetAddress().Hex())
+	logger.Printlnf("Successfully set use latest delegate for minipool %s.", mp.GetAddress().Hex())
 
 	// Return
 	return true, nil

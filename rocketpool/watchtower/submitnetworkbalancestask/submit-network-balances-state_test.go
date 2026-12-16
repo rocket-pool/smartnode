@@ -13,7 +13,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
-	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/state"
@@ -86,7 +85,6 @@ func TestGetNetworkBalancesFromState(t *testing.T) {
 		t.Fatalf("GetHeadState: %v", err)
 	}
 
-	logger := log.NewColorLogger(0)
 	cfg, err := config.NewRocketPoolConfig("", false)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +100,6 @@ func TestGetNetworkBalancesFromState(t *testing.T) {
 
 	task := &Task{
 		Services: rptask.Services{Cfg: cfg},
-		log:      &logger,
 	}
 
 	balances, err := task.getNetworkBalancesFromState(ns, elBlockHeader, slotTime, rewardCalc, spCalc, wFinder)

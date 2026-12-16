@@ -10,8 +10,8 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
-// Services are the clients most tasks keep. Tasks embed them, and load them in
-// Init with LoadServices.
+// Services are the clients most tasks keep. The daemon loads them once with
+// LoadServices and passes them to each task's Init; tasks embed them.
 type Services struct {
 	Cfg    *config.RocketPoolConfig
 	Wallet wallet.Wallet

@@ -28,7 +28,6 @@ const MinipoolStatusBatchSize = 20
 // Dissolve timed out minipools task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	gas rpgas.Policy
 
 	task.Services
@@ -40,20 +39,15 @@ var _ task.Task = (*Task)(nil)
 // Create dissolve timed out minipools task
 const dissolveTimedOutMinipoolsColor = color.FgMagenta
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(dissolveTimedOutMinipoolsColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(dissolveTimedOutMinipoolsColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      logger,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
@@ -67,7 +61,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return err
 	}
 	// Log
-	t.log.Println("Checking for timed out minipools to dissolve...")
+	logger.Println("Checking for timed out minipools to dissolve...")
 
 	// Get timed out minipools
 	minipools, err := t.getTimedOutMinipools(state)
@@ -79,12 +73,12 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Printlnf("%d minipool(s) have timed out and will be dissolved...", len(minipools))
+	logger.Printlnf("%d minipool(s) have timed out and will be dissolved...", len(minipools))
 
 	// Dissolve minipools
 	for _, mp := range minipools {
 		if err := t.dissolveMinipool(mp); err != nil {
-			t.log.Println(fmt.Errorf("Could not dissolve minipool %s: %w", mp.GetAddress().Hex(), err))
+			logger.Println(fmt.Errorf("Could not dissolve minipool %s: %w", mp.GetAddress().Hex(), err))
 		}
 	}
 
@@ -128,7 +122,7 @@ func (t *Task) getTimedOutMinipools(state *state.NetworkStateIndex) ([]minipool.
 func (t *Task) dissolveMinipool(mp minipool.Minipool) error {
 
 	// Log
-	t.log.Printlnf("Dissolving minipool %s...", mp.GetAddress().Hex())
+	logger.Printlnf("Dissolving minipool %s...", mp.GetAddress().Hex())
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -143,7 +137,7 @@ func (t *Task) dissolveMinipool(mp minipool.Minipool) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -154,13 +148,13 @@ func (t *Task) dissolveMinipool(mp minipool.Minipool) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully dissolved minipool %s.", mp.GetAddress().Hex())
+	logger.Printlnf("Successfully dissolved minipool %s.", mp.GetAddress().Hex())
 
 	// Return
 	return nil

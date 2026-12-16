@@ -44,7 +44,6 @@ type didNotExitValidator struct {
 // Check minipool exit requests task
 type Task struct {
 	c            *cli.Command
-	log          log.ColorLogger
 	d            *client.Client
 	gas          rpgas.Policy
 	intervalSize *big.Int
@@ -58,14 +57,10 @@ var _ task.Task = (*Task)(nil)
 // Create check minipool exit requests task
 const checkMinipoolExitRequestsColor = color.FgHiCyan
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(checkMinipoolExitRequestsColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(checkMinipoolExitRequestsColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -82,7 +77,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services:     s,
 		c:            c,
-		log:          logger,
 		d:            d,
 		gas:          gas,
 		intervalSize: big.NewInt(int64(eventLogInterval)),
@@ -94,12 +88,12 @@ func (t *Task) Init(c *cli.Command) error {
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Check if Saturn 2 is deployed
 	if !state.Saturn2Deployed {
-		t.log.Println("Saturn 2 is not deployed, skipping minipool exit requests check.")
+		logger.Println("Saturn 2 is not deployed, skipping minipool exit requests check.")
 		return nil
 	}
 
 	// Log
-	t.log.Println("Checking for minipool validators that did not respond to an exit request...")
+	logger.Println("Checking for minipool validators that did not respond to an exit request...")
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -152,45 +146,45 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		status, err := t.BC.GetValidatorStatus(request.Pubkey, nil)
 		if err != nil {
-			t.log.Printlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
+			logger.Printlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
 			continue
 		}
 		if !status.Exists {
-			t.log.Printlnf("Validator %s not found on the beacon chain", request.Pubkey.Hex())
+			logger.Printlnf("Validator %s not found on the beacon chain", request.Pubkey.Hex())
 			continue
 		}
 
 		validatorIndex, err := strconv.ParseUint(status.Index, 10, 64)
 		if err != nil {
-			t.log.Printlnf("Error parsing validator index %s: %s", status.Index, err.Error())
+			logger.Printlnf("Error parsing validator index %s: %s", status.Index, err.Error())
 			continue
 		}
 
 		// An initiated exit satisfies the request
 		if status.ExitEpoch != beacon.FarFutureEpoch {
-			t.log.Printlnf("Validator %d has already exited", validatorIndex)
+			logger.Printlnf("Validator %d has already exited", validatorIndex)
 			continue
 		}
 
 		minipoolDetails, exists := minipoolDetailsByPubkey[request.Pubkey]
 		if !exists {
-			t.log.Printlnf("Validator %d does not belong to a known minipool", validatorIndex)
+			logger.Printlnf("Validator %d does not belong to a known minipool", validatorIndex)
 			continue
 		}
 
 		// If the minipool belongs to this node, cooperate signing and submitting a voluntary exit
 		if minipoolDetails.NodeAddress == nodeAccount.Address {
-			t.log.Printlnf("Minipool %s (validator %d) belongs to this node; submitting a voluntary exit", minipoolDetails.MinipoolAddress.Hex(), validatorIndex)
+			logger.Printlnf("Minipool %s (validator %d) belongs to this node; submitting a voluntary exit", minipoolDetails.MinipoolAddress.Hex(), validatorIndex)
 			err := t.exitOwnMinipool(minipoolDetails, status)
 			if err != nil {
-				t.log.Printlnf("Error exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
+				logger.Printlnf("Error exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
 			}
 			continue
 		}
 
 		// Enforcing other operators' exit requests is an opt-in duty.
 		if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
-			t.log.Println("Skipping checks on minipool exit requests as the enforcer role is not enabled")
+			logger.Println("Skipping checks on minipool exit requests as the enforcer role is not enabled")
 			continue
 		}
 
@@ -203,10 +197,10 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Delegates from version 4 support a forced exit request, so the
 		// did-not-exit path only applies to older delegates
 		if minipoolDetails.Version >= 4 {
-			t.log.Printlnf("Minipool %s (validator %d) uses delegate version %d; submitting ForceExit", minipoolDetails.MinipoolAddress.Hex(), validatorIndex, minipoolDetails.Version)
+			logger.Printlnf("Minipool %s (validator %d) uses delegate version %d; submitting ForceExit", minipoolDetails.MinipoolAddress.Hex(), validatorIndex, minipoolDetails.Version)
 			err := t.forceExitMinipool(minipoolDetails)
 			if err != nil {
-				t.log.Printlnf("Error force-exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
+				logger.Printlnf("Error force-exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
 			}
 			continue
 		}
@@ -231,12 +225,12 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	for _, validator := range validatorsToProve {
 
 		// Log
-		t.log.Printlnf("The validator %d (minipool %s) did not exit within the cooperative exit phase", validator.validatorIndex, validator.minipoolAddress.Hex())
+		logger.Printlnf("The validator %d (minipool %s) did not exit within the cooperative exit phase", validator.validatorIndex, validator.minipoolAddress.Hex())
 
 		err := t.proveDidNotExit(beaconState, state, validator)
 		// dont return if there was an error, just log it so we can continue with the next validator
 		if err != nil {
-			t.log.Printlnf("Error proving validator %d did not exit: %s", validator.validatorIndex, err.Error())
+			logger.Printlnf("Error proving validator %d did not exit: %s", validator.validatorIndex, err.Error())
 		}
 	}
 
@@ -283,7 +277,7 @@ func (t *Task) exitOwnMinipool(mpd *rpstate.NativeMinipoolDetails, status beacon
 	}
 
 	// Log
-	t.log.Printlnf("Successfully submitted a voluntary exit for validator %s (minipool %s).", status.Index, mpd.MinipoolAddress.Hex())
+	logger.Printlnf("Successfully submitted a voluntary exit for validator %s (minipool %s).", status.Index, mpd.MinipoolAddress.Hex())
 
 	// Return
 	return nil
@@ -311,7 +305,7 @@ func (t *Task) forceExitMinipool(mpd *rpstate.NativeMinipoolDetails) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -322,13 +316,13 @@ func (t *Task) forceExitMinipool(mpd *rpstate.NativeMinipoolDetails) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully submitted ForceMinipoolExit for minipool %s.", mpd.MinipoolAddress.Hex())
+	logger.Printlnf("Successfully submitted ForceMinipoolExit for minipool %s.", mpd.MinipoolAddress.Hex())
 
 	// Return
 	return nil
@@ -336,15 +330,15 @@ func (t *Task) forceExitMinipool(mpd *rpstate.NativeMinipoolDetails) error {
 
 func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.NetworkStateIndex, validator didNotExitValidator) error {
 
-	t.log.Printlnf("[STARTED] Crafting a did-not-exit proof. This process can take several seconds and is CPU and memory intensive. If you don't see a [FINISHED] log entry your system may not have enough resources to perform this operation.")
+	logger.Printlnf("[STARTED] Crafting a did-not-exit proof. This process can take several seconds and is CPU and memory intensive. If you don't see a [FINISHED] log entry your system may not have enough resources to perform this operation.")
 
 	validatorProof, slotTimestamp, slotProof, err := services.GetValidatorProof(t.c, 0, t.Wallet, state.BeaconConfig, validator.pubkey, beaconState)
 	if err != nil {
-		t.log.Printlnf("[ERROR] There was an error during the proof creation process: %s", err.Error())
+		logger.Printlnf("[ERROR] There was an error during the proof creation process: %s", err.Error())
 		return err
 	}
 
-	t.log.Printlnf("[FINISHED] The did-not-exit proof for validator %d has been successfully created (exit epoch %d at slot %d).", validator.validatorIndex, validatorProof.Validator.ExitEpoch, slotProof.Slot)
+	logger.Printlnf("[FINISHED] The did-not-exit proof for validator %d has been successfully created (exit epoch %d at slot %d).", validator.validatorIndex, validatorProof.Validator.ExitEpoch, slotProof.Slot)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -355,11 +349,11 @@ func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.Networ
 	// Get the gas limit
 	gasInfo, err := network.EstimatePenaliseMinipoolGas(t.RP, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
 	if err != nil {
-		t.log.Printlnf("Could not estimate the gas required to penalise minipool %s: %s", validator.minipoolAddress.Hex(), err.Error())
+		logger.Printlnf("Could not estimate the gas required to penalise minipool %s: %s", validator.minipoolAddress.Hex(), err.Error())
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasInfo, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -370,13 +364,13 @@ func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.Networ
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully penalised minipool %s (validator %d) for not exiting.", validator.minipoolAddress.Hex(), validator.validatorIndex)
+	logger.Printlnf("Successfully penalised minipool %s (validator %d) for not exiting.", validator.minipoolAddress.Hex(), validator.validatorIndex)
 
 	// Return
 	return nil

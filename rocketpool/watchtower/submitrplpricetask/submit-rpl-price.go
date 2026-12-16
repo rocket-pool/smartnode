@@ -283,8 +283,6 @@ type poolObserveResponse struct {
 // Submit RPL price task
 type Task struct {
 	c       *cli.Command
-	log     *log.ColorLogger
-	errLog  *log.ColorLogger
 	gas     rpgas.Policy
 	running task.Guard
 
@@ -296,24 +294,20 @@ var _ task.Task = (*Task)(nil)
 
 // Create submit RPL price task
 const submitRplPriceColor = color.FgYellow
+
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(submitRplPriceColor)
+
 const errorColor = color.FgRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(submitRplPriceColor)
-	errorLogger := log.NewColorLogger(errorColor)
+var errLogger = log.NewColorLogger(errorColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      &logger,
-		errLog:   &errorLogger,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
@@ -342,53 +336,53 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	err = t.submitOptimismPrice()
 	if err != nil {
 		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Optimism price: %s", err.Error())
+		logger.Printlnf("Error submitting Optimism price: %s", err.Error())
 	}
 
 	// Check if Polygon rate is stale and submit
 	err = t.submitPolygonPrice()
 	if err != nil {
 		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Polygon price: %s", err.Error())
+		logger.Printlnf("Error submitting Polygon price: %s", err.Error())
 	}
 
 	// Check if Arbitrum rate is stale and submit. This messenger will be deprecated soon.
 	err = t.submitArbitrumPrice(t.Cfg.Smartnode.GetArbitrumMessengerAddress())
 	if err != nil {
 		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Arbitrum V1 price: %s", err.Error())
+		logger.Printlnf("Error submitting Arbitrum V1 price: %s", err.Error())
 	}
 
 	// Temporarily submit to both Arbitrum messengers until the first one sunsets
 	err = t.submitArbitrumPrice(t.Cfg.Smartnode.GetArbitrumMessengerAddressV2())
 	if err != nil {
 		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Arbitrum price to messenger v2: %s", err.Error())
+		logger.Printlnf("Error submitting Arbitrum price to messenger v2: %s", err.Error())
 	}
 
 	// Check if zkSync rate is stale and submit
 	err = t.submitZkSyncEraPrice()
 	if err != nil {
 		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting zkSync Era price: %s", err.Error())
+		logger.Printlnf("Error submitting zkSync Era price: %s", err.Error())
 	}
 
 	// Check if Base rate is stale and submit
 	err = t.submitBasePrice()
 	if err != nil {
 		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Base price: %s", err.Error())
+		logger.Printlnf("Error submitting Base price: %s", err.Error())
 	}
 
 	// Check if Scroll rate is stale and submit
 	err = t.submitScrollPrice()
 	if err != nil {
 		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Scroll price: %s", err.Error())
+		logger.Printlnf("Error submitting Scroll price: %s", err.Error())
 	}
 
 	// Log
-	t.log.Println("Checking for RPL price checkpoint...")
+	logger.Println("Checking for RPL price checkpoint...")
 
 	lastSubmissionBlock := state.NetworkDetails.PricesBlock
 
@@ -408,17 +402,17 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		var lastSubmissionEvent network.PriceUpdatedEvent
 		eventFound, lastSubmissionEvent, err = network.GetPriceUpdatedEvent(t.RP, lastSubmissionBlock, nil)
 		if err != nil {
-			t.log.Printlnf("Error getting price submission event for block %d", lastSubmissionBlock)
+			logger.Printlnf("Error getting price submission event for block %d", lastSubmissionBlock)
 			return err
 		}
 		if !eventFound {
-			t.log.Printlnf("No price submission event found for block %d", lastSubmissionBlock)
+			logger.Printlnf("No price submission event found for block %d", lastSubmissionBlock)
 		} else {
 			lastSubmissionSlotTimestamp = lastSubmissionEvent.SlotTimestamp.Uint64()
 
 			hasSubmittedPastBlock, err = t.hasSubmittedSpecificBlockPrices(nodeAccount.Address, lastSubmissionBlock, lastSubmissionSlotTimestamp, state.NetworkDetails.RplPrice.BigInt())
 			if err != nil {
-				t.log.Printlnf("Error checking if node has submitted prices for block %d: %s", lastSubmissionBlock, err.Error())
+				logger.Printlnf("Error checking if node has submitted prices for block %d: %s", lastSubmissionBlock, err.Error())
 				return err
 			}
 		}
@@ -435,10 +429,10 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		if !validTarget {
 			if targetBlockNumber == lastSubmissionBlock {
 				// No submission needed: Already submitted for this block
-				t.log.Println("Prices have already been submitted for this block")
+				logger.Println("Prices have already been submitted for this block")
 			}
 			if targetBlockNumber < lastSubmissionBlock {
-				t.log.Printlnf("Target block %d is behind last submission block %d", targetBlockNumber, lastSubmissionBlock)
+				logger.Printlnf("Target block %d is behind last submission block %d", targetBlockNumber, lastSubmissionBlock)
 			}
 			return nil
 		}
@@ -446,13 +440,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	if targetBlockNumber > state.ElBlockNumber {
 		// No submission needed: Target block in the future
-		t.log.Println("Not enough time has passed for the next price submission")
+		logger.Println("Not enough time has passed for the next price submission")
 		return nil
 	}
 
 	if targetBlockNumber == 0 {
 		// If the node didn't participate in consensus, use the last submission block as the target block as a health check
-		t.log.Printlnf("Node has not participated on the consensus for block %d, using it as the target block.", lastSubmissionBlock)
+		logger.Printlnf("Node has not participated on the consensus for block %d, using it as the target block.", lastSubmissionBlock)
 		targetBlockNumber = lastSubmissionBlock
 		nextSubmissionTime = time.Unix(int64(lastSubmissionSlotTimestamp), 0)
 
@@ -460,16 +454,16 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Check if the process is already running
 	if !t.running.TryStart() {
-		t.log.Println("Prices report is already running in the background.")
+		logger.Println("Prices report is already running in the background.")
 		return nil
 	}
 
 	go func() {
 		logPrefix := "[Price Report]"
-		t.log.Printlnf("%s Starting price report in a separate thread.", logPrefix)
+		logger.Printlnf("%s Starting price report in a separate thread.", logPrefix)
 
 		// Log
-		t.log.Printlnf("Getting RPL price for block %d...", targetBlockNumber)
+		logger.Printlnf("Getting RPL price for block %d...", targetBlockNumber)
 
 		// Get RPL price at block
 		rplPrice, err := t.getRplTwap(targetBlockNumber)
@@ -479,7 +473,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Log
-		t.log.Printlnf("RPL price: %.6f ETH", units.NewWei(rplPrice).ToEth().Truncate(6))
+		logger.Printlnf("RPL price: %.6f ETH", units.NewWei(rplPrice).ToEth().Truncate(6))
 
 		submissionTimestamp := uint64(nextSubmissionTime.Unix())
 
@@ -501,11 +495,11 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return
 		}
 		if hasSubmitted {
-			t.log.Printlnf("Have previously submitted out-of-date prices for block %d, trying again...", targetBlockNumber)
+			logger.Printlnf("Have previously submitted out-of-date prices for block %d, trying again...", targetBlockNumber)
 		}
 
 		// Log
-		t.log.Println("Submitting RPL price...")
+		logger.Println("Submitting RPL price...")
 
 		// Submit RPL price
 		if err := t.submitRplPrice(targetBlockNumber, submissionTimestamp, rplPrice); err != nil {
@@ -514,7 +508,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Log and return
-		t.log.Printlnf("%s Price report complete.", logPrefix)
+		logger.Printlnf("%s Price report complete.", logPrefix)
 		t.running.Done()
 	}()
 
@@ -524,8 +518,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 func (t *Task) handleError(err error) {
-	t.errLog.Println(err)
-	t.errLog.Println("*** Price report failed. ***")
+	errLogger.Println(err)
+	errLogger.Println("*** Price report failed. ***")
 	t.running.Done()
 }
 
@@ -623,14 +617,14 @@ func (t *Task) getRplTwap(blockNumber uint64) (*big.Int, error) {
 }
 
 func (t *Task) printMessage(message string) {
-	t.log.Println(message)
+	logger.Println(message)
 }
 
 // Submit RPL price and total effective RPL stake
 func (t *Task) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice *big.Int) error {
 
 	// Log
-	t.log.Printlnf("Submitting RPL price for block %d...", blockNumber)
+	logger.Printlnf("Submitting RPL price for block %d...", blockNumber)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -645,7 +639,7 @@ func (t *Task) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -657,13 +651,13 @@ func (t *Task) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully submitted RPL price for block %d.", blockNumber)
+	logger.Printlnf("Successfully submitted RPL price for block %d.", blockNumber)
 
 	// Return
 	return nil
@@ -759,11 +753,11 @@ func (t *Task) submitOptimismPrice() error {
 		}
 
 		// Set the gas settings
-		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 			return err
 		}
 
-		t.log.Println("Submitting rate to Optimism...")
+		logger.Println("Submitting rate to Optimism...")
 
 		// Submit rates
 		tx, err := priceMessenger.Transact(opts, "submitRate")
@@ -772,13 +766,13 @@ func (t *Task) submitOptimismPrice() error {
 		}
 
 		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, t.log)
+		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 		if err != nil {
 			return err
 		}
 
 		// Log
-		t.log.Printlnf("Successfully submitted Optimism price for block %d.", blockNumber)
+		logger.Printlnf("Successfully submitted Optimism price for block %d.", blockNumber)
 
 	}
 
@@ -874,11 +868,11 @@ func (t *Task) submitPolygonPrice() error {
 		}
 
 		// Set the gas settings
-		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 			return err
 		}
 
-		t.log.Println("Submitting rate to Polygon...")
+		logger.Println("Submitting rate to Polygon...")
 
 		// Submit rates
 		tx, err := priceMessenger.Transact(opts, "submitRate")
@@ -887,13 +881,13 @@ func (t *Task) submitPolygonPrice() error {
 		}
 
 		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, t.log)
+		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 		if err != nil {
 			return err
 		}
 
 		// Log
-		t.log.Printlnf("Successfully submitted Polygon price for block %d.", blockNumber)
+		logger.Printlnf("Successfully submitted Polygon price for block %d.", blockNumber)
 
 	}
 
@@ -1012,11 +1006,11 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 		}
 
 		// Set the gas settings
-		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 			return err
 		}
 
-		t.log.Println("Submitting rate to Arbitrum %s...", priceMessengerAddress)
+		logger.Println("Submitting rate to Arbitrum %s...", priceMessengerAddress)
 
 		// Submit rates
 		tx, err := priceMessenger.Transact(opts, "submitRate", maxSubmissionCost, arbitrumGasLimit, arbitrumMaxFeePerGas)
@@ -1025,13 +1019,13 @@ func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
 		}
 
 		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, t.log)
+		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 		if err != nil {
 			return err
 		}
 
 		// Log
-		t.log.Printlnf("Successfully submitted Arbitrum price for block %d - messenger %s.", blockNumber, priceMessengerAddress)
+		logger.Printlnf("Successfully submitted Arbitrum price for block %d - messenger %s.", blockNumber, priceMessengerAddress)
 
 	}
 
@@ -1146,11 +1140,11 @@ func (t *Task) submitZkSyncEraPrice() error {
 		}
 
 		// Set the gas settings
-		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 			return err
 		}
 
-		t.log.Println("Submitting rate to zkSync Era...")
+		logger.Println("Submitting rate to zkSync Era...")
 
 		// Submit rates
 		tx, err := priceMessenger.Transact(opts, "submitRate", l2GasLimit, gasPerPubdataByte)
@@ -1159,13 +1153,13 @@ func (t *Task) submitZkSyncEraPrice() error {
 		}
 
 		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, t.log)
+		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 		if err != nil {
 			return err
 		}
 
 		// Log
-		t.log.Printlnf("Successfully submitted zkSync Era price for block %d.", blockNumber)
+		logger.Printlnf("Successfully submitted zkSync Era price for block %d.", blockNumber)
 
 	}
 
@@ -1261,11 +1255,11 @@ func (t *Task) submitBasePrice() error {
 		}
 
 		// Set the gas settings
-		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 			return err
 		}
 
-		t.log.Println("Submitting rate to Base...")
+		logger.Println("Submitting rate to Base...")
 
 		// Submit rates
 		tx, err := priceMessenger.Transact(opts, "submitRate")
@@ -1274,13 +1268,13 @@ func (t *Task) submitBasePrice() error {
 		}
 
 		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, t.log)
+		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 		if err != nil {
 			return err
 		}
 
 		// Log
-		t.log.Printlnf("Successfully submitted Base price for block %d.", blockNumber)
+		logger.Printlnf("Successfully submitted Base price for block %d.", blockNumber)
 
 	}
 
@@ -1401,11 +1395,11 @@ func (t *Task) submitScrollPrice() error {
 		}
 
 		// Set the gas settings
-		if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+		if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 			return err
 		}
 
-		t.log.Println("Submitting rate to Scroll...")
+		logger.Println("Submitting rate to Scroll...")
 
 		// Submit rates
 		tx, err := priceMessenger.Transact(opts, "submitRate", l2GasLimit)
@@ -1414,13 +1408,13 @@ func (t *Task) submitScrollPrice() error {
 		}
 
 		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, t.log)
+		err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 		if err != nil {
 			return err
 		}
 
 		// Log
-		t.log.Printlnf("Successfully submitted Scroll price for block %d.", blockNumber)
+		logger.Printlnf("Successfully submitted Scroll price for block %d.", blockNumber)
 
 	}
 

@@ -39,8 +39,6 @@ import (
 // Submit rewards Merkle Tree task
 type Task struct {
 	c                *cli.Command
-	log              *log.ColorLogger
-	errLog           *log.ColorLogger
 	gas              rpgas.Policy
 	running          task.Guard
 	generationPrefix string
@@ -54,24 +52,20 @@ var _ task.Task = (*Task)(nil)
 
 // Create submit rewards Merkle Tree task
 const submitRewardsTreeColor = color.FgHiCyan
+
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(submitRewardsTreeColor)
+
 const errorColor = color.FgRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(submitRewardsTreeColor)
-	errorLogger := log.NewColorLogger(errorColor)
+var errLogger = log.NewColorLogger(errorColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services:         s,
 		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
 		c:                c,
-		log:              &logger,
-		errLog:           &errorLogger,
 		gas:              utils.WatchtowerGas{Cfg: s.Cfg},
 		generationPrefix: "[Merkle Tree]",
 		m:                state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger),
@@ -117,7 +111,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Println("Checking for rewards checkpoint...")
+	logger.Println("Checking for rewards checkpoint...")
 
 	// Check if a rewards interval has passed and needs to be calculated
 	startTime := state.NetworkDetails.IntervalStart
@@ -132,7 +126,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		if err != nil {
 			return fmt.Errorf("start time is zero, but error getting Rocket Pool deployment block: %w", err)
 		}
-		t.log.Printlnf("NOTE: rewards pool interval start time is 0, using the inflation interval start time according to the RPL token (%s)", startTime.String())
+		logger.Printlnf("NOTE: rewards pool interval start time is 0, using the inflation interval start time according to the RPL token (%s)", startTime.String())
 	}
 
 	// Calculate the end time, which is the number of intervals that have gone by since the current one's start
@@ -167,7 +161,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Check if rewards generation is already running
 	if t.running.Running() {
-		t.log.Println("Tree generation is already running in the background.")
+		logger.Println("Tree generation is already running in the background.")
 		return nil
 	}
 
@@ -178,7 +172,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Check if we can reuse an existing file for this interval
 	if t.isExistingRewardsFileValid(rewardsTreePathJSON, uint64(intervalsPassed)) {
 		if !nodeTrusted {
-			t.log.Printlnf("Merkle rewards tree for interval %d already exists at %s.", currentIndex, rewardsTreePathJSON)
+			logger.Printlnf("Merkle rewards tree for interval %d already exists at %s.", currentIndex, rewardsTreePathJSON)
 			return nil
 		}
 
@@ -191,7 +185,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return nil
 		}
 
-		t.log.Printlnf("Merkle rewards tree for interval %d already exists at %s, attempting to resubmit...", currentIndex, rewardsTreePathJSON)
+		logger.Printlnf("Merkle rewards tree for interval %d already exists at %s, attempting to resubmit...", currentIndex, rewardsTreePathJSON)
 
 		// Deserialize the file
 		localRewardsFile, err := rprewards.ReadLocalRewardsFile(rewardsTreePathJSON)
@@ -213,7 +207,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return fmt.Errorf("Error submitting rewards snapshot: %w", err)
 		}
 		if submitted {
-			t.log.Printlnf("Successfully submitted rewards snapshot for interval %d.", currentIndex)
+			logger.Printlnf("Successfully submitted rewards snapshot for interval %d.", currentIndex)
 		}
 		return nil
 	}
@@ -227,14 +221,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 func (t *Task) handleError(err error) {
-	t.errLog.Println(fmt.Errorf("%s %w", t.generationPrefix, err))
-	t.errLog.Println("*** Rewards tree generation failed. ***")
+	errLogger.Println(fmt.Errorf("%s %w", t.generationPrefix, err))
+	errLogger.Println("*** Rewards tree generation failed. ***")
 	t.running.Done()
 }
 
 // Print a message from the tree generation goroutine
 func (t *Task) printMessage(message string) {
-	t.log.Printlnf("%s %s", t.generationPrefix, message)
+	logger.Printlnf("%s %s", t.generationPrefix, message)
 }
 
 // Checks to see if an existing rewards file is still valid
@@ -248,14 +242,14 @@ func (t *Task) isExistingRewardsFileValid(rewardsTreePath string, intervalsPasse
 	// The file already exists, attempt to read it
 	localRewardsFile, err := rprewards.ReadLocalRewardsFile(rewardsTreePath)
 	if err != nil {
-		t.log.Printlnf("WARNING: failed to read %s: %s\nRegenerating file...\n", rewardsTreePath, err.Error())
+		logger.Printlnf("WARNING: failed to read %s: %s\nRegenerating file...\n", rewardsTreePath, err.Error())
 		return false
 	}
 
 	// Compare the number of intervals in it with the current number of intervals
 	proofWrapper := localRewardsFile.Impl()
 	if proofWrapper.GetIntervalsPassed() != intervalsPassed {
-		t.log.Printlnf("Existing file for interval %d had %d intervals passed but %d have passed now, regenerating file...\n",
+		logger.Printlnf("Existing file for interval %d had %d intervals passed but %d have passed now, regenerating file...\n",
 			proofWrapper.GetIndex(),
 			proofWrapper.GetIntervalsPassed(),
 			intervalsPassed,
@@ -301,12 +295,12 @@ func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.
 
 	// Log
 	if uint64(intervalsPassed) > 1 {
-		t.log.Printlnf("WARNING: %d intervals have passed since the last rewards checkpoint was submitted! Rolling them into one...", uint64(intervalsPassed))
+		logger.Printlnf("WARNING: %d intervals have passed since the last rewards checkpoint was submitted! Rolling them into one...", uint64(intervalsPassed))
 	}
-	t.log.Printlnf("Rewards checkpoint has passed, starting Merkle tree generation for interval %d in the background.\n%s Snapshot Beacon block = %d, EL block = %d, running from %s to %s", currentIndex, t.generationPrefix, snapshotBeaconBlock, elBlockIndex, startTime, endTime)
+	logger.Printlnf("Rewards checkpoint has passed, starting Merkle tree generation for interval %d in the background.\n%s Snapshot Beacon block = %d, EL block = %d, running from %s to %s", currentIndex, t.generationPrefix, snapshotBeaconBlock, elBlockIndex, startTime, endTime)
 
 	// Create a new state gen manager
-	mgr := state.NewNetworkStateManager(rp, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, t.log)
+	mgr := state.NewNetworkStateManager(rp, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
 
 	// Create a new state for the target block
 	state, err := mgr.GetStateForSlot(snapshotBeaconBlock)
@@ -315,7 +309,7 @@ func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.
 	}
 
 	// Generate the rewards file
-	treegen, err := rprewards.NewTreeGenerator(t.log, t.generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, currentIndex, startTime, endTime, snapshotEnd, snapshotElBlockHeader, uint64(intervalsPassed))
+	treegen, err := rprewards.NewTreeGenerator(&logger, t.generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, currentIndex, startTime, endTime, snapshotEnd, snapshotElBlockHeader, uint64(intervalsPassed))
 	if err != nil {
 		return fmt.Errorf("Error creating Merkle tree generator: %w", err)
 	}
@@ -400,10 +394,10 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	// Skip submission if the period has already reached consensus.
 	currentRewardIndex, err := t.RP.GetRewardIndex(nil)
 	if err != nil {
-		t.log.Printlnf("Could not get current reward index: %s.", err.Error())
-		t.log.Printlnf("Proceeding with submission.")
+		logger.Printlnf("Could not get current reward index: %s.", err.Error())
+		logger.Printlnf("Proceeding with submission.")
 	} else if index.Cmp(currentRewardIndex) < 0 {
-		t.log.Printlnf("Rewards period %s has already reached consensus (current index is %s), skipping submission.", index.String(), currentRewardIndex.String())
+		logger.Printlnf("Rewards period %s has already reached consensus (current index is %s), skipping submission.", index.String(), currentRewardIndex.String())
 		return false, nil
 	}
 
@@ -414,7 +408,7 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -426,7 +420,7 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return false, err
 	}
@@ -478,7 +472,7 @@ func (t *Task) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex)
 
 		// If the block was missing, try the previous one
 		if !exists {
-			t.log.Printlnf("Slot %d was missing, trying the previous one...", targetSlot)
+			logger.Printlnf("Slot %d was missing, trying the previous one...", targetSlot)
 			targetSlot--
 			continue
 		}
@@ -489,7 +483,7 @@ func (t *Task) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex)
 			return nil, err
 		}
 		if !hasElBlock {
-			t.log.Printlnf("Slot %d has no execution block, trying the previous one...", targetSlot)
+			logger.Printlnf("Slot %d has no execution block, trying the previous one...", targetSlot)
 			targetSlot--
 			continue
 		}

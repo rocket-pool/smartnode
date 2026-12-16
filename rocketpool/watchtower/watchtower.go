@@ -353,8 +353,12 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 	}
 
 	// Initialize tasks
+	s, err := task.LoadServices(c)
+	if err != nil {
+		return nil, err
+	}
 	for _, t := range d.tasks {
-		if err := t.Init(c); err != nil {
+		if err := t.Init(c, s); err != nil {
 			return nil, err
 		}
 	}

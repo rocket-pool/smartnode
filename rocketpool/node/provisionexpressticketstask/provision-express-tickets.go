@@ -21,7 +21,6 @@ import (
 // Provision Express Tickets task
 type Task struct {
 	c        *cli.Command
-	log      log.ColorLogger
 	d        *client.Client
 	gas      rpgas.Policy
 	disabled bool
@@ -35,14 +34,10 @@ var _ task.Task = (*Task)(nil)
 // Create provision express tickets task
 const provisionExpressTicketsColor = color.FgMagenta
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(provisionExpressTicketsColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(provisionExpressTicketsColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -59,7 +54,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		d:        d,
 		gas:      gas,
 		disabled: disabled,
@@ -75,7 +69,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Println("Checking for express tickets to provision...")
+	logger.Println("Checking for express tickets to provision...")
 
 	// Get node account
 	nodeAccount, err := t.Wallet.GetNodeAccount()
@@ -115,7 +109,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) provisionExpress(nodeAddress common.Address) error {
 
 	// Log
-	t.log.Printlnf("Provisioning express tickets for %s...", nodeAddress.Hex())
+	logger.Printlnf("Provisioning express tickets for %s...", nodeAddress.Hex())
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -129,7 +123,7 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -140,13 +134,13 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully provisioned express tickets for node address %s.", nodeAddress.Hex())
+	logger.Printlnf("Successfully provisioned express tickets for node address %s.", nodeAddress.Hex())
 
 	// Return
 	return nil

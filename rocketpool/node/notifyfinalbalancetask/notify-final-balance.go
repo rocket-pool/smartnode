@@ -31,7 +31,6 @@ type finalBalanceCandidate struct {
 // Notify final balance task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	d   *client.Client
 	gas rpgas.Policy
 
@@ -44,14 +43,10 @@ var _ task.Task = (*Task)(nil)
 // Create notify final balance task
 const notifyFinalBalanceColor = color.FgHiMagenta
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(notifyFinalBalanceColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(notifyFinalBalanceColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -62,7 +57,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		d:        d,
 		gas:      gas,
 	}
@@ -72,7 +66,7 @@ func (t *Task) Init(c *cli.Command) error {
 // Notify Final Balance
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking if there are megapool validators with a final balance withdrawn...")
+	logger.Println("Checking if there are megapool validators with a final balance withdrawn...")
 
 	// Get node account
 	nodeAccount, err := t.Wallet.GetNodeAccount()
@@ -101,7 +95,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	for _, pubkey := range pubkeys {
 		validatorInfo, exists := state.GetMegapoolValidatorInfo(megapoolAddress, pubkey)
 		if !exists {
-			t.log.Printlnf("Validator %s not found in the megapool validator info map", pubkey.String())
+			logger.Printlnf("Validator %s not found in the megapool validator info map", pubkey.String())
 			continue
 		}
 		if !validatorInfo.ValidatorInfo.Staked {
@@ -136,14 +130,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	for _, candidate := range candidates {
 		status := statuses[candidate.pubkey]
 		if !beacon.HasFinalBalanceWithdrawal(status) {
-			t.log.Printlnf("Validator id %d is not ready for a final balance proof at beacon head (epoch %d): %s. Will retry on next cycle.", candidate.id, head.Epoch, finalBalancePendingReason(status, head.Epoch))
+			logger.Printlnf("Validator id %d is not ready for a final balance proof at beacon head (epoch %d): %s. Will retry on next cycle.", candidate.id, head.Epoch, finalBalancePendingReason(status, head.Epoch))
 			continue
 		}
 
-		t.log.Printlnf("The validator id %d needs a final balance proof", candidate.id)
+		logger.Printlnf("The validator id %d needs a final balance proof", candidate.id)
 		err := t.createFinalBalanceProof(t.RP, mp, state, candidate.id, status)
 		if err != nil {
-			t.log.Printlnf("Error creating final balance proof for validator %d: %s", candidate.id, err)
+			logger.Printlnf("Error creating final balance proof for validator %d: %s", candidate.id, err)
 		}
 	}
 
@@ -160,7 +154,7 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 		return err
 	}
 
-	t.log.Printlnf("Crafting a final balance proof.")
+	logger.Printlnf("Crafting a final balance proof.")
 
 	validatorIndex, err := strconv.ParseUint(validatorDetails.Index, 10, 64)
 	if err != nil {
@@ -178,16 +172,16 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 		return fmt.Errorf("error getting withdrawal proof for validator 0x%s (index: %d): %w", validatorDetails.Pubkey.String(), validatorIndex, err)
 	}
 
-	t.log.Printlnf("The validator final balance proof has been successfully created.")
+	logger.Printlnf("The validator final balance proof has been successfully created.")
 
 	// Get the gas limit
 	gasLimits, err := services.EstimateMegapoolNotifyFinalBalanceGas(rp, mp.GetAddress(), validatorId, proof, opts)
 	if err != nil {
-		t.log.Printlnf("Could not estimate the gas required to notify final balance on megapool validator %d: %s", validatorId, err)
+		logger.Printlnf("Could not estimate the gas required to notify final balance on megapool validator %d: %s", validatorId, err)
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -198,13 +192,13 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully notified validator %d final balance.", validatorId)
+	logger.Printlnf("Successfully notified validator %d final balance.", validatorId)
 
 	// Return
 	return nil

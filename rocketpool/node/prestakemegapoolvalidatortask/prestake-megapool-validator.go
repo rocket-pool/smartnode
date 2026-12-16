@@ -27,7 +27,6 @@ import (
 // Prestake megapool validator task
 type Task struct {
 	c                   *cli.Command
-	log                 log.ColorLogger
 	d                   *client.Client
 	gas                 rpgas.Policy
 	autoAssignmentDelay uint16
@@ -41,14 +40,10 @@ var _ task.Task = (*Task)(nil)
 // Create prestake megapool validator task
 const prestakeMegapoolValidatorColor = color.FgHiGreen
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(prestakeMegapoolValidatorColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(prestakeMegapoolValidatorColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -61,7 +56,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services:            s,
 		c:                   c,
-		log:                 logger,
 		d:                   d,
 		gas:                 gas,
 		autoAssignmentDelay: autoAssignmentDelay,
@@ -72,7 +66,7 @@ func (t *Task) Init(c *cli.Command) error {
 // Prestake megapool validator
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking for megapool validators to pre-stake...")
+	logger.Println("Checking for megapool validators to pre-stake...")
 
 	// Get node account
 	nodeAccount, err := t.Wallet.GetNodeAccount()
@@ -107,7 +101,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Printlnf("The next validator to be assigned belongs to this node's megapool")
+	logger.Printlnf("The next validator to be assigned belongs to this node's megapool")
 
 	// Check when the last assignment happened and wait autoAssignmentDelay hours
 	// Get the head moved block
@@ -119,19 +113,19 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	remainingTime := time.Until(lastAssignment.Add(time.Duration(t.autoAssignmentDelay) * time.Hour))
 	if remainingTime < 0 {
-		t.log.Printlnf("%d hours have passed since the last assignment. Trying to assign", t.autoAssignmentDelay)
+		logger.Printlnf("%d hours have passed since the last assignment. Trying to assign", t.autoAssignmentDelay)
 
 		// Check if the assignment is possible
 		if nextAssignment.AssignmentPossible {
 			// Call assign
 			err := t.assignDeposit(nil)
 			if err != nil {
-				t.log.Printlnf("error assigning the deposit: %v", err)
+				logger.Printlnf("error assigning the deposit: %v", err)
 				return err
 			}
 		}
 	} else {
-		t.log.Printlnf("Time left until the automatic stake %s", remainingTime)
+		logger.Printlnf("Time left until the automatic stake %s", remainingTime)
 	}
 
 	// Return
@@ -150,11 +144,11 @@ func (t *Task) assignDeposit(callopts *bind.CallOpts) error {
 	// Get the gas limit
 	gasLimits, err := deposit.EstimateAssignDepositsGas(t.RP, big.NewInt(1), opts)
 	if err != nil {
-		t.log.Printlnf("error estimating assignment %v", err)
+		logger.Printlnf("error estimating assignment %v", err)
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -165,13 +159,13 @@ func (t *Task) assignDeposit(callopts *bind.CallOpts) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Println("Successfully assigned ETH to the next megapool validator.")
+	logger.Println("Successfully assigned ETH to the next megapool validator.")
 
 	// Return
 	return nil

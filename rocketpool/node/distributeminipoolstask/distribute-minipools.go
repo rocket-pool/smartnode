@@ -29,7 +29,6 @@ import (
 // Distribute minipools task
 type Task struct {
 	c                   *cli.Command
-	log                 log.ColorLogger
 	d                   *client.Client
 	gas                 rpgas.Policy
 	distributeThreshold units.Wei
@@ -45,14 +44,10 @@ var _ task.Task = (*Task)(nil)
 // Create distribute minipools task
 const distributeMinipoolsColor = color.FgHiGreen
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(distributeMinipoolsColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(distributeMinipoolsColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -77,7 +72,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services:            s,
 		c:                   c,
-		log:                 logger,
 		d:                   d,
 		gas:                 gas,
 		distributeThreshold: distributeThreshold,
@@ -96,7 +90,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Println("Checking for minipools to distribute...")
+	logger.Println("Checking for minipools to distribute...")
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -119,7 +113,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Printlnf("%d minipool(s) can have their balances distributed...", len(minipools))
+	logger.Printlnf("%d minipool(s) can have their balances distributed...", len(minipools))
 
 	// Distribute minipools
 	successCount := 0
@@ -127,10 +121,10 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		success, err := t.distributeMinipool(mpd, opts)
 		err = alerting.AlertMinipoolBalanceDistributed(t.Cfg, mpd.MinipoolAddress, err == nil)
 		if err != nil {
-			t.log.Printlnf("error alerting minipool balance distributed: %v", err)
+			logger.Printlnf("error alerting minipool balance distributed: %v", err)
 		}
 		if err != nil {
-			t.log.Println(fmt.Errorf("Could not distribute balance of minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
+			logger.Println(fmt.Errorf("Could not distribute balance of minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
 			return err
 		}
 		if success {
@@ -175,7 +169,7 @@ func (t *Task) getDistributableMinipools(nodeAddress common.Address, state *stat
 func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *bind.CallOpts) (bool, error) {
 
 	// Log
-	t.log.Printlnf("Distributing minipool %s (total balance of %.6f ETH)...", mpd.MinipoolAddress.Hex(), mpd.Balance.ToEth())
+	logger.Printlnf("Distributing minipool %s (total balance of %.6f ETH)...", mpd.MinipoolAddress.Hex(), mpd.Balance.ToEth())
 
 	mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, callOpts)
 	if err != nil {
@@ -199,7 +193,7 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -210,13 +204,13 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return false, err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully distributed balance of minipool %s.", mp.GetAddress().Hex())
+	logger.Printlnf("Successfully distributed balance of minipool %s.", mp.GetAddress().Hex())
 
 	// Return
 	return true, nil

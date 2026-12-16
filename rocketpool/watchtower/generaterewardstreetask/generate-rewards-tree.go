@@ -30,8 +30,6 @@ import (
 // Generate rewards Merkle Tree task
 type Task struct {
 	c       *cli.Command
-	log     log.ColorLogger
-	errLog  log.ColorLogger
 	running task.Guard
 
 	task.Services
@@ -42,24 +40,20 @@ var _ task.Task = (*Task)(nil)
 
 // Create generate rewards Merkle Tree task
 const generateRewardsTreeColor = color.FgHiCyan
+
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(generateRewardsTreeColor)
+
 const errorColor = color.FgRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(generateRewardsTreeColor)
-	errorLogger := log.NewColorLogger(errorColor)
+var errLogger = log.NewColorLogger(errorColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      logger,
-		errLog:   errorLogger,
 	}
 
 	return nil
@@ -67,11 +61,11 @@ func (t *Task) Init(c *cli.Command) error {
 
 // Check for generation requests
 func (t *Task) Run(_ *state.NetworkStateIndex) error {
-	t.log.Println("Checking for manual rewards tree generation requests...")
+	logger.Println("Checking for manual rewards tree generation requests...")
 
 	// Check if rewards generation is already running
 	if t.running.Running() {
-		t.log.Println("Tree generation is already running.")
+		logger.Println("Tree generation is already running.")
 		return nil
 	}
 
@@ -79,7 +73,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	requestDir := t.Cfg.Smartnode.GetWatchtowerFolder(true)
 	files, err := os.ReadDir(requestDir)
 	if os.IsNotExist(err) {
-		t.log.Println("Watchtower storage directory doesn't exist, creating...")
+		logger.Println("Watchtower storage directory doesn't exist, creating...")
 		err = os.Mkdir(requestDir, 0755)
 		if err != nil {
 			return fmt.Errorf("Error creating watchtower storage directory: %w", err)
@@ -126,7 +120,7 @@ func (t *Task) generateRewardsTree(index uint64) {
 
 	// Begin generation of the tree
 	generationPrefix := fmt.Sprintf("[Interval %d Tree]", index)
-	t.log.Printlnf("%s Starting generation of Merkle rewards tree for interval %d.", generationPrefix, index)
+	logger.Printlnf("%s Starting generation of Merkle rewards tree for interval %d.", generationPrefix, index)
 
 	// Get previous rewards pool addresses
 	previousRewardsPoolAddresses := t.Cfg.Smartnode.GetPreviousRewardsPoolAddresses()
@@ -139,7 +133,7 @@ func (t *Task) generateRewardsTree(index uint64) {
 		t.handleError(fmt.Errorf("%s Error getting event for interval %d: %w", generationPrefix, index, err))
 		return
 	}
-	t.log.Printlnf("%s Found snapshot event: Beacon block %s, execution block %s", generationPrefix, rewardsEvent.ConsensusBlock.String(), rewardsEvent.ExecutionBlock.String())
+	logger.Printlnf("%s Found snapshot event: Beacon block %s, execution block %s", generationPrefix, rewardsEvent.ConsensusBlock.String(), rewardsEvent.ExecutionBlock.String())
 
 	// Get the EL block
 	elBlockHeader, err := t.EC.HeaderByNumber(context.Background(), rewardsEvent.ExecutionBlock)
@@ -158,15 +152,15 @@ func (t *Task) generateRewardsTree(index uint64) {
 	address, err := client.RocketStorage.GetAddress(opts, crypto.Keccak256Hash([]byte("contract.addressrocketTokenRETH")))
 	if err == nil {
 		// Create the state manager with using the primary or fallback (not necessarily archive) EC
-		stateManager = state.NewNetworkStateManager(client, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &t.log)
+		stateManager = state.NewNetworkStateManager(client, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
 	} else {
 		// Check if an Archive EC is provided, and if using it would potentially resolve the error
 		errMessage := err.Error()
-		t.log.Printlnf("%s Error getting state for block %d: %s", generationPrefix, elBlockHeader.Number.Uint64(), errMessage)
+		logger.Printlnf("%s Error getting state for block %d: %s", generationPrefix, elBlockHeader.Number.Uint64(), errMessage)
 		// The state was missing so fall back to the archive node
 		archiveEcUrl := t.Cfg.Smartnode.ArchiveECUrl.Value.(string)
 		if archiveEcUrl != "" {
-			t.log.Printlnf("%s Primary EC cannot retrieve state for historical block %d, using archive EC [%s]", generationPrefix, elBlockHeader.Number.Uint64(), archiveEcUrl)
+			logger.Printlnf("%s Primary EC cannot retrieve state for historical block %d, using archive EC [%s]", generationPrefix, elBlockHeader.Number.Uint64(), archiveEcUrl)
 			ec, err := services.NewEthClient(archiveEcUrl)
 			if err != nil {
 				t.handleError(fmt.Errorf("Error connecting to archive EC: %w", err))
@@ -193,7 +187,7 @@ func (t *Task) generateRewardsTree(index uint64) {
 			}
 
 			// Create the state manager with the archive EC
-			stateManager = state.NewNetworkStateManager(archiveRP, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &t.log)
+			stateManager = state.NewNetworkStateManager(archiveRP, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
 		} else {
 			// No archive node specified
 			t.handleError(fmt.Errorf("***ERROR*** Primary EC cannot retrieve state for historical block %d and the Archive EC is not specified.", elBlockHeader.Number.Uint64()))
@@ -230,7 +224,7 @@ func (t *Task) generateRewardsTreeImpl(rp *rocketpool.RocketPool, index uint64, 
 
 	// Generate the rewards file
 	start := time.Now()
-	treegen, err := rprewards.NewTreeGenerator(&t.log, generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, index, rewardsEvent.IntervalStartTime, rewardsEvent.IntervalEndTime, snapshotEnd, elBlockHeader, rewardsEvent.IntervalsPassed.Uint64())
+	treegen, err := rprewards.NewTreeGenerator(&logger, generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, index, rewardsEvent.IntervalStartTime, rewardsEvent.IntervalEndTime, snapshotEnd, elBlockHeader, rewardsEvent.IntervalsPassed.Uint64())
 	if err != nil {
 		t.handleError(fmt.Errorf("%s Error creating Merkle tree generator: %w", generationPrefix, err))
 		return
@@ -242,35 +236,35 @@ func (t *Task) generateRewardsTreeImpl(rp *rocketpool.RocketPool, index uint64, 
 	}
 	rewardsFile := treeResult.RewardsFile
 	for address, network := range treeResult.InvalidNetworkNodes {
-		t.log.Printlnf("%s WARNING: Node %s has invalid network %d assigned! Using 0 (mainnet) instead.", generationPrefix, address.Hex(), network)
+		logger.Printlnf("%s WARNING: Node %s has invalid network %d assigned! Using 0 (mainnet) instead.", generationPrefix, address.Hex(), network)
 	}
-	t.log.Printlnf("%s Finished in %s", generationPrefix, time.Since(start).String())
+	logger.Printlnf("%s Finished in %s", generationPrefix, time.Since(start).String())
 
 	// Validate the Merkle root
 	root := rewardsFile.GetMerkleRoot()
 	if root != rewardsEvent.MerkleRoot.Hex() {
-		t.log.Printlnf("%s WARNING: your Merkle tree had a root of %s, but the canonical Merkle tree's root was %s. This file will not be usable for claiming rewards.", generationPrefix, root, rewardsEvent.MerkleRoot.Hex())
+		logger.Printlnf("%s WARNING: your Merkle tree had a root of %s, but the canonical Merkle tree's root was %s. This file will not be usable for claiming rewards.", generationPrefix, root, rewardsEvent.MerkleRoot.Hex())
 	} else {
-		t.log.Printlnf("%s Your Merkle tree's root of %s matches the canonical root! You will be able to use this file for claiming rewards.", generationPrefix, root)
+		logger.Printlnf("%s Your Merkle tree's root of %s matches the canonical root! You will be able to use this file for claiming rewards.", generationPrefix, root)
 	}
 
 	rewardsFile.SetMinipoolPerformanceFileCID("---")
 
 	// Save the files
-	t.log.Printlnf("%s Saving JSON files...", generationPrefix)
+	logger.Printlnf("%s Saving JSON files...", generationPrefix)
 	_, _, err = treegen.SaveFiles(treeResult, false)
 	if err != nil {
 		t.handleError(fmt.Errorf("%s failed to save rewards artifacts: %w", generationPrefix, err))
 		return
 	}
 
-	t.log.Printlnf("%s Merkle tree generation complete!", generationPrefix)
+	logger.Printlnf("%s Merkle tree generation complete!", generationPrefix)
 	t.running.Done()
 
 }
 
 func (t *Task) handleError(err error) {
-	t.errLog.Println(err)
-	t.errLog.Println("*** Rewards tree generation failed. ***")
+	errLogger.Println(err)
+	errLogger.Println("*** Rewards tree generation failed. ***")
 	t.running.Done()
 }

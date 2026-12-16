@@ -22,7 +22,6 @@ import (
 // Respond to challenges task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	gas rpgas.Policy
 
 	task.Services
@@ -34,20 +33,15 @@ var _ task.Task = (*Task)(nil)
 // Create respond to challenges task
 const respondChallengesColor = color.FgWhite
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(respondChallengesColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(respondChallengesColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      logger,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
@@ -68,7 +62,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Println("Checking for challenges to respond to...")
+	logger.Println("Checking for challenges to respond to...")
 
 	// Check for active challenges
 	isChallenged, err := trustednode.GetMemberIsChallenged(t.RP, nodeAccount.Address, nil)
@@ -80,7 +74,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Printlnf("Node %s has an active challenge against it, responding...", nodeAccount.Address.Hex())
+	logger.Printlnf("Node %s has an active challenge against it, responding...", nodeAccount.Address.Hex())
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -95,7 +89,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -106,13 +100,13 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log & return
-	t.log.Printlnf("Successfully responded to challenge against node %s.", nodeAccount.Address.Hex())
+	logger.Printlnf("Successfully responded to challenge against node %s.", nodeAccount.Address.Hex())
 	return nil
 
 }

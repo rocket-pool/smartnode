@@ -23,7 +23,6 @@ import (
 // Finalize PDAO proposals task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	gas rpgas.Policy
 
 	task.Services
@@ -35,20 +34,15 @@ var _ task.Task = (*Task)(nil)
 // Create finalize PDAO proposals task
 const finalizePdaoProposalsColor = color.FgMagenta
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(finalizePdaoProposalsColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(finalizePdaoProposalsColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      logger,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
@@ -62,7 +56,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return err
 	}
 	// Log
-	t.log.Println("Checking for vetoable proposals to finalize...")
+	logger.Println("Checking for vetoable proposals to finalize...")
 
 	// Get timed out minipools
 	propIDs := t.getFinalizableProposals(state)
@@ -71,12 +65,12 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	t.log.Printlnf("%d proposal(s) have been vetoed and will be finalized...", len(propIDs))
+	logger.Printlnf("%d proposal(s) have been vetoed and will be finalized...", len(propIDs))
 
 	// Finalize proposals
 	for _, propID := range propIDs {
 		if err := t.finalizeProposal(propID); err != nil {
-			t.log.Println(fmt.Errorf("Could not finalize proposal %d: %w", propID, err))
+			logger.Println(fmt.Errorf("Could not finalize proposal %d: %w", propID, err))
 		}
 	}
 
@@ -99,7 +93,7 @@ func (t *Task) getFinalizableProposals(state *state.NetworkStateIndex) []uint64 
 func (t *Task) finalizeProposal(propID uint64) error {
 
 	// Log
-	t.log.Printlnf("Finalizing proposal %d...", propID)
+	logger.Printlnf("Finalizing proposal %d...", propID)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -114,7 +108,7 @@ func (t *Task) finalizeProposal(propID uint64) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -125,13 +119,13 @@ func (t *Task) finalizeProposal(propID uint64) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully finalized proposal %d.", propID)
+	logger.Printlnf("Successfully finalized proposal %d.", propID)
 
 	// Return
 	return nil

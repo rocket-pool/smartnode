@@ -62,8 +62,6 @@ type withdrawalFinder interface {
 // Submit network balances task
 type Task struct {
 	c       *cli.Command
-	log     *log.ColorLogger
-	errLog  *log.ColorLogger
 	gas     rpgas.Policy
 	storage storageGetter
 	running task.Guard
@@ -159,24 +157,20 @@ type megapoolBalanceDetail struct {
 
 // Create submit network balances task
 const submitNetworkBalancesColor = color.FgYellow
+
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(submitNetworkBalancesColor)
+
 const errorColor = color.FgRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(submitNetworkBalancesColor)
-	errorLogger := log.NewColorLogger(errorColor)
+var errLogger = log.NewColorLogger(errorColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      &logger,
-		errLog:   &errorLogger,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 		storage:  s.RP.RocketStorage,
 	}
@@ -215,7 +209,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	eth2Config := state.BeaconConfig
 
 	// Log
-	t.log.Println("Checking for network balance checkpoint...")
+	logger.Println("Checking for network balance checkpoint...")
 	slotNumber, targetSlotTime, targetBlockHeader, validTarget, err := utils.FindNextSubmissionTarget(t.RP, eth2Config, t.BC, t.EC, lastSubmissionBlock, referenceTimestamp, submissionIntervalInSeconds)
 	if err != nil {
 		return err
@@ -224,32 +218,32 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	if !validTarget {
 		if targetBlockNumber == lastSubmissionBlock {
 			// No submission needed: Already submitted for this block
-			t.log.Println("Balances have already been submitted for this block")
+			logger.Println("Balances have already been submitted for this block")
 		}
 		if targetBlockNumber < lastSubmissionBlock {
-			t.log.Printlnf("Target block %d is behind last submission block %d", targetBlockNumber, lastSubmissionBlock)
+			logger.Printlnf("Target block %d is behind last submission block %d", targetBlockNumber, lastSubmissionBlock)
 		}
 		return nil
 	}
 
 	if targetBlockNumber > state.ElBlockNumber {
 		// No submission needed: Target block in the future
-		t.log.Println("Not enough time has passed for the next balances submission")
+		logger.Println("Not enough time has passed for the next balances submission")
 		return nil
 	}
 
 	// Check if the process is already running
 	if !t.running.TryStart() {
-		t.log.Println("Balance report is already running in the background.")
+		logger.Println("Balance report is already running in the background.")
 		return nil
 	}
 
 	go func() {
 		logPrefix := "[Balance Report]"
-		t.log.Printlnf("%s Starting balance report in a separate thread.", logPrefix)
+		logger.Printlnf("%s Starting balance report in a separate thread.", logPrefix)
 
 		// Log
-		t.log.Printlnf("Calculating network balances for block %d...", targetBlockNumber)
+		logger.Printlnf("Calculating network balances for block %d...", targetBlockNumber)
 
 		// Get network balances at block
 		balances, err := t.getNetworkBalances(targetBlockHeader, big.NewInt(int64(targetBlockNumber)), slotNumber, targetSlotTime)
@@ -259,19 +253,19 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Log
-		t.log.Printlnf("Deposit pool balance: %.12f", units.NewWei(balances.DepositPool).ToEth())
-		t.log.Printlnf("Node credit balance: %.12f", units.NewWei(balances.NodeCreditBalance).ToEth())
-		t.log.Printlnf("Total minipool user balance: %.12f", units.NewWei(balances.MinipoolsTotal).ToEth())
-		t.log.Printlnf("Staking minipool user balance: %.12f", units.NewWei(balances.MinipoolsStaking).ToEth())
-		t.log.Printlnf("Fee distributor user balance: %.12f", units.NewWei(balances.DistributorShareTotal).ToEth())
-		t.log.Printlnf("Total megapool user balance: %.12f", units.NewWei(balances.MegapoolsUserShareTotal).ToEth())
-		t.log.Printlnf("Staking megapool user balance: %.12f", units.NewWei(balances.MegapoolStaking).ToEth())
-		t.log.Printlnf("Smoothing pool user balance: %.12f", units.NewWei(balances.SmoothingPoolShare).ToEth())
-		t.log.Printlnf("rETH contract balance: %.12f", units.NewWei(balances.RETHContract).ToEth())
-		t.log.Printlnf("rETH token supply: %.12f", units.NewWei(balances.RETHSupply).ToEth())
+		logger.Printlnf("Deposit pool balance: %.12f", units.NewWei(balances.DepositPool).ToEth())
+		logger.Printlnf("Node credit balance: %.12f", units.NewWei(balances.NodeCreditBalance).ToEth())
+		logger.Printlnf("Total minipool user balance: %.12f", units.NewWei(balances.MinipoolsTotal).ToEth())
+		logger.Printlnf("Staking minipool user balance: %.12f", units.NewWei(balances.MinipoolsStaking).ToEth())
+		logger.Printlnf("Fee distributor user balance: %.12f", units.NewWei(balances.DistributorShareTotal).ToEth())
+		logger.Printlnf("Total megapool user balance: %.12f", units.NewWei(balances.MegapoolsUserShareTotal).ToEth())
+		logger.Printlnf("Staking megapool user balance: %.12f", units.NewWei(balances.MegapoolStaking).ToEth())
+		logger.Printlnf("Smoothing pool user balance: %.12f", units.NewWei(balances.SmoothingPoolShare).ToEth())
+		logger.Printlnf("rETH contract balance: %.12f", units.NewWei(balances.RETHContract).ToEth())
+		logger.Printlnf("rETH token supply: %.12f", units.NewWei(balances.RETHSupply).ToEth())
 
 		var maxRethDelta units.Wei
-		t.log.Printlnf("Checking if total ETH needs to be limited due to max Reth ratio delta...")
+		logger.Printlnf("Checking if total ETH needs to be limited due to max Reth ratio delta...")
 		// Fetch the max Reth delta
 		maxRethDelta, err = protocol.GetMaxRethDelta(t.RP, nil)
 		if err != nil {
@@ -281,7 +275,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		balances.calculateTotalEthAndRethRate(maxRethDelta, lastSubmissionRate)
 
 		if balances.OriginalTotalBalanceWei.Cmp(balances.ClampedTotalBalanceWei) != 0 {
-			t.log.Printlnf("Total ETH submission needs to be limited due to max Reth ratio delta: %.6f -> %.6f", units.NewWei(balances.OriginalTotalBalanceWei).ToEth(), units.NewWei(balances.ClampedTotalBalanceWei).ToEth())
+			logger.Printlnf("Total ETH submission needs to be limited due to max Reth ratio delta: %.6f -> %.6f", units.NewWei(balances.OriginalTotalBalanceWei).ToEth(), units.NewWei(balances.ClampedTotalBalanceWei).ToEth())
 		}
 		// The staked balance cannot be greater than the total ETH balance
 		if balances.ClampedTotalBalanceWei.Cmp(balances.TotalStaking) < 0 {
@@ -307,7 +301,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return
 		}
 		if hasSubmitted {
-			t.log.Printlnf("Have previously submitted out-of-date balances for block %d, trying again...", targetBlockNumber)
+			logger.Printlnf("Have previously submitted out-of-date balances for block %d, trying again...", targetBlockNumber)
 		}
 
 		// Submit balances
@@ -317,7 +311,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Log and return
-		t.log.Printlnf("%s Balance report complete.", logPrefix)
+		logger.Printlnf("%s Balance report complete.", logPrefix)
 		t.running.Done()
 	}()
 	// Return
@@ -356,8 +350,8 @@ func (b *networkBalances) applyMaxRethDelta(maxRethDelta *big.Int, lastSubmissio
 }
 
 func (t *Task) handleError(err error) {
-	t.errLog.Println(err)
-	t.errLog.Println("*** Balance report failed. ***")
+	errLogger.Println(err)
+	errLogger.Println("*** Balance report failed. ***")
 	t.running.Done()
 }
 
@@ -402,7 +396,7 @@ func (t *Task) hasSubmittedSpecificBlockBalances(nodeAddress common.Address, blo
 
 // Prints a message to the log
 func (t *Task) printMessage(message string) {
-	t.log.Println(message)
+	logger.Println(message)
 }
 
 // Get the network balances at a specific block
@@ -415,7 +409,7 @@ func (t *Task) getNetworkBalances(elBlockHeader *types.Header, elBlock *big.Int,
 	}
 
 	// Create a new state gen manager
-	mgr := state.NewNetworkStateManager(client, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, t.log)
+	mgr := state.NewNetworkStateManager(client, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
 
 	// Create a new state for the target block
 	ns, err := mgr.GetStateForSlot(beaconBlock)
@@ -424,7 +418,7 @@ func (t *Task) getNetworkBalances(elBlockHeader *types.Header, elBlock *big.Int,
 	}
 
 	rewardCalc := &liveRewardSplitCalculator{rp: client}
-	spCalc := &liveSmoothingPoolCalculator{log: t.log, cfg: t.Cfg, bc: t.BC, client: client}
+	spCalc := &liveSmoothingPoolCalculator{log: &logger, cfg: t.Cfg, bc: t.BC, client: client}
 	elc, err := services.GetEthClient(t.c)
 	if err != nil {
 		return networkBalances{}, err
@@ -744,7 +738,7 @@ func (b *networkBalances) calculateTotalEthAndRethRate(maxRethDelta units.Wei, l
 func (t *Task) submitBalances(balances networkBalances) error {
 
 	// Log
-	t.log.Printlnf("Submitting network balances for block %d...", balances.Block)
+	logger.Printlnf("Submitting network balances for block %d...", balances.Block)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -762,14 +756,14 @@ func (t *Task) submitBalances(balances networkBalances) error {
 				Estimated: utils.BalanceSubmissionForcedGas,
 				Safe:      utils.BalanceSubmissionForcedGas,
 			}
-			t.log.Println("Network balance consensus has already been reached but submitting anyway for the health check.")
+			logger.Println("Network balance consensus has already been reached but submitting anyway for the health check.")
 		} else {
 			return fmt.Errorf("Could not estimate the gas required to submit network balances: %w", err)
 		}
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 	var hash common.Hash
@@ -780,13 +774,13 @@ func (t *Task) submitBalances(balances networkBalances) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return fmt.Errorf("error waiting for transaction: %w", err)
 	}
 
 	// Log
-	t.log.Printlnf("Successfully submitted network balances for block %d.", balances.Block)
+	logger.Printlnf("Successfully submitted network balances for block %d.", balances.Block)
 
 	// Return
 	return nil

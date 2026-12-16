@@ -27,7 +27,6 @@ import (
 // Notify validator exit task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	d   *client.Client
 	gas rpgas.Policy
 
@@ -40,14 +39,10 @@ var _ task.Task = (*Task)(nil)
 // Create notify validator exit task
 const notifyValidatorExitColor = color.FgHiYellow
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(notifyValidatorExitColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(notifyValidatorExitColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -58,7 +53,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		d:        d,
 		gas:      gas,
 	}
@@ -68,7 +62,7 @@ func (t *Task) Init(c *cli.Command) error {
 // Prestake megapool validator
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking if there are megapool validators exiting...")
+	logger.Println("Checking if there are megapool validators exiting...")
 
 	// Get node account
 	nodeAccount, err := t.Wallet.GetNodeAccount()
@@ -102,14 +96,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			if infoExists && !info.ValidatorInfo.Staked {
 				continue
 			}
-			t.log.Printlnf("Validator %s not found in the megapool validator details map", pubkey.String())
+			logger.Printlnf("Validator %s not found in the megapool validator details map", pubkey.String())
 			continue
 		}
 
 		validatorInfo, exists := state.GetMegapoolValidatorInfo(megapoolAddress, pubkey)
 		if !exists {
 			// Log
-			t.log.Printlnf("Validator %s not found in the megapool validator info map", pubkey.String())
+			logger.Printlnf("Validator %s not found in the megapool validator info map", pubkey.String())
 			continue
 		}
 
@@ -133,25 +127,25 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		pubkey := types.ValidatorPubkey(validatorDetails.Pubkey)
 
 		// Log
-		t.log.Printlnf("The validator id %d needs an exit proof", validatorId)
+		logger.Printlnf("The validator id %d needs an exit proof", validatorId)
 
 		// Check the exit is visible on the selected state before proof generation
 		validatorIndexStr, err := t.BC.GetValidatorIndex(pubkey)
 		if err != nil {
-			t.log.Printlnf("Error getting beacon index for validator id %d: %v", validatorId, err)
+			logger.Printlnf("Error getting beacon index for validator id %d: %v", validatorId, err)
 			continue
 		}
 		validatorIndex, err := strconv.ParseUint(validatorIndexStr, 10, 64)
 		if err != nil {
-			t.log.Printlnf("Error parsing beacon index for validator id %d: %v", validatorId, err)
+			logger.Printlnf("Error parsing beacon index for validator id %d: %v", validatorId, err)
 			continue
 		}
 		if validatorIndex >= uint64(len(proofValidators)) {
-			t.log.Printlnf("Validator id %d (beacon index %d) is not yet included in the selected beacon state. Will retry on next cycle.", validatorId, validatorIndex)
+			logger.Printlnf("Validator id %d (beacon index %d) is not yet included in the selected beacon state. Will retry on next cycle.", validatorId, validatorIndex)
 			continue
 		}
 		if proofValidators[validatorIndex].WithdrawableEpoch >= beacon.FarFutureEpoch {
-			t.log.Printlnf("Validator id %d (beacon index %d) exit is not yet reflected in the selected beacon state (withdrawable_epoch still FAR_FUTURE). Will retry on next cycle.", validatorId, validatorIndex)
+			logger.Printlnf("Validator id %d (beacon index %d) exit is not yet reflected in the selected beacon state (withdrawable_epoch still FAR_FUTURE). Will retry on next cycle.", validatorId, validatorIndex)
 			continue
 		}
 
@@ -159,7 +153,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		err = t.createExitProof(t.RP, beaconState, slotTimestamp, mp, validatorId, pubkey)
 		// dont return if there was an error, just log it so we can continue with the next validator
 		if err != nil {
-			t.log.Printlnf("Error creating exit proof for validator %d: %v", validatorId, err)
+			logger.Printlnf("Error creating exit proof for validator %d: %v", validatorId, err)
 		}
 	}
 	// Return
@@ -175,24 +169,24 @@ func (t *Task) createExitProof(rp *rocketpool.RocketPool, beaconState eth2.Beaco
 		return err
 	}
 
-	t.log.Printlnf("Crafting an exit proof.")
+	logger.Printlnf("Crafting an exit proof.")
 
 	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, validatorPubkey, beaconState)
 	if err != nil {
-		t.log.Printlnf("[ERROR] There was an error during the proof creation process: %v", err)
+		logger.Printlnf("[ERROR] There was an error during the proof creation process: %v", err)
 		return err
 	}
 
-	t.log.Printlnf("The validator exit proof has been successfully created.")
+	logger.Printlnf("The validator exit proof has been successfully created.")
 
 	// Get the gas limit
 	gasLimits, err := services.EstimateMegapoolNotifyExitGas(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
 	if err != nil {
-		t.log.Printlnf("Could not estimate the gas required to notify exit on megapool validator %d: %v", validatorId, err)
+		logger.Printlnf("Could not estimate the gas required to notify exit on megapool validator %d: %v", validatorId, err)
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -203,13 +197,13 @@ func (t *Task) createExitProof(rp *rocketpool.RocketPool, beaconState eth2.Beaco
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully notified validator %d exit.", validatorId)
+	logger.Printlnf("Successfully notified validator %d exit.", validatorId)
 
 	// Return
 	return nil

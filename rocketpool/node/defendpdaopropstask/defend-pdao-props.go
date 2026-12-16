@@ -31,7 +31,6 @@ type defendableProposal struct {
 
 type Task struct {
 	c                *cli.Command
-	log              *log.ColorLogger
 	gas              rpgas.Policy
 	nodeAddress      common.Address
 	propMgr          *proposals.ProposalManager
@@ -48,13 +47,10 @@ var _ task.Task = (*Task)(nil)
 
 const defendPdaoPropsColor = color.FgYellow
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(defendPdaoPropsColor)
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(defendPdaoPropsColor)
+
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
@@ -76,7 +72,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services:         s,
 		c:                c,
-		log:              &logger,
 		gas:              gas.BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety."),
 		nodeAddress:      account.Address,
 		propMgr:          propMgr,
@@ -90,7 +85,7 @@ func (t *Task) Init(c *cli.Command) error {
 // Defend pDAO proposals
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking for Protocol DAO proposal challenges to defend...")
+	logger.Println("Checking for Protocol DAO proposal challenges to defend...")
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -193,7 +188,7 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 			return nil, fmt.Errorf("error checking state of challenge on proposal %d, index %d: %w", propID, index, err)
 		}
 		if state == types.ChallengeState_Challenged {
-			t.log.Printlnf("Proposal %d, index %d has been challenged by %s.", propID, index, event.Challenger.Hex())
+			logger.Printlnf("Proposal %d, index %d has been challenged by %s.", propID, index, event.Challenger.Hex())
 			defendableProposals = append(defendableProposals, defendableProposal{
 				challengeEvent: &event,
 				proposal:       propMap[propID],
@@ -208,7 +203,7 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 func (t *Task) defendProposal(prop defendableProposal) error {
 	propID := prop.proposal.ID
 	challengedIndex := prop.challengeEvent.Index.Uint64()
-	t.log.Printlnf("Responding to challenge against proposal %d, index %d...", propID, challengedIndex)
+	logger.Printlnf("Responding to challenge against proposal %d, index %d...", propID, challengedIndex)
 
 	// Create the response pollard
 	_, pollard, err := t.propMgr.GetArtifactsForChallengeResponse(prop.proposal.TargetBlock, challengedIndex)
@@ -229,7 +224,7 @@ func (t *Task) defendProposal(prop defendableProposal) error {
 	}
 
 	// Set the gas settings; challenge responses ignore the gas threshold
-	if ok, err := t.gas.Apply(opts, gasLimits, t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -240,13 +235,13 @@ func (t *Task) defendProposal(prop defendableProposal) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Println("Successfully responded to challenge.")
+	logger.Println("Successfully responded to challenge.")
 
 	// Return
 	return nil

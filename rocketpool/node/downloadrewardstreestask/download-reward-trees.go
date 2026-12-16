@@ -21,9 +21,8 @@ import (
 
 // Manage download rewards trees task
 type Task struct {
-	c   *cli.Command
-	log log.ColorLogger
-	d   *client.Client
+	c *cli.Command
+	d *client.Client
 
 	task.Services
 	task.Cooldown
@@ -34,14 +33,10 @@ var _ task.Task = (*Task)(nil)
 // Create manage fee recipient task
 const downloadRewardsTreesColor = color.FgGreen
 
-func (d *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(downloadRewardsTreesColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(downloadRewardsTreesColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (d *Task) Init(c *cli.Command, s task.Services) error {
 
 	docker, err := services.GetDocker(c)
 	if err != nil {
@@ -50,7 +45,6 @@ func (d *Task) Init(c *cli.Command) error {
 	*d = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		d:        docker,
 	}
 	return nil
@@ -70,7 +64,7 @@ func (d *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Log
-	d.log.Println("Checking for new rewards tree files to download...")
+	logger.Println("Checking for new rewards tree files to download...")
 
 	// Get node account
 	nodeAccount, err := d.Wallet.GetNodeAccount()
@@ -88,7 +82,7 @@ func (d *Task) Run(state *state.NetworkStateIndex) error {
 		treeFilePath := d.Cfg.Smartnode.GetRewardsTreePath(i, true, config.RewardsExtensionJSON)
 		_, err = os.Stat(treeFilePath)
 		if os.IsNotExist(err) {
-			d.log.Printlnf("You are missing the rewards tree file for interval %d.", i)
+			logger.Printlnf("You are missing the rewards tree file for interval %d.", i)
 			missingIntervals = append(missingIntervals, i)
 		} else if err != nil {
 			return fmt.Errorf("error checking if rewards interval %d file exists: %w", i, err)

@@ -51,7 +51,6 @@ const (
 // Validate prestaked validators task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	gas rpgas.Policy
 
 	task.Services
@@ -63,18 +62,15 @@ var _ task.Task = (*Task)(nil)
 // Create validate prestaked validators task
 const validatePrestakedValidatorsColor = color.FgWhite
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(validatePrestakedValidatorsColor)
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(validatePrestakedValidatorsColor)
+
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 	*t = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		gas:      gas,
 	}
 	return nil
@@ -88,11 +84,11 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
-		t.log.Println("Skipping checks on prestaked megapool validators as the enforcer role is not enabled")
+		logger.Println("Skipping checks on prestaked megapool validators as the enforcer role is not enabled")
 		return nil
 	}
 
-	t.log.Println("Checking prestaked megapool validators...")
+	logger.Println("Checking prestaked megapool validators...")
 
 	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
@@ -131,7 +127,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	invalid = append(invalid, failedInvalid...)
 	if !canChallenge {
 		if len(invalid) > 0 {
-			t.log.Printlnf("%d prestaked validators have invalid signatures. This node cannot challenge until its megapool is deployed.", len(invalid))
+			logger.Printlnf("%d prestaked validators have invalid signatures. This node cannot challenge until its megapool is deployed.", len(invalid))
 		}
 		return nil
 	}
@@ -174,12 +170,12 @@ func (t *Task) challengeInvalid(invalid []megapool.ValidatorPrestakeInfo) error 
 	submitted := 0
 	for _, info := range invalid {
 		if submitted >= maxPrestakeChallengesPerCycle {
-			t.log.Printlnf("%d invalid prestake signatures remain for the next cycle", len(invalid)-submitted)
+			logger.Printlnf("%d invalid prestake signatures remain for the next cycle", len(invalid)-submitted)
 			return nil
 		}
 		sent, err := t.challenge(info)
 		if err != nil {
-			t.log.Printlnf("Error challenging megapool %s validator %d: %v", info.MegapoolAddress.Hex(), info.ValidatorId, err)
+			logger.Printlnf("Error challenging megapool %s validator %d: %v", info.MegapoolAddress.Hex(), info.ValidatorId, err)
 			continue
 		}
 		if !sent {
@@ -200,7 +196,7 @@ func (t *Task) challenge(info megapool.ValidatorPrestakeInfo) (bool, error) {
 		return false, err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -208,10 +204,10 @@ func (t *Task) challenge(info megapool.ValidatorPrestakeInfo) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger); err != nil {
 		return false, err
 	}
-	t.log.Printlnf("Challenged invalid prestake signature for megapool %s validator %d", info.MegapoolAddress.Hex(), info.ValidatorId)
+	logger.Printlnf("Challenged invalid prestake signature for megapool %s validator %d", info.MegapoolAddress.Hex(), info.ValidatorId)
 	return true, nil
 }
 
@@ -236,18 +232,18 @@ func (t *Task) dissolveWrongCredentialDeposits(prestaked []megapool.ValidatorPre
 	if len(matches) < limit {
 		limit = len(matches)
 	} else {
-		t.log.Printlnf("%d pending deposits with invalid withdrawal credentials remain for the next cycle", len(matches)-limit)
+		logger.Printlnf("%d pending deposits with invalid withdrawal credentials remain for the next cycle", len(matches)-limit)
 	}
 	batch := matches[:limit]
 	indices := make([]uint64, len(batch))
 	for i, match := range batch {
 		indices[i] = match.depositIndex
-		t.log.Printlnf("Pending deposit %d for megapool %s validator %d uses invalid withdrawal credentials", match.depositIndex, match.info.MegapoolAddress.Hex(), match.info.ValidatorId)
+		logger.Printlnf("Pending deposit %d for megapool %s validator %d uses invalid withdrawal credentials", match.depositIndex, match.info.MegapoolAddress.Hex(), match.info.ValidatorId)
 	}
 	proofs, slotProof, err := services.PendingDepositProofsFromState(beaconState, indices)
 	if err != nil {
 		if errors.Is(err, generic.ErrPendingDepositProofUnsupported) {
-			t.log.Printlnf("%d prestaked validators have a valid pending deposit to the wrong withdrawal credentials. Dissolving them requires a Gloas beacon state.", len(matches))
+			logger.Printlnf("%d prestaked validators have a valid pending deposit to the wrong withdrawal credentials. Dissolving them requires a Gloas beacon state.", len(matches))
 			return nil
 		}
 		return err
@@ -255,7 +251,7 @@ func (t *Task) dissolveWrongCredentialDeposits(prestaked []megapool.ValidatorPre
 	for i, match := range batch {
 		sent, err := t.dissolvePendingDeposit(match.info, proofs[i], slotProof, slotTimestamp)
 		if err != nil {
-			t.log.Printlnf("Error dissolving megapool %s validator %d: %v", match.info.MegapoolAddress.Hex(), match.info.ValidatorId, err)
+			logger.Printlnf("Error dissolving megapool %s validator %d: %v", match.info.MegapoolAddress.Hex(), match.info.ValidatorId, err)
 			continue
 		}
 		if !sent {
@@ -279,7 +275,7 @@ func (t *Task) dissolvePendingDeposit(info megapool.ValidatorPrestakeInfo, depos
 		return false, err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -287,10 +283,10 @@ func (t *Task) dissolvePendingDeposit(info megapool.ValidatorPrestakeInfo, depos
 	if err != nil {
 		return false, err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger); err != nil {
 		return false, err
 	}
-	t.log.Printlnf("Dissolved megapool %s validator %d for a pending deposit with invalid withdrawal credentials", info.MegapoolAddress.Hex(), info.ValidatorId)
+	logger.Printlnf("Dissolved megapool %s validator %d for a pending deposit with invalid withdrawal credentials", info.MegapoolAddress.Hex(), info.ValidatorId)
 	return true, nil
 }
 
@@ -298,7 +294,7 @@ func (t *Task) readPrestaked(indices []uint64, opts *bind.CallOpts, depositDomai
 	for _, index := range indices {
 		info, err := megapool.GetValidatorPrestakeInfo(t.RP, new(big.Int).SetUint64(index), opts)
 		if err != nil {
-			t.log.Printlnf("Error reading prestake info for global index %d: %v", index, err)
+			logger.Printlnf("Error reading prestake info for global index %d: %v", index, err)
 			continue
 		}
 		if !info.ValidatorInfo.InPrestake {
@@ -308,7 +304,7 @@ func (t *Task) readPrestaked(indices []uint64, opts *bind.CallOpts, depositDomai
 		credentials := services.CalculateMegapoolWithdrawalCredentials(info.MegapoolAddress)
 		valid := prestakeSignatureValid(info.Pubkey, info.Signature, credentials, depositDomain)
 		if classifyPrestake(info, valid) == prestakeInvalidSignature {
-			t.log.Printlnf("Invalid prestake signature for megapool %s validator %d (global index %d)", info.MegapoolAddress.Hex(), info.ValidatorId, index)
+			logger.Printlnf("Invalid prestake signature for megapool %s validator %d (global index %d)", info.MegapoolAddress.Hex(), info.ValidatorId, index)
 			invalid = append(invalid, info)
 		}
 	}
@@ -323,7 +319,7 @@ func (t *Task) upgradeExpiredMegapools(failed []uint64, opts *bind.CallOpts) {
 	for _, index := range failed {
 		address, err := megapoolForValidatorIndex(t.RP, index, opts)
 		if err != nil {
-			t.log.Printlnf("Error reading megapool for global index %d: %v", index, err)
+			logger.Printlnf("Error reading megapool for global index %d: %v", index, err)
 			continue
 		}
 		if _, ok := seen[address]; ok {
@@ -332,7 +328,7 @@ func (t *Task) upgradeExpiredMegapools(failed []uint64, opts *bind.CallOpts) {
 		seen[address] = struct{}{}
 		ready, err := t.upgradeExpiredDelegate(address)
 		if err != nil {
-			t.log.Printlnf("Error upgrading megapool %s delegate: %v", address.Hex(), err)
+			logger.Printlnf("Error upgrading megapool %s delegate: %v", address.Hex(), err)
 			continue
 		}
 		if !ready {
@@ -362,7 +358,7 @@ func (t *Task) upgradeExpiredDelegate(megapoolAddress common.Address) (bool, err
 		return true, nil
 	}
 
-	t.log.Printlnf("Megapool %s delegate has expired. Upgrading it before getValidatorInfo.", megapoolAddress.Hex())
+	logger.Printlnf("Megapool %s delegate has expired. Upgrading it before getValidatorInfo.", megapoolAddress.Hex())
 	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return false, err
@@ -372,7 +368,7 @@ func (t *Task) upgradeExpiredDelegate(megapoolAddress common.Address) (bool, err
 		return false, err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -380,10 +376,10 @@ func (t *Task) upgradeExpiredDelegate(megapoolAddress common.Address) (bool, err
 	if err != nil {
 		return false, err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, txHash, t.RP.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, txHash, t.RP.Client, &logger); err != nil {
 		return false, err
 	}
-	t.log.Printlnf("Upgraded the delegate for megapool %s", megapoolAddress.Hex())
+	logger.Printlnf("Upgraded the delegate for megapool %s", megapoolAddress.Hex())
 	return true, nil
 }
 

@@ -22,7 +22,6 @@ import (
 // Dissolve timed out megapool validators task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	gas rpgas.Policy
 
 	task.Services
@@ -34,20 +33,15 @@ var _ task.Task = (*Task)(nil)
 // Create dissolve timed out megapool validators task
 const dissolveTimedOutMegapoolValidatorsColor = color.FgMagenta
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(dissolveTimedOutMegapoolValidatorsColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(dissolveTimedOutMegapoolValidatorsColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	*t = Task{
 		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
-		log:      logger,
 		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
@@ -60,7 +54,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return err
 	}
 	// Log
-	t.log.Println("Checking for timed out megapool validators to dissolve...")
+	logger.Println("Checking for timed out megapool validators to dissolve...")
 
 	// Dissolve validators
 	err := t.dissolveMegapoolValidators(state)
@@ -85,7 +79,7 @@ func (t *Task) dissolveMegapoolValidators(state *state.NetworkStateIndex) error 
 				// dissolve
 				err := t.dissolveMegapoolValidator(validator)
 				if err != nil {
-					t.log.Printlnf("error dissolving the validator: %v", err)
+					logger.Printlnf("error dissolving the validator: %v", err)
 					continue
 				}
 			}
@@ -97,7 +91,7 @@ func (t *Task) dissolveMegapoolValidators(state *state.NetworkStateIndex) error 
 
 func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInfo) error {
 	// Log
-	t.log.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
+	logger.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
 
 	// Get transactor
 	opts, err := t.Wallet.GetNodeAccountTransactor()
@@ -118,7 +112,7 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -129,13 +123,13 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully dissolved megapool validator ID: %s from megapool %s.", validator.ValidatorId, validator.MegapoolAddress)
+	logger.Printlnf("Successfully dissolved megapool validator ID: %s from megapool %s.", validator.ValidatorId, validator.MegapoolAddress)
 
 	// Return
 	return nil

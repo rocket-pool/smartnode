@@ -109,7 +109,6 @@ func validatorInSelectedBeaconState(validatorIndex string, stateValidatorCount i
 // Stake megapool validator task
 type Task struct {
 	c   *cli.Command
-	log log.ColorLogger
 	d   *client.Client
 	gas rpgas.Policy
 
@@ -122,14 +121,10 @@ var _ task.Task = (*Task)(nil)
 // Create stake megapool validator task
 const stakeMegapoolValidatorColor = color.FgHiBlue
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(stakeMegapoolValidatorColor)
+// logger is shared by every run of the task; ColorLogger is safe for concurrent use
+var logger = log.NewColorLogger(stakeMegapoolValidatorColor)
 
-	// Get services
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return err
-	}
+func (t *Task) Init(c *cli.Command, s task.Services) error {
 
 	d, err := services.GetDocker(c)
 	if err != nil {
@@ -140,7 +135,6 @@ func (t *Task) Init(c *cli.Command) error {
 	*t = Task{
 		Services: s,
 		c:        c,
-		log:      logger,
 		d:        d,
 		gas:      gas,
 	}
@@ -150,7 +144,7 @@ func (t *Task) Init(c *cli.Command) error {
 // Prestake megapool validator
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking for megapool validators to stake...")
+	logger.Println("Checking for megapool validators to stake...")
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -220,7 +214,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return fmt.Errorf("error getting megapool %s delegate version: %w", megapoolAddress.Hex(), err)
 		}
 		if !prooflessStakeSupported(delegateVersion) {
-			t.log.Printlnf("Megapool %s delegate version %d stakes with a beacon proof.", megapoolAddress.Hex(), delegateVersion)
+			logger.Printlnf("Megapool %s delegate version %d stakes with a beacon proof.", megapoolAddress.Hex(), delegateVersion)
 			prooflessEnabled = false
 		}
 	}
@@ -321,7 +315,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 					if prooflessEnabled {
 						t.logProoflessSkip(item.id, item.deadline, item.signatureRetained, headTimestamp)
 					} else if beaconIndex != "" {
-						t.log.Printlnf("Validator id %d (beacon index %s) is not yet included in the selected beacon state. Will retry on next cycle.", item.id, beaconIndex)
+						logger.Printlnf("Validator id %d (beacon index %s) is not yet included in the selected beacon state. Will retry on next cycle.", item.id, beaconIndex)
 					}
 					continue
 				}
@@ -350,7 +344,7 @@ func (t *Task) executionHeadTimestamp() (uint64, error) {
 }
 
 func (t *Task) submitStake(mp megapool.Megapool, beaconState eth2.BeaconState, slotTimestamp uint64, validatorId uint32, candidate prestakeStakeCandidate, action megapoolStakeAction) error {
-	t.log.Printlnf("The validator id %d needs to be staked", validatorId)
+	logger.Printlnf("The validator id %d needs to be staked", validatorId)
 	var err error
 	if action == stakeWithoutProof {
 		err = t.stakeValidatorWithoutProof(mp, validatorId)
@@ -358,14 +352,14 @@ func (t *Task) submitStake(mp megapool.Megapool, beaconState eth2.BeaconState, s
 		err = t.stakeValidator(t.RP, beaconState, slotTimestamp, mp, validatorId, candidate.pubkey)
 	}
 	if err != nil {
-		t.log.Printlnf("Error staking validator %d: %v", validatorId, err)
+		logger.Printlnf("Error staking validator %d: %v", validatorId, err)
 	}
 	return err
 }
 
 func (t *Task) finishStake(stakedValidators int, stakeErr error) error {
 	if stakedValidators > 0 {
-		if err := validator.RestartValidator(t.Cfg, t.BC, &t.log, t.d); err != nil {
+		if err := validator.RestartValidator(t.Cfg, t.BC, &logger, t.d); err != nil {
 			return err
 		}
 	}
@@ -380,24 +374,24 @@ func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.Beacon
 		return err
 	}
 
-	t.log.Printlnf("Crafting a proof that the correct credentials were used on the first beacon chain deposit. This process can take several seconds and is CPU and memory intensive.")
+	logger.Printlnf("Crafting a proof that the correct credentials were used on the first beacon chain deposit. This process can take several seconds and is CPU and memory intensive.")
 
 	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, validatorPubkey, beaconState)
 	if err != nil {
-		t.log.Printlnf("There was an error during the proof creation process: %v", err)
+		logger.Printlnf("There was an error during the proof creation process: %v", err)
 		return err
 	}
 
-	t.log.Printlnf("The beacon state proof has been successfully created.")
+	logger.Printlnf("The beacon state proof has been successfully created.")
 
 	// Get the gas limit
 	gasLimits, err := services.EstimateMegapoolStakeGas(rp, mp.GetAddress(), validatorId, slotTimestamp, validatorProof, slotProof, opts)
 	if err != nil {
-		t.log.Printlnf("Could not estimate the gas required to stake megapool validator %d: %v", validatorId, err)
+		logger.Printlnf("Could not estimate the gas required to stake megapool validator %d: %v", validatorId, err)
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -408,13 +402,13 @@ func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.Beacon
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger)
 	if err != nil {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully staked validator %d.", validatorId)
+	logger.Printlnf("Successfully staked validator %d.", validatorId)
 
 	// Return
 	return nil
@@ -448,10 +442,10 @@ func (t *Task) prestakeStakeInputs(mp megapool.Megapool, opts *bind.CallOpts, va
 
 func (t *Task) logProoflessSkip(validatorId uint32, deadline *big.Int, signatureRetained bool, headTimestamp uint64) {
 	if signatureRetained && deadline != nil && deadline.Sign() > 0 && !challengeDeadlineElapsed(deadline, headTimestamp) {
-		t.log.Printlnf("Validator id %d is not yet included in the selected beacon state and the challenge period has not elapsed. Will retry on next cycle.", validatorId)
+		logger.Printlnf("Validator id %d is not yet included in the selected beacon state and the challenge period has not elapsed. Will retry on next cycle.", validatorId)
 		return
 	}
-	t.log.Printlnf("Validator id %d is not yet included in the selected beacon state and is not eligible for proofless staking. Will retry on next cycle.", validatorId)
+	logger.Printlnf("Validator id %d is not yet included in the selected beacon state and is not eligible for proofless staking. Will retry on next cycle.", validatorId)
 }
 
 func (t *Task) stakeValidatorWithoutProof(mp megapool.Megapool, validatorId uint32) error {
@@ -460,15 +454,15 @@ func (t *Task) stakeValidatorWithoutProof(mp megapool.Megapool, validatorId uint
 		return err
 	}
 
-	t.log.Printlnf("Staking validator %d without a beacon state proof. The challenge period has elapsed.", validatorId)
+	logger.Printlnf("Staking validator %d without a beacon state proof. The challenge period has elapsed.", validatorId)
 
 	gasLimits, err := mp.EstimateStakeWithoutProofGas(validatorId, opts)
 	if err != nil {
-		t.log.Printlnf("Could not estimate the gas required to stake megapool validator %d without a proof: %v", validatorId, err)
+		logger.Printlnf("Could not estimate the gas required to stake megapool validator %d without a proof: %v", validatorId, err)
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &t.log); err != nil || !ok {
+	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -476,10 +470,10 @@ func (t *Task) stakeValidatorWithoutProof(mp megapool.Megapool, validatorId uint
 	if err != nil {
 		return err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.Cfg, txHash, t.RP.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, txHash, t.RP.Client, &logger); err != nil {
 		return err
 	}
-	t.log.Printlnf("Successfully staked validator %d.", validatorId)
+	logger.Printlnf("Successfully staked validator %d.", validatorId)
 	return nil
 }
 
