@@ -387,6 +387,15 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 		return nil, err
 	}
 	s.Gas = rpgas.LoadAutoTxGas(cfg, rp, updateLog)
+	s.HdWallet, err = services.GetHdWallet(c)
+	if err != nil {
+		return nil, err
+	}
+	account, err := s.Wallet.GetNodeAccount()
+	if err != nil {
+		return nil, fmt.Errorf("error getting node account: %w", err)
+	}
+	s.NodeAddress = account.Address
 
 	// Initialize tasks, in the order they run
 	d.tasks = []task.Task{

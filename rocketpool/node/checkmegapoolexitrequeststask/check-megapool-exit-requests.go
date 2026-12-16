@@ -48,20 +48,12 @@ const checkMegapoolExitRequestsColor = color.FgCyan
 var logger = log.NewColorLogger(checkMegapoolExitRequestsColor)
 
 func (t *Task) Init(_ *cli.Command) error {
-	saturn2Deployed, err := state.IsSaturn2Deployed(t.RP, nil)
-	if err != nil {
-		return err
-	}
-	if !saturn2Deployed {
+	if !t.Saturn2Deployed {
 		logger.Println("Saturn 2 is not deployed, disabling the megapool exit requests check.")
 		t.disabled = true
 		return nil
 	}
-	eventLogInterval, err := t.Cfg.GetEventLogInterval()
-	if err != nil {
-		return err
-	}
-	t.intervalSize = big.NewInt(int64(eventLogInterval))
+	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
 	return nil
 }
 

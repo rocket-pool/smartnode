@@ -63,7 +63,6 @@ type challengeArtifactChecker interface {
 
 type Task struct {
 	disabled            bool
-	nodeAddress         common.Address
 	propMgr             *proposals.ProposalManager
 	lastScannedBlock    *big.Int
 	validPropCache      map[uint64]bool
@@ -87,19 +86,6 @@ func (t *Task) Init(_ *cli.Command) error {
 	if !t.Cfg.Smartnode.VerifyProposals.Value.(bool) {
 		t.disabled = true
 		return nil
-	}
-
-	// Get the node account
-	account, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return fmt.Errorf("error getting node account: %w", err)
-	}
-	t.nodeAddress = account.Address
-
-	// Make a proposal manager
-	t.propMgr, err = proposals.NewProposalManager(&logger, t.Cfg, t.RP, t.BC)
-	if err != nil {
-		return fmt.Errorf("error creating proposal manager: %w", err)
 	}
 
 	t.intervalSize = big.NewInt(int64(t.Cfg.Geth.EventLogInterval))
@@ -168,6 +154,16 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
 	logger.Println("Checking for Protocol DAO proposals to challenge...")
 
+	// The proposal manager writes to disk, so it is made here, where a failure
+	// is retried
+	if t.propMgr == nil {
+		propMgr, err := proposals.NewProposalManager(&logger, t.Cfg, t.RP, t.BC)
+		if err != nil {
+			return fmt.Errorf("error creating proposal manager: %w", err)
+		}
+		t.propMgr = propMgr
+	}
+
 	// Get the latest state
 	opts := &bind.CallOpts{
 		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
@@ -208,7 +204,7 @@ func (t *Task) getChallengesandDefeats(ns *state.NetworkStateIndex, opts *bind.C
 	artifactChecker := &liveChallengeArtifactChecker{propMgr: t.propMgr}
 
 	return getChallengesFromState(
-		ns, t.nodeAddress, &logger, t.BC, t.RP.Client,
+		ns, t.NodeAddress, &logger, t.BC, t.RP.Client,
 		nodeGetter, treeProvider, stateGetter, eventProvider, artifactChecker,
 		t.validPropCache, t.rootSubmissionCache, t.lastScannedBlock,
 	)

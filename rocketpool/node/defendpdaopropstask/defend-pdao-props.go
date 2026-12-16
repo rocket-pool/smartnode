@@ -31,7 +31,6 @@ type defendableProposal struct {
 }
 
 type Task struct {
-	nodeAddress      common.Address
 	propMgr          *proposals.ProposalManager
 	lastScannedBlock *big.Int
 
@@ -51,25 +50,7 @@ var logger = log.NewColorLogger(defendPdaoPropsColor)
 func (t *Task) Init(_ *cli.Command) error {
 	// Challenge responses go out whatever the gas price. The node daemon's
 	// policy is always an AutoTxGas.
-	autoGas, ok := t.Gas.(rpgas.AutoTxGas)
-	if !ok {
-		return fmt.Errorf("expected the node daemon's gas policy, got %T", t.Gas)
-	}
-	t.Gas = autoGas.BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
-
-	// Get the node account
-	account, err := t.Wallet.GetNodeAccount()
-	if err != nil {
-		return fmt.Errorf("error getting node account: %w", err)
-	}
-	t.nodeAddress = account.Address
-
-	// Make a proposal manager
-	t.propMgr, err = proposals.NewProposalManager(&logger, t.Cfg, t.RP, t.BC)
-	if err != nil {
-		return fmt.Errorf("error creating proposal manager: %w", err)
-	}
-
+	t.Gas = t.Gas.(rpgas.AutoTxGas).BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
 	t.intervalSize = big.NewInt(int64(t.Cfg.Geth.EventLogInterval))
 	return nil
 }
@@ -78,6 +59,16 @@ func (t *Task) Init(_ *cli.Command) error {
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
 	logger.Println("Checking for Protocol DAO proposal challenges to defend...")
+
+	// The proposal manager writes to disk, so it is made here, where a failure
+	// is retried
+	if t.propMgr == nil {
+		propMgr, err := proposals.NewProposalManager(&logger, t.Cfg, t.RP, t.BC)
+		if err != nil {
+			return fmt.Errorf("error creating proposal manager: %w", err)
+		}
+		t.propMgr = propMgr
+	}
 
 	// Get the latest state
 	opts := &bind.CallOpts{
@@ -110,7 +101,7 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 	// Get proposals made by this node that are still in the challenge phase (Pending)
 	eligibleProps := []protocol.ProtocolDaoProposalDetails{}
 	for _, prop := range state.ProtocolDaoProposalDetails {
-		if prop.ProposerAddress == t.nodeAddress &&
+		if prop.ProposerAddress == t.NodeAddress &&
 			prop.State == types.ProtocolDaoProposalState_Pending {
 			eligibleProps = append(eligibleProps, prop)
 		}

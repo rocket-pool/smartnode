@@ -14,7 +14,6 @@ import (
 
 	"github.com/rocket-pool/smartnode/rocketpool/validator"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
 	rpsvc "github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/services/state"
@@ -38,11 +37,7 @@ var logger = log.NewColorLogger(manageFeeRecipientColor)
 
 func (m *Task) Init(c *cli.Command) error {
 	// Fee recipient management targets the real node address, even in observe mode
-	hdWallet, err := services.GetHdWallet(c)
-	if err != nil {
-		return err
-	}
-	m.Wallet = hdWallet
+	m.Wallet = m.HdWallet
 	m.stateManager = state.NewNetworkStateManager(m.RP, m.Cfg.Smartnode.GetStateManagerContracts(), m.BC, &logger)
 	return nil
 }

@@ -63,11 +63,7 @@ const validatePrestakedValidatorsColor = color.FgWhite
 var logger = log.NewColorLogger(validatePrestakedValidatorsColor)
 
 func (t *Task) Init(_ *cli.Command) error {
-	saturn2Deployed, err := state.IsSaturn2Deployed(t.RP, nil)
-	if err != nil {
-		return err
-	}
-	if !saturn2Deployed {
+	if !t.Saturn2Deployed {
 		t.disabled = true
 		return nil
 	}

@@ -70,19 +70,11 @@ const defendChallengePerformanceColor = color.FgHiBlue
 var logger = log.NewColorLogger(defendChallengePerformanceColor)
 
 func (t *Task) Init(_ *cli.Command) error {
-	saturn2Deployed, err := state.IsSaturn2Deployed(t.RP, nil)
-	if err != nil {
-		return err
-	}
-	if !saturn2Deployed {
+	if !t.Saturn2Deployed {
 		t.disabled = true
 		return nil
 	}
-	eventLogInterval, err := t.Cfg.GetEventLogInterval()
-	if err != nil {
-		return err
-	}
-	t.intervalSize = big.NewInt(int64(eventLogInterval))
+	t.intervalSize = big.NewInt(int64(t.EventLogInterval))
 	return nil
 }
 
