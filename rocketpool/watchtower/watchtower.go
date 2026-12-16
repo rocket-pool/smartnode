@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -366,6 +367,7 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 			return nil, err
 		}
 	}
+	d.tasks = slices.DeleteFunc(d.tasks, func(t watchtowerTask) bool { return task.IsDisabled(t.Task) })
 
 	fmt.Printf("Protocol version: %s\n", protocolVersion)
 	return d, nil

@@ -49,6 +49,8 @@ const (
 
 // Validate prestaked validators task
 type Task struct {
+	disabled bool
+
 	task.Services
 	task.Cooldown
 }
@@ -61,21 +63,29 @@ const validatePrestakedValidatorsColor = color.FgWhite
 var logger = log.NewColorLogger(validatePrestakedValidatorsColor)
 
 func (t *Task) Init(_ *cli.Command) error {
+	saturn2Deployed, err := state.IsSaturn2Deployed(t.RP, nil)
+	if err != nil {
+		return err
+	}
+	if !saturn2Deployed {
+		t.disabled = true
+		return nil
+	}
+	if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
+		logger.Println("Skipping checks on prestaked megapool validators as the enforcer role is not enabled")
+		t.disabled = true
+	}
 	return nil
+}
+
+// Disabled implements task.Disabler
+func (t *Task) Disabled() bool {
+	return t.disabled
 }
 
 // Check prestaked validators, challenge invalid deposit signatures, and dissolve
 // validators whose pending beacon deposit is signed to the wrong withdrawal credentials.
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	if !state.Saturn2Deployed {
-		return nil
-	}
-
-	if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
-		logger.Println("Skipping checks on prestaked megapool validators as the enforcer role is not enabled")
-		return nil
-	}
-
 	logger.Println("Checking prestaked megapool validators...")
 
 	nodeAccount, err := t.Wallet.GetNodeAccount()

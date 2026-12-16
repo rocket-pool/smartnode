@@ -56,13 +56,13 @@ func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
+// Disabled implements task.Disabler
+func (t *Task) Disabled() bool {
+	return t.disabled
+}
+
 // Distribute minipools
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Check if auto-distribute is disabled
-	if t.disabled {
-		return nil
-	}
-
 	// Log
 	logger.Println("Checking for minipools to distribute...")
 

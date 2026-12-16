@@ -37,3 +37,16 @@ func (c Cooldown) GetCooldown(defaultCooldown time.Duration) time.Duration {
 	}
 	return *c.Duration
 }
+
+// Disabler is implemented by tasks that can be turned off, by config or by the
+// protocol version. The daemon asks once, after Init, and leaves disabled tasks
+// out of its loop. Both only change when the daemon restarts.
+type Disabler interface {
+	Disabled() bool
+}
+
+// IsDisabled reports whether t is a Disabler that is disabled.
+func IsDisabled(t Task) bool {
+	d, ok := t.(Disabler)
+	return ok && d.Disabled()
+}

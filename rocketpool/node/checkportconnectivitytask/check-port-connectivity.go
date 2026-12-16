@@ -81,15 +81,14 @@ func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
+// Disabled reports whether port connectivity alerts are turned off
+func (t *Task) Disabled() bool {
+	return t.Cfg.Alertmanager.EnableAlerting.Value != true || t.Cfg.Alertmanager.AlertEnabled_PortConnectivityCheck.Value != true
+}
+
 // Check whether the configured execution/consensus client P2P ports are
 // reachable from the internet. Sends an alert the first time either port is detected as closed.
 func (t *Task) Run(_ *state.NetworkStateIndex) error {
-	if t.Cfg.Alertmanager.EnableAlerting.Value != true {
-		return nil
-	}
-	if t.Cfg.Alertmanager.AlertEnabled_PortConnectivityCheck.Value != true {
-		return nil
-	}
 	logger.Print("Checking port connectivity...")
 
 	// EC and CC are always both local or both external - mixed configurations are rejected during validation.

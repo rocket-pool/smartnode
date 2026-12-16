@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -412,6 +413,7 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 			return nil, err
 		}
 	}
+	d.tasks = slices.DeleteFunc(d.tasks, task.IsDisabled)
 
 	fmt.Printf("Protocol version: %s\n", protocolVersion)
 	return d, nil

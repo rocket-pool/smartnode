@@ -25,6 +25,7 @@ type Task struct {
 	intervalSize  *big.Int
 	discovery     performanceChallengeDiscovery
 	bondDiscovery challengeBondDiscovery
+	disabled      bool
 
 	task.Services
 	task.Cooldown
@@ -69,6 +70,14 @@ const defendChallengePerformanceColor = color.FgHiBlue
 var logger = log.NewColorLogger(defendChallengePerformanceColor)
 
 func (t *Task) Init(_ *cli.Command) error {
+	saturn2Deployed, err := state.IsSaturn2Deployed(t.RP, nil)
+	if err != nil {
+		return err
+	}
+	if !saturn2Deployed {
+		t.disabled = true
+		return nil
+	}
 	eventLogInterval, err := t.Cfg.GetEventLogInterval()
 	if err != nil {
 		return err
@@ -77,13 +86,13 @@ func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
+// Disabled implements task.Disabler
+func (t *Task) Disabled() bool {
+	return t.disabled
+}
+
 // Check for performance challenges
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Check if Saturn 2 is deployed
-	if !state.Saturn2Deployed {
-		return nil
-	}
-
 	// Log
 	logger.Println("Checking for performance challenges ...")
 

@@ -84,9 +84,11 @@ func TestCheckPortConnectivity_Run(t *testing.T) {
 				alertBeaconP2PPortNotOpen:      mockAlert,
 			}
 
-			err = task.Run(nil)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			// The daemon only runs enabled tasks
+			if !task.Disabled() {
+				if err := task.Run(nil); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
 			}
 
 			if netCallsMade != tc.expectNetCalls {

@@ -34,6 +34,7 @@ const megapoolExitRetryInterval = 24 * time.Hour
 // Check megapool exit requests task
 type Task struct {
 	intervalSize *big.Int
+	disabled     bool
 
 	task.Services
 	task.Cooldown
@@ -47,6 +48,15 @@ const checkMegapoolExitRequestsColor = color.FgCyan
 var logger = log.NewColorLogger(checkMegapoolExitRequestsColor)
 
 func (t *Task) Init(_ *cli.Command) error {
+	saturn2Deployed, err := state.IsSaturn2Deployed(t.RP, nil)
+	if err != nil {
+		return err
+	}
+	if !saturn2Deployed {
+		logger.Println("Saturn 2 is not deployed, disabling the megapool exit requests check.")
+		t.disabled = true
+		return nil
+	}
 	eventLogInterval, err := t.Cfg.GetEventLogInterval()
 	if err != nil {
 		return err
@@ -55,14 +65,13 @@ func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
+// Disabled implements task.Disabler
+func (t *Task) Disabled() bool {
+	return t.disabled
+}
+
 // Check for megapool validators that did not respond to an exit request
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Check if Saturn 2 is deployed
-	if !state.Saturn2Deployed {
-		logger.Println("Saturn 2 is not deployed, skipping megapool exit requests check.")
-		return nil
-	}
-
 	// Log
 	logger.Println("Checking for megapool validators that did not respond to an exit request...")
 

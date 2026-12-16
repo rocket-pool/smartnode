@@ -33,13 +33,13 @@ func (d *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
+// Disabled reports whether the user opted out of downloading rewards files
+func (d *Task) Disabled() bool {
+	return d.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Download
+}
+
 // Manage fee recipient
 func (d *Task) Run(state *state.NetworkStateIndex) error {
-	// Check if the user opted into downloading rewards files
-	if d.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Download {
-		return nil
-	}
-
 	// Log
 	logger.Println("Checking for new rewards tree files to download...")
 

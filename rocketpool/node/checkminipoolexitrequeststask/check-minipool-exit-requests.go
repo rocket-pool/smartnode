@@ -42,6 +42,7 @@ type didNotExitValidator struct {
 // Check minipool exit requests task
 type Task struct {
 	intervalSize *big.Int
+	disabled     bool
 
 	task.Services
 	task.Cooldown
@@ -55,6 +56,15 @@ const checkMinipoolExitRequestsColor = color.FgHiCyan
 var logger = log.NewColorLogger(checkMinipoolExitRequestsColor)
 
 func (t *Task) Init(_ *cli.Command) error {
+	saturn2Deployed, err := state.IsSaturn2Deployed(t.RP, nil)
+	if err != nil {
+		return err
+	}
+	if !saturn2Deployed {
+		logger.Println("Saturn 2 is not deployed, disabling the minipool exit requests check.")
+		t.disabled = true
+		return nil
+	}
 	eventLogInterval, err := t.Cfg.GetEventLogInterval()
 	if err != nil {
 		return err
@@ -63,14 +73,13 @@ func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
+// Disabled implements task.Disabler
+func (t *Task) Disabled() bool {
+	return t.disabled
+}
+
 // Check for minipool validators that did not respond to an exit request
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Check if Saturn 2 is deployed
-	if !state.Saturn2Deployed {
-		logger.Println("Saturn 2 is not deployed, skipping minipool exit requests check.")
-		return nil
-	}
-
 	// Log
 	logger.Println("Checking for minipool validators that did not respond to an exit request...")
 

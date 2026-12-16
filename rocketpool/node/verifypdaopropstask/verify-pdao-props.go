@@ -108,6 +108,11 @@ func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
+// Disabled implements task.Disabler
+func (t *Task) Disabled() bool {
+	return t.disabled
+}
+
 // liveProposalNodeGetter uses on-chain calls to fetch proposal tree nodes.
 type liveProposalNodeGetter struct {
 	rp   *rocketpool.RocketPool
@@ -160,10 +165,6 @@ func (c *liveChallengeArtifactChecker) CheckForChallengeableArtifacts(event prot
 
 // Verify pDAO proposals
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	if t.disabled {
-		return nil
-	}
-
 	// Log
 	logger.Println("Checking for Protocol DAO proposals to challenge...")
 
