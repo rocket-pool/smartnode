@@ -9,12 +9,12 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
@@ -32,7 +32,6 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/eth2/generic"
@@ -61,8 +60,6 @@ type withdrawalFinder interface {
 
 // Submit network balances task
 type Task struct {
-	c       *cli.Command
-	gas     rpgas.Policy
 	storage storageGetter
 	running task.Guard
 
@@ -164,15 +161,8 @@ const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	*t = Task{
-		Services: s,
-		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-		c:        c,
-		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
-		storage:  s.RP.RocketStorage,
-	}
+func (t *Task) Init(_ *cli.Command) error {
+	t.storage = t.RP.RocketStorage
 	return nil
 }
 
@@ -409,7 +399,7 @@ func (t *Task) getNetworkBalances(elBlockHeader *types.Header, elBlock *big.Int,
 
 	rewardCalc := &liveRewardSplitCalculator{rp: client}
 	spCalc := &liveSmoothingPoolCalculator{log: &logger, cfg: t.Cfg, bc: t.BC, client: client}
-	elc, err := services.GetEthClient(t.c)
+	elc, err := services.GetEthClient(t.Cmd)
 	if err != nil {
 		return networkBalances{}, err
 	}
@@ -753,7 +743,7 @@ func (t *Task) submitBalances(balances networkBalances) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 	var hash common.Hash

@@ -7,6 +7,7 @@ import (
 	"math/big"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
@@ -16,7 +17,6 @@ import (
 	"github.com/prysmaticlabs/prysm/v5/beacon-chain/core/signing"
 	prdeposit "github.com/prysmaticlabs/prysm/v5/contracts/deposit"
 	ethpb "github.com/prysmaticlabs/prysm/v5/proto/prysm/v1alpha1"
-	"github.com/urfave/cli/v3"
 	eth2types "github.com/wealdtech/go-eth2-types/v2"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
@@ -25,7 +25,6 @@ import (
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/eth2/generic"
 )
@@ -50,8 +49,6 @@ const (
 
 // Validate prestaked validators task
 type Task struct {
-	gas rpgas.Policy
-
 	task.Services
 	task.Cooldown
 }
@@ -63,13 +60,7 @@ const validatePrestakedValidatorsColor = color.FgWhite
 
 var logger = log.NewColorLogger(validatePrestakedValidatorsColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-	*t = Task{
-		Services: s,
-		gas:      gas,
-	}
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
@@ -193,7 +184,7 @@ func (t *Task) challenge(info megapool.ValidatorPrestakeInfo) (bool, error) {
 		return false, err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -272,7 +263,7 @@ func (t *Task) dissolvePendingDeposit(info megapool.ValidatorPrestakeInfo, depos
 		return false, err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 
@@ -365,7 +356,7 @@ func (t *Task) upgradeExpiredDelegate(megapoolAddress common.Address) (bool, err
 		return false, err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 

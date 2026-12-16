@@ -1,25 +1,35 @@
 package task
 
 import (
+	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
-// Services are the clients most tasks keep. The daemon loads them once with
-// LoadServices and passes them to each task's Init; tasks embed them.
+// Services are what the daemon gives every task. Tasks embed them; the daemon
+// loads them once with LoadServices, sets them on each task it builds, and then
+// calls Init.
 type Services struct {
+	Cmd    *cli.Command
 	Cfg    *config.RocketPoolConfig
 	Wallet wallet.Wallet
 	RP     *rocketpool.RocketPool
 	BC     beacon.Client
+
+	// Docker is set by the node daemon only
+	Docker *client.Client
+	// Gas is the daemon's transaction gas policy
+	Gas rpgas.Policy
 }
 
-// LoadServices gets the shared services a task needs.
+// LoadServices gets the services every daemon has. The daemon sets Docker and
+// Gas itself.
 func LoadServices(c *cli.Command) (Services, error) {
 	cfg, err := services.GetConfig(c)
 	if err != nil {
@@ -37,5 +47,5 @@ func LoadServices(c *cli.Command) (Services, error) {
 	if err != nil {
 		return Services{}, err
 	}
-	return Services{Cfg: cfg, Wallet: w, RP: rp, BC: bc}, nil
+	return Services{Cmd: c, Cfg: cfg, Wallet: w, RP: rp, BC: bc}, nil
 }

@@ -6,20 +6,21 @@ import (
 	"math/big"
 	"time"
 
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
+	"github.com/urfave/cli/v3"
+
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
@@ -30,7 +31,6 @@ type defendableProposal struct {
 }
 
 type Task struct {
-	gas              rpgas.Policy
 	nodeAddress      common.Address
 	propMgr          *proposals.ProposalManager
 	lastScannedBlock *big.Int
@@ -48,34 +48,29 @@ const defendPdaoPropsColor = color.FgYellow
 
 var logger = log.NewColorLogger(defendPdaoPropsColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-
-	// Get the event interval size
-	intervalSize := big.NewInt(int64(s.Cfg.Geth.EventLogInterval))
+func (t *Task) Init(_ *cli.Command) error {
+	// Challenge responses go out whatever the gas price. The node daemon's
+	// policy is always an AutoTxGas.
+	autoGas, ok := t.Gas.(rpgas.AutoTxGas)
+	if !ok {
+		return fmt.Errorf("expected the node daemon's gas policy, got %T", t.Gas)
+	}
+	t.Gas = autoGas.BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
 
 	// Get the node account
-	account, err := s.Wallet.GetNodeAccount()
+	account, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return fmt.Errorf("error getting node account: %w", err)
 	}
+	t.nodeAddress = account.Address
 
 	// Make a proposal manager
-	propMgr, err := proposals.NewProposalManager(&logger, s.Cfg, s.RP, s.BC)
+	t.propMgr, err = proposals.NewProposalManager(&logger, t.Cfg, t.RP, t.BC)
 	if err != nil {
 		return fmt.Errorf("error creating proposal manager: %w", err)
 	}
 
-	*t = Task{
-		Services:         s,
-		gas:              gas.BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety."),
-		nodeAddress:      account.Address,
-		propMgr:          propMgr,
-		lastScannedBlock: nil,
-
-		intervalSize: intervalSize,
-	}
+	t.intervalSize = big.NewInt(int64(t.Cfg.Geth.EventLogInterval))
 	return nil
 }
 
@@ -221,7 +216,7 @@ func (t *Task) defendProposal(prop defendableProposal) error {
 	}
 
 	// Set the gas settings; challenge responses ignore the gas threshold
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 

@@ -2,27 +2,21 @@ package finalizepdaoproposalstask
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
-
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
 
-	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Finalize PDAO proposals task
 type Task struct {
-	gas rpgas.Policy
-
 	task.Services
 	task.Cooldown
 }
@@ -34,13 +28,7 @@ const finalizePdaoProposalsColor = color.FgMagenta
 
 var logger = log.NewColorLogger(finalizePdaoProposalsColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	*t = Task{
-		Services: s,
-		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
-	}
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
@@ -99,7 +87,7 @@ func (t *Task) finalizeProposal(propID uint64) error {
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 

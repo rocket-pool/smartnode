@@ -2,26 +2,21 @@ package provisionexpressticketstask
 
 import (
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/node"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Provision Express Tickets task
 type Task struct {
-	d        *client.Client
-	gas      rpgas.Policy
 	disabled bool
 
 	task.Services
@@ -35,25 +30,10 @@ const provisionExpressTicketsColor = color.FgMagenta
 
 var logger = log.NewColorLogger(provisionExpressTicketsColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	d, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-	disabled := false
-	if gas.Threshold.IsZero() {
+func (t *Task) Init(_ *cli.Command) error {
+	if t.Cfg.Smartnode.GetAutoTxGasThreshold().IsZero() {
 		logger.Println("Automatic tx gas threshold is 0, disabling auto-provision.")
-		disabled = true
-	}
-
-	*t = Task{
-		Services: s,
-		d:        d,
-		gas:      gas,
-		disabled: disabled,
+		t.disabled = true
 	}
 	return nil
 }
@@ -120,7 +100,7 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 

@@ -5,14 +5,11 @@ import (
 	"os"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
-
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/state"
@@ -21,8 +18,6 @@ import (
 
 // Manage download rewards trees task
 type Task struct {
-	d *client.Client
-
 	task.Services
 	task.Cooldown
 }
@@ -34,16 +29,7 @@ const downloadRewardsTreesColor = color.FgGreen
 
 var logger = log.NewColorLogger(downloadRewardsTreesColor)
 
-func (d *Task) Init(c *cli.Command, s task.Services) error {
-
-	docker, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-	*d = Task{
-		Services: s,
-		d:        docker,
-	}
+func (d *Task) Init(_ *cli.Command) error {
 	return nil
 }
 

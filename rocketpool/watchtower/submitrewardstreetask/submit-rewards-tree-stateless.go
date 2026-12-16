@@ -10,13 +10,13 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/rewards"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
@@ -29,7 +29,6 @@ import (
 	"github.com/rocket-pool/smartnode/shared/math"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
@@ -37,10 +36,8 @@ import (
 
 // Submit rewards Merkle Tree task
 type Task struct {
-	gas              rpgas.Policy
-	running          task.Guard
-	generationPrefix string
-	m                *state.NetworkStateManager
+	running task.Guard
+	m       *state.NetworkStateManager
 
 	task.Services
 	task.Cooldown
@@ -53,20 +50,15 @@ const submitRewardsTreeColor = color.FgHiCyan
 
 var logger = log.NewColorLogger(submitRewardsTreeColor)
 
+// generationPrefix starts every log line about the task\'s work
+const generationPrefix = "[Merkle Tree]"
+
 const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	*t = Task{
-		Services:         s,
-		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
-		gas:              utils.WatchtowerGas{Cfg: s.Cfg},
-		generationPrefix: "[Merkle Tree]",
-		m:                state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger),
-	}
-
+func (t *Task) Init(_ *cli.Command) error {
+	t.m = state.NewNetworkStateManager(t.RP, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
 	return nil
 }
 
@@ -209,14 +201,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 func (t *Task) handleError(err error) {
-	errLogger.Println(fmt.Errorf("%s %w", t.generationPrefix, err))
+	errLogger.Println(fmt.Errorf("%s %w", generationPrefix, err))
 	errLogger.Println("*** Rewards tree generation failed. ***")
 	t.running.Done()
 }
 
 // Print a message from the tree generation goroutine
 func (t *Task) printMessage(message string) {
-	logger.Printlnf("%s %s", t.generationPrefix, message)
+	logger.Printlnf("%s %s", generationPrefix, message)
 }
 
 // Checks to see if an existing rewards file is still valid
@@ -285,7 +277,7 @@ func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.
 	if uint64(intervalsPassed) > 1 {
 		logger.Printlnf("WARNING: %d intervals have passed since the last rewards checkpoint was submitted! Rolling them into one...", uint64(intervalsPassed))
 	}
-	logger.Printlnf("Rewards checkpoint has passed, starting Merkle tree generation for interval %d in the background.\n%s Snapshot Beacon block = %d, EL block = %d, running from %s to %s", currentIndex, t.generationPrefix, snapshotBeaconBlock, elBlockIndex, startTime, endTime)
+	logger.Printlnf("Rewards checkpoint has passed, starting Merkle tree generation for interval %d in the background.\n%s Snapshot Beacon block = %d, EL block = %d, running from %s to %s", currentIndex, generationPrefix, snapshotBeaconBlock, elBlockIndex, startTime, endTime)
 
 	// Create a new state gen manager
 	mgr := state.NewNetworkStateManager(rp, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &logger)
@@ -297,7 +289,7 @@ func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.
 	}
 
 	// Generate the rewards file
-	treegen, err := rprewards.NewTreeGenerator(&logger, t.generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, currentIndex, startTime, endTime, snapshotEnd, snapshotElBlockHeader, uint64(intervalsPassed))
+	treegen, err := rprewards.NewTreeGenerator(&logger, generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, currentIndex, startTime, endTime, snapshotEnd, snapshotElBlockHeader, uint64(intervalsPassed))
 	if err != nil {
 		return fmt.Errorf("Error creating Merkle tree generator: %w", err)
 	}
@@ -396,7 +388,7 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 

@@ -5,13 +5,12 @@ import (
 	"math/big"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	coretypes "github.com/ethereum/go-ethereum/core/types"
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
@@ -22,15 +21,11 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Stake megapool validator task
 type Task struct {
-	d   *client.Client
-	gas rpgas.Policy
-
 	task.Services
 	task.Cooldown
 }
@@ -42,19 +37,7 @@ const defendChallengeExitColor = color.FgHiGreen
 
 var logger = log.NewColorLogger(defendChallengeExitColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	d, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-
-	*t = Task{
-		Services: s,
-		d:        d,
-		gas:      gas,
-	}
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
@@ -167,7 +150,7 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 

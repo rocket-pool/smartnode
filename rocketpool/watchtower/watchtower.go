@@ -37,6 +37,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/utils"
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/collectors"
+	wtutils "github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
@@ -271,7 +272,7 @@ func (d *watchtowerDaemon) runTasks(needsState bool, isOnOdao bool, networkState
 		if err := t.Run(networkState); err != nil {
 			errorLog.Println(err)
 		}
-		time.Sleep(t.GetCooldown())
+		time.Sleep(t.GetCooldown(taskCooldown))
 	}
 }
 
@@ -329,6 +330,13 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 		return nil, fmt.Errorf("error getting node account: %w", err)
 	}
 
+	// Every task shares these services and the watchtower gas policy
+	s, err := task.LoadServices(c)
+	if err != nil {
+		return nil, err
+	}
+	s.Gas = wtutils.WatchtowerGas{Cfg: s.Cfg}
+
 	d := &watchtowerDaemon{
 		rp:              rp,
 		nodeAccount:     nodeAccount,
@@ -337,28 +345,24 @@ func newWatchtowerDaemon(ctx context.Context, c *cli.Command, cfg *config.Rocket
 		stateManager:    state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog),
 
 		tasks: []watchtowerTask{
-			{Task: &generaterewardstreetask.Task{}},
-			{Task: &respondchallengestask.Task{}, odaoOnly: true},
-			{Task: &challengevalidatorsexitingtask.Task{}, odaoOnly: true, needsState: true},
-			{Task: &dissolvetimedoutmegapoolvalidatorstask.Task{}, odaoOnly: true, needsState: true},
-			{Task: &dissolveinvalidcredentialstask.Task{}, odaoOnly: true, needsState: true},
-			{Task: &submitnetworkbalancestask.Task{}, odaoOnly: true, needsState: true},
-			{Task: &submitrewardstreetask.Task{}, needsState: true},
-			{Task: &submitrplpricetask.Task{}, odaoOnly: true, needsState: true},
-			{Task: &dissolvetimedoutminipoolstask.Task{}, odaoOnly: true, needsState: true},
-			{Task: &finalizepdaoproposalstask.Task{}, odaoOnly: true, needsState: true},
-			{Task: &submitscrubminipoolstask.Task{Collector: scrubCollector}, odaoOnly: true, needsState: true},
-			{Task: &checksolomigrationstask.Task{Collector: soloMigrationCollector}, odaoOnly: true, needsState: true},
+			{Task: &generaterewardstreetask.Task{Services: s}},
+			{Task: &respondchallengestask.Task{Services: s}, odaoOnly: true},
+			{Task: &challengevalidatorsexitingtask.Task{Services: s}, odaoOnly: true, needsState: true},
+			{Task: &dissolvetimedoutmegapoolvalidatorstask.Task{Services: s}, odaoOnly: true, needsState: true},
+			{Task: &dissolveinvalidcredentialstask.Task{Services: s}, odaoOnly: true, needsState: true},
+			{Task: &submitnetworkbalancestask.Task{Services: s}, odaoOnly: true, needsState: true},
+			{Task: &submitrewardstreetask.Task{Services: s}, needsState: true},
+			{Task: &submitrplpricetask.Task{Services: s}, odaoOnly: true, needsState: true},
+			{Task: &dissolvetimedoutminipoolstask.Task{Services: s}, odaoOnly: true, needsState: true},
+			{Task: &finalizepdaoproposalstask.Task{Services: s}, odaoOnly: true, needsState: true},
+			{Task: &submitscrubminipoolstask.Task{Services: s, Collector: scrubCollector}, odaoOnly: true, needsState: true},
+			{Task: &checksolomigrationstask.Task{Services: s, Collector: soloMigrationCollector}, odaoOnly: true, needsState: true},
 		},
 	}
 
 	// Initialize tasks
-	s, err := task.LoadServices(c)
-	if err != nil {
-		return nil, err
-	}
 	for _, t := range d.tasks {
-		if err := t.Init(c, s); err != nil {
+		if err := t.Init(c); err != nil {
 			return nil, err
 		}
 	}

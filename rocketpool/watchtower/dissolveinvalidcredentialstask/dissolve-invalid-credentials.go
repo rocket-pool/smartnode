@@ -2,28 +2,22 @@ package dissolveinvalidcredentialstask
 
 import (
 	"bytes"
-	"time"
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
-	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Dissolve timed out minipools task
 type Task struct {
-	gas rpgas.Policy
-
 	task.Services
 	task.Cooldown
 }
@@ -35,14 +29,7 @@ const dissolveInvalidCredentialsColor = color.FgHiRed
 
 var logger = log.NewColorLogger(dissolveInvalidCredentialsColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	// Get the beacon client
-	*t = Task{
-		Services: s,
-		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
-	}
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
@@ -147,7 +134,7 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	}
 
 	// Set the gas settings
-	ok, err := t.gas.Apply(opts, gasLimits, &logger)
+	ok, err := t.Gas.Apply(opts, gasLimits, &logger)
 	if err != nil {
 		logger.Printlnf("error setting the gas settings: %v", err)
 		return

@@ -12,10 +12,9 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
-
-	"github.com/urfave/cli/v3"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
@@ -68,20 +67,17 @@ const checkPortConnectivityColor = color.FgHiYellow
 
 var logger = log.NewColorLogger(checkPortConnectivityColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-	*t = Task{
-		Services: s,
-		// Assume ports are open at startup to avoid spurious alerts on first cycle
-		wasEth1PortOpen:  true,
-		wasBeaconP2POpen: true,
+func (t *Task) Init(_ *cli.Command) error {
+	// Assume ports are open at startup to avoid spurious alerts on first cycle
+	t.wasEth1PortOpen = true
+	t.wasBeaconP2POpen = true
 
-		// Default implementations
-		getPublicIP:                    getPublicIP,
-		isPortReachableNATReflection:   isPortReachableNATReflection,
-		isPortReachableExternalService: isPortReachableExternalService,
-		alertEth1P2PPortNotOpen:        alerting.AlertEth1P2PPortNotOpen,
-		alertBeaconP2PPortNotOpen:      alerting.AlertBeaconP2PPortNotOpen,
-	}
+	// Default implementations
+	t.getPublicIP = getPublicIP
+	t.isPortReachableNATReflection = isPortReachableNATReflection
+	t.isPortReachableExternalService = isPortReachableExternalService
+	t.alertEth1P2PPortNotOpen = alerting.AlertEth1P2PPortNotOpen
+	t.alertBeaconP2PPortNotOpen = alerting.AlertBeaconP2PPortNotOpen
 	return nil
 }
 

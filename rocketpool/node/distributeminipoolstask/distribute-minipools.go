@@ -5,13 +5,12 @@ import (
 	"math/big"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
@@ -20,16 +19,12 @@ import (
 	"github.com/rocket-pool/smartnode/shared/units"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Distribute minipools task
 type Task struct {
-	d                   *client.Client
-	gas                 rpgas.Policy
 	distributeThreshold units.Wei
 	disabled            bool
 	eight               units.Wei
@@ -45,35 +40,18 @@ const distributeMinipoolsColor = color.FgHiGreen
 
 var logger = log.NewColorLogger(distributeMinipoolsColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	d, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-	distributeThreshold := s.Cfg.Smartnode.GetDistributeThreshold().ToWei()
-	eight := units.NewEth(8).ToWei()
-	disabled := false
-	if gas.Threshold.IsZero() {
+func (t *Task) Init(_ *cli.Command) error {
+	t.eight = units.NewEth(8).ToWei()
+	t.distributeThreshold = t.Cfg.Smartnode.GetDistributeThreshold().ToWei()
+	if t.Cfg.Smartnode.GetAutoTxGasThreshold().IsZero() {
 		logger.Println("Automatic tx gas threshold is 0, disabling auto-distribute.")
-		disabled = true
-	} else if distributeThreshold.Cmp(eight) >= 0 {
-		logger.Printlnf("WARNING: Auto-distribute threshold is more than 8 ETH (%s ETH), reducing to 7.5 ETH for safety", distributeThreshold.ToEth())
-		distributeThreshold = units.NewMilliEth(7500).ToWei()
-	} else if distributeThreshold.IsZero() {
+		t.disabled = true
+	} else if t.distributeThreshold.Cmp(t.eight) >= 0 {
+		logger.Printlnf("WARNING: Auto-distribute threshold is more than 8 ETH (%s ETH), reducing to 7.5 ETH for safety", t.distributeThreshold.ToEth())
+		t.distributeThreshold = units.NewMilliEth(7500).ToWei()
+	} else if t.distributeThreshold.IsZero() {
 		logger.Println("Auto-distribute threshold is 0, disabling auto-distribute.")
-		disabled = true
-	}
-
-	*t = Task{
-		Services:            s,
-		d:                   d,
-		gas:                 gas,
-		distributeThreshold: distributeThreshold,
-		disabled:            disabled,
-		eight:               eight,
+		t.disabled = true
 	}
 	return nil
 }
@@ -189,7 +167,7 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 	}
 
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return false, err
 	}
 

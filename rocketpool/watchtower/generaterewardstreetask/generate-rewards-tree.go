@@ -11,12 +11,12 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/rewards"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
@@ -46,13 +46,7 @@ const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	*t = Task{
-		Services: s,
-		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-	}
-
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 

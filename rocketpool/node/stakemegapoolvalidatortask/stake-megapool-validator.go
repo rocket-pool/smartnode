@@ -7,12 +7,11 @@ import (
 	"strconv"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
@@ -23,7 +22,6 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/validator"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/eth2"
 )
@@ -108,9 +106,6 @@ func validatorInSelectedBeaconState(validatorIndex string, stateValidatorCount i
 
 // Stake megapool validator task
 type Task struct {
-	d   *client.Client
-	gas rpgas.Policy
-
 	task.Services
 	task.Cooldown
 }
@@ -122,19 +117,7 @@ const stakeMegapoolValidatorColor = color.FgHiBlue
 
 var logger = log.NewColorLogger(stakeMegapoolValidatorColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	d, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-
-	*t = Task{
-		Services: s,
-		d:        d,
-		gas:      gas,
-	}
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
@@ -356,7 +339,7 @@ func (t *Task) submitStake(mp megapool.Megapool, beaconState eth2.BeaconState, s
 
 func (t *Task) finishStake(stakedValidators int, stakeErr error) error {
 	if stakedValidators > 0 {
-		if err := validator.RestartValidator(t.Cfg, t.BC, &logger, t.d); err != nil {
+		if err := validator.RestartValidator(t.Cfg, t.BC, &logger, t.Docker); err != nil {
 			return err
 		}
 	}
@@ -388,7 +371,7 @@ func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.Beacon
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
@@ -459,7 +442,7 @@ func (t *Task) stakeValidatorWithoutProof(mp megapool.Megapool, validatorId uint
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 

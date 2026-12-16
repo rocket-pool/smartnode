@@ -43,6 +43,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/services/wallet/keystore/lighthouse"
@@ -240,7 +241,7 @@ func run(c *cli.Command) error {
 				if err := t.Run(state); err != nil {
 					errorLog.Println(err)
 				}
-				if !sleepWithContext(ctx, t.GetCooldown()) {
+				if !sleepWithContext(ctx, t.GetCooldown(taskCooldown)) {
 					return
 				}
 			}
@@ -375,32 +376,39 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 		d.stateProvider = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog)
 	}
 
-	// Initialize tasks, in the order they run
-	d.tasks = []task.Task{
-		&managefeerecipienttask.Task{},
-		&defendchallengeexittask.Task{},
-		&defendchallengeperformancetask.Task{},
-		&downloadrewardstreestask.Task{},
-		&defendpdaopropstask.Task{},
-		&verifypdaopropstask.Task{},
-		&prestakemegapoolvalidatortask.Task{},
-		&validateprestakedvalidatorstask.Task{},
-		&stakemegapoolvalidatortask.Task{},
-		&notifyvalidatorexittask.Task{},
-		&notifyfinalbalancetask.Task{},
-		&checkminipoolexitrequeststask.Task{},
-		&checkmegapoolexitrequeststask.Task{},
-		&provisionexpressticketstask.Task{},
-		&distributeminipoolstask.Task{},
-		&setlatestdelegatetask.Task{},
-		&checkportconnectivitytask.Task{},
-	}
+	// Every task shares these services and the auto-tx gas policy
 	s, err := task.LoadServices(c)
 	if err != nil {
 		return nil, err
 	}
+	s.Docker, err = services.GetDocker(c)
+	if err != nil {
+		return nil, err
+	}
+	s.Gas = rpgas.LoadAutoTxGas(cfg, rp, updateLog)
+
+	// Initialize tasks, in the order they run
+	d.tasks = []task.Task{
+		&managefeerecipienttask.Task{Services: s},
+		&defendchallengeexittask.Task{Services: s},
+		&defendchallengeperformancetask.Task{Services: s},
+		&downloadrewardstreestask.Task{Services: s},
+		&defendpdaopropstask.Task{Services: s},
+		&verifypdaopropstask.Task{Services: s},
+		&prestakemegapoolvalidatortask.Task{Services: s},
+		&validateprestakedvalidatorstask.Task{Services: s},
+		&stakemegapoolvalidatortask.Task{Services: s},
+		&notifyvalidatorexittask.Task{Services: s},
+		&notifyfinalbalancetask.Task{Services: s},
+		&checkminipoolexitrequeststask.Task{Services: s},
+		&checkmegapoolexitrequeststask.Task{Services: s},
+		&provisionexpressticketstask.Task{Services: s},
+		&distributeminipoolstask.Task{Services: s},
+		&setlatestdelegatetask.Task{Services: s},
+		&checkportconnectivitytask.Task{Services: s},
+	}
 	for _, t := range d.tasks {
-		if err := t.Init(c, s); err != nil {
+		if err := t.Init(c); err != nil {
 			return nil, err
 		}
 	}

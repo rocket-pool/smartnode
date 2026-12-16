@@ -129,7 +129,7 @@ func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
 	if err != nil {
 		return err
 	}
-	if ok, err := t.gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasInfo, &logger); err != nil || !ok {
 		return err
 	}
 	logger.Printlnf("Challenge %s: %s.", id, action)

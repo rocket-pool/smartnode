@@ -101,7 +101,7 @@ func TestManageFeeRecipientUsesRealWalletWhileObserving(t *testing.T) {
 			command := &cli.Command{
 				Flags: []cli.Flag{&cli.StringFlag{Name: "network-state", Value: "test-snapshot"}},
 				Action: func(_ context.Context, c *cli.Command) error {
-					task := &Task{Services: rptask.Services{Cfg: cfg, Wallet: feeRecipientTestWallet{address: realAddress, masquerading: tt.masquerading}, BC: feeRecipientTestBeacon{}}, stateManager: provider}
+					task := &Task{Services: rptask.Services{Cfg: cfg, Wallet: feeRecipientTestWallet{address: realAddress, masquerading: tt.masquerading}, BC: feeRecipientTestBeacon{}, Cmd: c}, stateManager: provider}
 					err := task.Run(observedState)
 					wantError := tt.masquerading || tt.missingReal || tt.fetchError
 					if (err != nil) != wantError {

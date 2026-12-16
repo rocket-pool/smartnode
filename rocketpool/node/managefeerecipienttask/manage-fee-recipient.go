@@ -4,12 +4,11 @@ import (
 	"fmt"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/rocketpool/feerecipient"
 
@@ -24,7 +23,6 @@ import (
 
 // Manage fee recipient task
 type Task struct {
-	d            *client.Client
 	stateManager state.NetworkStateProvider
 
 	task.Services
@@ -38,25 +36,15 @@ const manageFeeRecipientColor = color.FgHiCyan
 
 var logger = log.NewColorLogger(manageFeeRecipientColor)
 
-func (m *Task) Init(c *cli.Command, s task.Services) error {
-
+func (m *Task) Init(c *cli.Command) error {
 	// Fee recipient management targets the real node address, even in observe mode
 	hdWallet, err := services.GetHdWallet(c)
 	if err != nil {
 		return err
 	}
-	s.Wallet = hdWallet
-	d, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-	*m = Task{
-		Services: s,
-		d:        d,
-	}
-	m.stateManager = state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger)
+	m.Wallet = hdWallet
+	m.stateManager = state.NewNetworkStateManager(m.RP, m.Cfg.Smartnode.GetStateManagerContracts(), m.BC, &logger)
 	return nil
-
 }
 
 // Manage fee recipient
@@ -128,7 +116,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 			logger.Printlnf("Error updating fee recipient files: %s", err.Error())
 			logger.Println("Shutting down the validator client for safety to prevent you from being penalized...")
 
-			err = validator.StopValidator(m.Cfg, m.BC, &logger, m.d)
+			err = validator.StopValidator(m.Cfg, m.BC, &logger, m.Docker)
 			if err != nil {
 				return fmt.Errorf("error stopping validator client: %w", err)
 			}
@@ -137,7 +125,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 
 		// Restart the VC
 		logger.Println("Fee recipient files updated successfully! Restarting validator client...")
-		err = validator.RestartValidator(m.Cfg, m.BC, &logger, m.d)
+		err = validator.RestartValidator(m.Cfg, m.BC, &logger, m.Docker)
 		if err != nil {
 			return fmt.Errorf("error restarting validator client: %w", err)
 		}

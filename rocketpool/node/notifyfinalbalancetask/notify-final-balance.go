@@ -5,11 +5,9 @@ import (
 	"strconv"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
-
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
@@ -19,7 +17,6 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
@@ -30,10 +27,6 @@ type finalBalanceCandidate struct {
 
 // Notify final balance task
 type Task struct {
-	c   *cli.Command
-	d   *client.Client
-	gas rpgas.Policy
-
 	task.Services
 	task.Cooldown
 }
@@ -45,20 +38,7 @@ const notifyFinalBalanceColor = color.FgHiMagenta
 
 var logger = log.NewColorLogger(notifyFinalBalanceColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	d, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-
-	*t = Task{
-		Services: s,
-		c:        c,
-		d:        d,
-		gas:      gas,
-	}
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
@@ -166,7 +146,7 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 	}
 	slot := validatorDetails.WithdrawableEpoch * slotsPerEpoch
 
-	proof, err := services.BuildMegapoolFinalBalanceProof(t.c, rp, slot, validatorIndex, validatorDetails.Pubkey)
+	proof, err := services.BuildMegapoolFinalBalanceProof(t.Cmd, rp, slot, validatorIndex, validatorDetails.Pubkey)
 	if err != nil {
 		return fmt.Errorf("error getting withdrawal proof for validator 0x%s (index: %d): %w", validatorDetails.Pubkey.String(), validatorIndex, err)
 	}
@@ -180,7 +160,7 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 

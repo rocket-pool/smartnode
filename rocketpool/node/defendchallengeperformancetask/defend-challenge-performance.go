@@ -5,28 +5,23 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Defend this node's validators and optionally enforce community challenges.
 type Task struct {
-	c             *cli.Command
-	d             *client.Client
-	gas           rpgas.Policy
 	intervalSize  *big.Int
 	discovery     performanceChallengeDiscovery
 	bondDiscovery challengeBondDiscovery
@@ -73,26 +68,12 @@ const defendChallengePerformanceColor = color.FgHiBlue
 
 var logger = log.NewColorLogger(defendChallengePerformanceColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	d, err := services.GetDocker(c)
+func (t *Task) Init(_ *cli.Command) error {
+	eventLogInterval, err := t.Cfg.GetEventLogInterval()
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-
-	eventLogInterval, err := s.Cfg.GetEventLogInterval()
-	if err != nil {
-		return err
-	}
-
-	*t = Task{
-		Services:     s,
-		c:            c,
-		d:            d,
-		gas:          gas,
-		intervalSize: big.NewInt(int64(eventLogInterval)),
-	}
+	t.intervalSize = big.NewInt(int64(eventLogInterval))
 	return nil
 }
 
@@ -159,7 +140,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			continue
 		}
 		logger.Printlnf("Challenge %s: building a defense proof.", challenge.challengeId)
-		defense, err := services.BuildPerformanceChallengeDefense(t.c, challenge.binding())
+		defense, err := services.BuildPerformanceChallengeDefense(t.Cmd, challenge.binding())
 		if err != nil {
 			logger.Printlnf("challenge %s: %v", challenge.challengeId, err)
 			continue
@@ -232,7 +213,7 @@ func (t *Task) submitChallengeTransaction(id *big.Int, action string, opts *bind
 		return err
 	}
 	// Set the gas settings
-	ok, err := t.gas.Apply(opts, limits, &logger)
+	ok, err := t.Gas.Apply(opts, limits, &logger)
 	if err != nil {
 		return err
 	}

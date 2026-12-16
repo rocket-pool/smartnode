@@ -6,19 +6,17 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/collectors"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
-	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
@@ -30,12 +28,10 @@ const (
 )
 
 type Task struct {
-	gas rpgas.Policy
 
 	// Collector receives the task's metrics; set by the daemon before Init
-	Collector        *collectors.SoloMigrationCollector
-	running          task.Guard
-	generationPrefix string
+	Collector *collectors.SoloMigrationCollector
+	running   task.Guard
 
 	task.Services
 	task.Cooldown
@@ -48,19 +44,14 @@ const checkSoloMigrationsColor = color.FgCyan
 
 var logger = log.NewColorLogger(checkSoloMigrationsColor)
 
+// generationPrefix starts every log line about the task\'s work
+const generationPrefix = "[Solo Migration]"
+
 const errorColor = color.FgRed
 
 var errLogger = log.NewColorLogger(errorColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	*t = Task{
-		Services:         s,
-		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
-		gas:              utils.WatchtowerGas{Cfg: s.Cfg},
-		Collector:        t.Collector,
-		generationPrefix: "[Solo Migration]",
-	}
+func (t *Task) Init(_ *cli.Command) error {
 	return nil
 }
 
@@ -81,7 +72,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		err := t.checkSoloMigrations(state)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", t.generationPrefix, err))
+			t.handleError(fmt.Errorf("%s %w", generationPrefix, err))
 			return
 		}
 
@@ -241,7 +232,7 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 	}
 
 	// Set the gas settings
-	ok, err := t.gas.Apply(opts, gasLimits, &logger)
+	ok, err := t.Gas.Apply(opts, gasLimits, &logger)
 	if err != nil {
 		t.printMessage(fmt.Sprintf("could not set the gas settings: %s", err.Error()))
 		return
@@ -277,5 +268,5 @@ func (t *Task) handleError(err error) {
 
 // Print a message from the tree generation goroutine
 func (t *Task) printMessage(message string) {
-	logger.Printlnf("%s %s", t.generationPrefix, message)
+	logger.Printlnf("%s %s", generationPrefix, message)
 }

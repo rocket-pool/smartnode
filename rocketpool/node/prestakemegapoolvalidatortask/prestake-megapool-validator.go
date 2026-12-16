@@ -7,27 +7,22 @@ import (
 	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
+	"github.com/urfave/cli/v3"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
-	"github.com/moby/moby/client"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/deposit"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
 // Prestake megapool validator task
 type Task struct {
-	d                   *client.Client
-	gas                 rpgas.Policy
 	autoAssignmentDelay uint16
 
 	task.Services
@@ -41,22 +36,8 @@ const prestakeMegapoolValidatorColor = color.FgHiGreen
 
 var logger = log.NewColorLogger(prestakeMegapoolValidatorColor)
 
-func (t *Task) Init(c *cli.Command, s task.Services) error {
-
-	d, err := services.GetDocker(c)
-	if err != nil {
-		return err
-	}
-
-	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
-	autoAssignmentDelay := s.Cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)
-
-	*t = Task{
-		Services:            s,
-		d:                   d,
-		gas:                 gas,
-		autoAssignmentDelay: autoAssignmentDelay,
-	}
+func (t *Task) Init(_ *cli.Command) error {
+	t.autoAssignmentDelay = t.Cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)
 	return nil
 }
 
@@ -145,7 +126,7 @@ func (t *Task) assignDeposit(callopts *bind.CallOpts) error {
 		return err
 	}
 	// Set the gas settings
-	if ok, err := t.gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+	if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
 		return err
 	}
 
