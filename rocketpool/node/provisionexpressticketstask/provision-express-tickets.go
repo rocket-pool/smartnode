@@ -10,28 +10,23 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/node"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Provision Express Tickets task
 type Task struct {
 	c        *cli.Command
 	log      log.ColorLogger
-	cfg      *config.RocketPoolConfig
-	w        wallet.Wallet
-	rp       *rocketpool.RocketPool
 	d        *client.Client
 	gas      rpgas.Policy
 	disabled bool
 
+	task.Services
 	task.Cooldown
 }
 
@@ -48,14 +43,13 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp := s.Cfg, s.Wallet, s.RP
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 	disabled := false
 	if gas.Threshold.IsZero() {
 		logger.Println("Automatic tx gas threshold is 0, disabling auto-provision.")
@@ -63,11 +57,9 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 
 	*t = Task{
+		Services: s,
 		c:        c,
 		log:      logger,
-		cfg:      cfg,
-		w:        w,
-		rp:       rp,
 		d:        d,
 		gas:      gas,
 		disabled: disabled,
@@ -86,13 +78,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	t.log.Println("Checking for express tickets to provision...")
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
 
 	// Check if express tickets have been provisioned
-	provisioned, err := node.GetExpressTicketsProvisioned(t.rp, nodeAccount.Address, nil)
+	provisioned, err := node.GetExpressTicketsProvisioned(t.RP, nodeAccount.Address, nil)
 	if err != nil {
 		return err
 	}
@@ -102,7 +94,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// GetExpressTicketCount will provide the expected number of express tickets since the node is not provisioned
-	expressTicketCount, err := node.GetExpressTicketCount(t.rp, nodeAccount.Address, nil)
+	expressTicketCount, err := node.GetExpressTicketCount(t.RP, nodeAccount.Address, nil)
 	if err != nil {
 		return err
 	}
@@ -126,13 +118,13 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 	t.log.Printlnf("Provisioning express tickets for %s...", nodeAddress.Hex())
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Get the gas limit
-	gasLimits, err := node.EstimateProvisionExpressTicketsGas(t.rp, nodeAddress, opts)
+	gasLimits, err := node.EstimateProvisionExpressTicketsGas(t.RP, nodeAddress, opts)
 	if err != nil {
 		return err
 	}
@@ -142,13 +134,13 @@ func (t *Task) provisionExpress(nodeAddress common.Address) error {
 	}
 
 	// Provision Express Tickets
-	hash, err := node.ProvisionExpressTickets(t.rp, nodeAddress, opts)
+	hash, err := node.ProvisionExpressTickets(t.RP, nodeAddress, opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

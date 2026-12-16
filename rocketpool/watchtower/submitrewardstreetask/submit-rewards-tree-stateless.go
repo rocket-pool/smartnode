@@ -33,7 +33,6 @@ import (
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
 )
 
@@ -42,16 +41,12 @@ type Task struct {
 	c                *cli.Command
 	log              *log.ColorLogger
 	errLog           *log.ColorLogger
-	cfg              *config.RocketPoolConfig
 	gas              rpgas.Policy
-	w                wallet.Wallet
-	rp               *rocketpool.RocketPool
-	ec               rocketpool.ExecutionClient
-	bc               beacon.Client
 	running          task.Guard
 	generationPrefix string
 	m                *state.NetworkStateManager
 
+	task.Services
 	task.Cooldown
 }
 
@@ -70,21 +65,16 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc, ec := s.Cfg, s.Wallet, s.RP, s.BC, s.EC
 
 	*t = Task{
+		Services:         s,
 		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
 		c:                c,
 		log:              &logger,
 		errLog:           &errorLogger,
-		cfg:              cfg,
-		gas:              utils.WatchtowerGas{Cfg: cfg},
-		ec:               ec,
-		bc:               bc,
-		w:                w,
-		rp:               rp,
+		gas:              utils.WatchtowerGas{Cfg: s.Cfg},
 		generationPrefix: "[Merkle Tree]",
-		m:                state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &logger),
+		m:                state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger),
 	}
 
 	return nil
@@ -104,14 +94,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
 
 	// Check node trusted status
 	if !nodeTrusted {
-		if t.cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Generate {
+		if t.Cfg.Smartnode.RewardsTreeMode.Value.(cfgtypes.RewardsMode) != cfgtypes.RewardsMode_Generate {
 			return nil
 		}
 		// Create the state, since it's not done except for manual generators
@@ -138,7 +128,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		opts := &bind.CallOpts{
 			BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
 		}
-		startTime, err = tokens.GetRPLInflationIntervalStartTime(t.rp, opts)
+		startTime, err = tokens.GetRPLInflationIntervalStartTime(t.RP, opts)
 		if err != nil {
 			return fmt.Errorf("start time is zero, but error getting Rocket Pool deployment block: %w", err)
 		}
@@ -165,7 +155,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	elBlockNumber := snapshotEnd.ExecutionBlock
 
 	// Get the number of the EL block matching the CL snapshot block
-	snapshotElBlockHeader, err := t.ec.HeaderByNumber(context.Background(), big.NewInt(int64(elBlockNumber)))
+	snapshotElBlockHeader, err := t.EC.HeaderByNumber(context.Background(), big.NewInt(int64(elBlockNumber)))
 	if err != nil {
 		return err
 	}
@@ -182,7 +172,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the expected file paths
-	rewardsTreePathJSON := t.cfg.Smartnode.GetRewardsTreePath(currentIndex, true, config.RewardsExtensionJSON)
+	rewardsTreePathJSON := t.Cfg.Smartnode.GetRewardsTreePath(currentIndex, true, config.RewardsExtensionJSON)
 	compressedRewardsTreePathJSON := rewardsTreePathJSON + config.RewardsTreeIpfsExtension
 
 	// Check if we can reuse an existing file for this interval
@@ -288,7 +278,7 @@ func (t *Task) generateTree(intervalsPassed time.Duration, nodeTrusted bool, cur
 	go func() {
 
 		// Get an appropriate client
-		client, err := utils.GetBestApiClient(t.rp, t.cfg, t.printMessage, snapshotElBlockHeader.Number)
+		client, err := utils.GetBestApiClient(t.RP, t.Cfg, t.printMessage, snapshotElBlockHeader.Number)
 		if err != nil {
 			t.handleError(err)
 			return
@@ -316,7 +306,7 @@ func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.
 	t.log.Printlnf("Rewards checkpoint has passed, starting Merkle tree generation for interval %d in the background.\n%s Snapshot Beacon block = %d, EL block = %d, running from %s to %s", currentIndex, t.generationPrefix, snapshotBeaconBlock, elBlockIndex, startTime, endTime)
 
 	// Create a new state gen manager
-	mgr := state.NewNetworkStateManager(rp, t.cfg.Smartnode.GetStateManagerContracts(), t.bc, t.log)
+	mgr := state.NewNetworkStateManager(rp, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, t.log)
 
 	// Create a new state for the target block
 	state, err := mgr.GetStateForSlot(snapshotBeaconBlock)
@@ -325,7 +315,7 @@ func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.
 	}
 
 	// Generate the rewards file
-	treegen, err := rprewards.NewTreeGenerator(t.log, t.generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.cfg), t.cfg, t.bc, currentIndex, startTime, endTime, snapshotEnd, snapshotElBlockHeader, uint64(intervalsPassed))
+	treegen, err := rprewards.NewTreeGenerator(t.log, t.generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, currentIndex, startTime, endTime, snapshotEnd, snapshotElBlockHeader, uint64(intervalsPassed))
 	if err != nil {
 		return fmt.Errorf("Error creating Merkle tree generator: %w", err)
 	}
@@ -385,7 +375,7 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	}
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return false, err
 	}
@@ -408,7 +398,7 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	}
 
 	// Skip submission if the period has already reached consensus.
-	currentRewardIndex, err := t.rp.GetRewardIndex(nil)
+	currentRewardIndex, err := t.RP.GetRewardIndex(nil)
 	if err != nil {
 		t.log.Printlnf("Could not get current reward index: %s.", err.Error())
 		t.log.Printlnf("Proceeding with submission.")
@@ -418,7 +408,7 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	}
 
 	// Get the gas limit
-	gasLimits, err = rewards.EstimateSubmitRewardSnapshotGas(t.rp, submission, opts)
+	gasLimits, err = rewards.EstimateSubmitRewardSnapshotGas(t.RP, submission, opts)
 	if err != nil {
 		return false, fmt.Errorf("Could not estimate the gas required to submit the rewards tree: %w", err)
 	}
@@ -430,13 +420,13 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 
 	var hash common.Hash
 	// Submit rewards snapshot
-	hash, err = rewards.SubmitRewardSnapshot(t.rp, submission, opts)
+	hash, err = rewards.SubmitRewardSnapshot(t.RP, submission, opts)
 	if err != nil {
 		return false, err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
 	if err != nil {
 		return false, err
 	}
@@ -455,7 +445,7 @@ func zeroIfNil(v *big.Int) *big.Int {
 func (t *Task) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex) (*rprewards.SnapshotEnd, error) {
 
 	// Get the beacon head
-	beaconHead, err := t.bc.GetBeaconHead()
+	beaconHead, err := t.BC.GetBeaconHead()
 	if err != nil {
 		return nil, fmt.Errorf("Error getting Beacon head: %w", err)
 	}
@@ -481,7 +471,7 @@ func (t *Task) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex)
 	// Get the first successful block
 	for {
 		// Try to get the current block
-		block, exists, err := t.bc.GetBeaconBlock(fmt.Sprint(targetSlot))
+		block, exists, err := t.BC.GetBeaconBlock(fmt.Sprint(targetSlot))
 		if err != nil {
 			return nil, fmt.Errorf("Error getting Beacon block %d: %w", targetSlot, err)
 		}
@@ -494,7 +484,7 @@ func (t *Task) getSnapshotEnd(endTime time.Time, state *state.NetworkStateIndex)
 		}
 
 		// Gloas blocks only commit to the EL block hash, so the number has to be resolved
-		elBlockNumber, hasElBlock, err := beacon.ResolveExecutionBlockNumber(context.Background(), t.ec, block)
+		elBlockNumber, hasElBlock, err := beacon.ResolveExecutionBlockNumber(context.Background(), t.EC, block)
 		if err != nil {
 			return nil, err
 		}
@@ -537,5 +527,5 @@ func (t *Task) hasSubmittedTree(nodeAddress common.Address, index *big.Int) (boo
 		return false, err
 	}
 
-	return t.rp.RocketStorage.GetBool(nil, crypto.Keccak256Hash(packedBytes))
+	return t.RP.RocketStorage.GetBool(nil, crypto.Keccak256Hash(packedBytes))
 }

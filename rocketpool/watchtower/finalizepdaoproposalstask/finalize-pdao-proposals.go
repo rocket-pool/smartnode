@@ -10,29 +10,23 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
 
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Finalize PDAO proposals task
 type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
-	cfg *config.RocketPoolConfig
 	gas rpgas.Policy
-	w   wallet.Wallet
-	ec  rocketpool.ExecutionClient
-	rp  *rocketpool.RocketPool
 
+	task.Services
 	task.Cooldown
 }
 
@@ -49,17 +43,13 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, ec := s.Cfg, s.Wallet, s.RP, s.EC
 
 	*t = Task{
+		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
 		log:      logger,
-		cfg:      cfg,
-		gas:      utils.WatchtowerGas{Cfg: cfg},
-		w:        w,
-		ec:       ec,
-		rp:       rp,
+		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
 }
@@ -112,13 +102,13 @@ func (t *Task) finalizeProposal(propID uint64) error {
 	t.log.Printlnf("Finalizing proposal %d...", propID)
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Get the gas limit
-	gasLimits, err := protocol.EstimateFinalizeGas(t.rp, propID, opts)
+	gasLimits, err := protocol.EstimateFinalizeGas(t.RP, propID, opts)
 	if err != nil {
 		return fmt.Errorf("Could not estimate the gas required to finalize the proposal: %w", err)
 	}
@@ -129,13 +119,13 @@ func (t *Task) finalizeProposal(propID uint64) error {
 	}
 
 	// Dissolve
-	hash, err := protocol.Finalize(t.rp, propID, opts)
+	hash, err := protocol.Finalize(t.RP, propID, opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

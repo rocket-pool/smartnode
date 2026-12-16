@@ -10,28 +10,22 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Dissolve timed out megapool validators task
 type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
-	cfg *config.RocketPoolConfig
 	gas rpgas.Policy
-	w   wallet.Wallet
-	ec  rocketpool.ExecutionClient
-	rp  *rocketpool.RocketPool
 
+	task.Services
 	task.Cooldown
 }
 
@@ -48,17 +42,13 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, ec := s.Cfg, s.Wallet, s.RP, s.EC
 
 	*t = Task{
+		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
 		log:      logger,
-		cfg:      cfg,
-		gas:      utils.WatchtowerGas{Cfg: cfg},
-		w:        w,
-		ec:       ec,
-		rp:       rp,
+		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
 }
@@ -83,7 +73,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 // Get megapool validators that can be dissolved
 func (t *Task) dissolveMegapoolValidators(state *state.NetworkStateIndex) error {
-	timeBeforeDissolve, err := protocol.GetMegapoolTimeBeforeDissolve(t.rp, nil)
+	timeBeforeDissolve, err := protocol.GetMegapoolTimeBeforeDissolve(t.RP, nil)
 	if err != nil {
 		return err
 	}
@@ -110,13 +100,13 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	t.log.Printlnf("Dissolving megapool validator ID: %d from megapool %s...", validator.ValidatorId, validator.MegapoolAddress)
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Load the megapool contract
-	mp, err := megapool.NewMegaPoolV1(t.rp, validator.MegapoolAddress, nil)
+	mp, err := megapool.NewMegaPoolV1(t.RP, validator.MegapoolAddress, nil)
 	if err != nil {
 		return err
 	}
@@ -139,7 +129,7 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

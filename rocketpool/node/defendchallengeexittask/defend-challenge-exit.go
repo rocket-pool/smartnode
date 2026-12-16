@@ -22,23 +22,18 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Stake megapool validator task
 type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
-	cfg *config.RocketPoolConfig
-	w   wallet.Wallet
-	rp  *rocketpool.RocketPool
-	bc  beacon.Client
 	d   *client.Client
 	gas rpgas.Policy
 
+	task.Services
 	task.Cooldown
 }
 
@@ -55,23 +50,19 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	*t = Task{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		rp:  rp,
-		bc:  bc,
-		d:   d,
-		gas: gas,
+		Services: s,
+		c:        c,
+		log:      logger,
+		d:        d,
+		gas:      gas,
 	}
 	return nil
 }
@@ -87,13 +78,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
 
 	// Check if the megapool is deployed
-	deployed, err := megapool.GetMegapoolDeployed(t.rp, nodeAccount.Address, opts)
+	deployed, err := megapool.GetMegapoolDeployed(t.RP, nodeAccount.Address, opts)
 	if err != nil {
 		return err
 	}
@@ -102,19 +93,19 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the megapool address
-	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.rp, nodeAccount.Address, opts)
+	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, nodeAccount.Address, opts)
 	if err != nil {
 		return err
 	}
 
 	// Load the megapool
-	mp, err := megapool.NewMegaPoolV1(t.rp, megapoolAddress, nil)
+	mp, err := megapool.NewMegaPoolV1(t.RP, megapoolAddress, nil)
 	if err != nil {
 		return err
 	}
 
 	// Iterate over megapool validators checking whether they were incorrectly challenged
-	validatorInfo, err := services.GetMegapoolValidatorDetails(t.rp, t.bc, megapoolAddress, opts, false)
+	validatorInfo, err := services.GetMegapoolValidatorDetails(t.RP, t.BC, megapoolAddress, opts, false)
 	if err != nil {
 		return err
 	}
@@ -129,7 +120,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 				t.log.Printlnf("The validator %d was incorrectly challenged and needs a not-exiting proof", validatorInfo[i].ValidatorId)
 			}
 
-			err := t.defendChallenge(t.rp, mp, validatorInfo[i].ValidatorId, types.ValidatorPubkey(validatorInfo[i].PubKey), exiting)
+			err := t.defendChallenge(t.RP, mp, validatorInfo[i].ValidatorId, types.ValidatorPubkey(validatorInfo[i].PubKey), exiting)
 			if err != nil {
 				t.log.Printlnf("error defending the challenge: %v", err)
 			}
@@ -145,18 +136,18 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, validatorId uint32, validatorPubkey types.ValidatorPubkey, exiting bool) error {
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	t.log.Printlnf("Crafting a validator proof.")
 
-	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.bc, rp.Client)
+	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.BC, rp.Client)
 	if err != nil {
 		return err
 	}
-	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.bc, validatorPubkey, beaconState)
+	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, validatorPubkey, beaconState)
 	if err != nil {
 		t.log.Printlnf("[ERROR] There was an error during the proof creation process: %v", err)
 		return err
@@ -208,7 +199,7 @@ func (t *Task) defendChallenge(rp *rocketpool.RocketPool, mp megapool.Megapool, 
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

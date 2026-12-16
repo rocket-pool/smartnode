@@ -16,28 +16,23 @@ import (
 
 	"github.com/rocket-pool/smartnode/bindings/deposit"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Prestake megapool validator task
 type Task struct {
 	c                   *cli.Command
 	log                 log.ColorLogger
-	cfg                 *config.RocketPoolConfig
-	w                   wallet.Wallet
-	rp                  *rocketpool.RocketPool
 	d                   *client.Client
 	gas                 rpgas.Policy
 	autoAssignmentDelay uint16
 
+	task.Services
 	task.Cooldown
 }
 
@@ -54,22 +49,19 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp := s.Cfg, s.Wallet, s.RP
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
-	autoAssignmentDelay := cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
+	autoAssignmentDelay := s.Cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)
 
 	*t = Task{
+		Services:            s,
 		c:                   c,
 		log:                 logger,
-		cfg:                 cfg,
-		w:                   w,
-		rp:                  rp,
 		d:                   d,
 		gas:                 gas,
 		autoAssignmentDelay: autoAssignmentDelay,
@@ -83,13 +75,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	t.log.Println("Checking for megapool validators to pre-stake...")
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
 
 	// Check if the megapool is deployed
-	deployed, err := megapool.GetMegapoolDeployed(t.rp, nodeAccount.Address, nil)
+	deployed, err := megapool.GetMegapoolDeployed(t.RP, nodeAccount.Address, nil)
 	if err != nil {
 		return err
 	}
@@ -98,13 +90,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the megapool address
-	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.rp, nodeAccount.Address, nil)
+	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, nodeAccount.Address, nil)
 	if err != nil {
 		return err
 	}
 
 	// Check the next megapool address to be assigned (at the top of the queue)
-	nextAssignment, err := deposit.GetQueueTop(t.rp, nil)
+	nextAssignment, err := deposit.GetQueueTop(t.RP, nil)
 	if err != nil {
 		return err
 	}
@@ -119,7 +111,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Check when the last assignment happened and wait autoAssignmentDelay hours
 	// Get the head moved block
-	block, err := t.rp.Client.HeaderByNumber(context.Background(), nextAssignment.HeadMovedBlock)
+	block, err := t.RP.Client.HeaderByNumber(context.Background(), nextAssignment.HeadMovedBlock)
 	if err != nil {
 		return fmt.Errorf("Can't get the block time when the last assignment happened: %w", err)
 	}
@@ -150,13 +142,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) assignDeposit(callopts *bind.CallOpts) error {
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Get the gas limit
-	gasLimits, err := deposit.EstimateAssignDepositsGas(t.rp, big.NewInt(1), opts)
+	gasLimits, err := deposit.EstimateAssignDepositsGas(t.RP, big.NewInt(1), opts)
 	if err != nil {
 		t.log.Printlnf("error estimating assignment %v", err)
 		return err
@@ -167,13 +159,13 @@ func (t *Task) assignDeposit(callopts *bind.CallOpts) error {
 	}
 
 	// Call assign
-	hash, err := deposit.AssignDeposits(t.rp, big.NewInt(1), opts)
+	hash, err := deposit.AssignDeposits(t.RP, big.NewInt(1), opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

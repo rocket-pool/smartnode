@@ -12,17 +12,14 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Settings
@@ -32,12 +29,9 @@ const MinipoolStatusBatchSize = 20
 type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
-	cfg *config.RocketPoolConfig
 	gas rpgas.Policy
-	w   wallet.Wallet
-	ec  rocketpool.ExecutionClient
-	rp  *rocketpool.RocketPool
 
+	task.Services
 	task.Cooldown
 }
 
@@ -54,17 +48,13 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, ec := s.Cfg, s.Wallet, s.RP, s.EC
 
 	*t = Task{
+		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
 		log:      logger,
-		cfg:      cfg,
-		gas:      utils.WatchtowerGas{Cfg: cfg},
-		w:        w,
-		ec:       ec,
-		rp:       rp,
+		gas:      utils.WatchtowerGas{Cfg: s.Cfg},
 	}
 	return nil
 }
@@ -121,7 +111,7 @@ func (t *Task) getTimedOutMinipools(state *state.NetworkStateIndex) ([]minipool.
 	for _, mpd := range state.MinipoolDetails {
 		statusTime := time.Unix(mpd.StatusTime.Int64(), 0)
 		if mpd.Status == rptypes.Prelaunch && blockTime.Sub(statusTime) >= launchTimeout {
-			mp, err := minipool.NewMinipoolFromVersion(t.rp, mpd.MinipoolAddress, mpd.Version, opts)
+			mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, opts)
 			if err != nil {
 				return nil, fmt.Errorf("error creating binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 			}
@@ -141,7 +131,7 @@ func (t *Task) dissolveMinipool(mp minipool.Minipool) error {
 	t.log.Printlnf("Dissolving minipool %s...", mp.GetAddress().Hex())
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
@@ -164,7 +154,7 @@ func (t *Task) dissolveMinipool(mp minipool.Minipool) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

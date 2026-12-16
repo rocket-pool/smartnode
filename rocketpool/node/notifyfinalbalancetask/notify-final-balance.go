@@ -19,10 +19,8 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 type finalBalanceCandidate struct {
@@ -34,13 +32,10 @@ type finalBalanceCandidate struct {
 type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
-	cfg *config.RocketPoolConfig
-	w   wallet.Wallet
-	rp  *rocketpool.RocketPool
-	bc  beacon.Client
 	d   *client.Client
 	gas rpgas.Policy
 
+	task.Services
 	task.Cooldown
 }
 
@@ -57,23 +52,19 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	*t = Task{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		rp:  rp,
-		bc:  bc,
-		d:   d,
-		gas: gas,
+		Services: s,
+		c:        c,
+		log:      logger,
+		d:        d,
+		gas:      gas,
 	}
 	return nil
 }
@@ -84,7 +75,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	t.log.Println("Checking if there are megapool validators with a final balance withdrawn...")
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
@@ -100,7 +91,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	megapoolAddress := nodeDetails.MegapoolAddress
 
-	mp, err := megapool.NewMegaPoolV1(t.rp, megapoolAddress, nil)
+	mp, err := megapool.NewMegaPoolV1(t.RP, megapoolAddress, nil)
 	if err != nil {
 		return err
 	}
@@ -129,7 +120,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return nil
 	}
 
-	head, err := t.bc.GetBeaconHead()
+	head, err := t.BC.GetBeaconHead()
 	if err != nil {
 		return fmt.Errorf("error getting beacon head: %w", err)
 	}
@@ -137,7 +128,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	for i, candidate := range candidates {
 		candidatePubkeys[i] = candidate.pubkey
 	}
-	statuses, err := t.bc.GetValidatorStatuses(candidatePubkeys, nil)
+	statuses, err := t.BC.GetValidatorStatuses(candidatePubkeys, nil)
 	if err != nil {
 		return fmt.Errorf("error getting validator statuses at beacon head: %w", err)
 	}
@@ -150,7 +141,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		t.log.Printlnf("The validator id %d needs a final balance proof", candidate.id)
-		err := t.createFinalBalanceProof(t.rp, mp, state, candidate.id, status)
+		err := t.createFinalBalanceProof(t.RP, mp, state, candidate.id, status)
 		if err != nil {
 			t.log.Printlnf("Error creating final balance proof for validator %d: %s", candidate.id, err)
 		}
@@ -164,7 +155,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Megapool, state *state.NetworkStateIndex, validatorId uint32, validatorDetails beacon.ValidatorStatus) error {
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
@@ -207,7 +198,7 @@ func (t *Task) createFinalBalanceProof(rp *rocketpool.RocketPool, mp megapool.Me
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

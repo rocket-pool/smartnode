@@ -23,11 +23,8 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/validator"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/types/eth2"
 )
 
@@ -113,13 +110,10 @@ func validatorInSelectedBeaconState(validatorIndex string, stateValidatorCount i
 type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
-	cfg *config.RocketPoolConfig
-	w   wallet.Wallet
-	rp  *rocketpool.RocketPool
-	bc  beacon.Client
 	d   *client.Client
 	gas rpgas.Policy
 
+	task.Services
 	task.Cooldown
 }
 
@@ -136,23 +130,19 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	*t = Task{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		rp:  rp,
-		bc:  bc,
-		d:   d,
-		gas: gas,
+		Services: s,
+		c:        c,
+		log:      logger,
+		d:        d,
+		gas:      gas,
 	}
 	return nil
 }
@@ -168,13 +158,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
 
 	// Check if the megapool is deployed
-	deployed, err := megapool.GetMegapoolDeployed(t.rp, nodeAccount.Address, opts)
+	deployed, err := megapool.GetMegapoolDeployed(t.RP, nodeAccount.Address, opts)
 	if err != nil {
 		return err
 	}
@@ -183,19 +173,19 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the megapool address
-	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.rp, nodeAccount.Address, opts)
+	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(t.RP, nodeAccount.Address, opts)
 	if err != nil {
 		return err
 	}
 
 	// Load the megapool
-	mp, err := megapool.NewMegaPoolV1(t.rp, megapoolAddress, nil)
+	mp, err := megapool.NewMegaPoolV1(t.RP, megapoolAddress, nil)
 	if err != nil {
 		return err
 	}
 
 	// Iterate over megapool validators checking whether they're ready to stake
-	validatorInfo, err := services.GetMegapoolValidatorDetails(t.rp, t.bc, megapoolAddress, opts, false)
+	validatorInfo, err := services.GetMegapoolValidatorDetails(t.RP, t.BC, megapoolAddress, opts, false)
 	if err != nil {
 		return err
 	}
@@ -219,13 +209,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// A failure here must not send a transaction that the delegate would revert.
 	prooflessEnabled := false
 	if state.Saturn2Deployed {
-		prooflessEnabled, err = protocol.GetStakeWithoutProofEnabled(t.rp, opts)
+		prooflessEnabled, err = protocol.GetStakeWithoutProofEnabled(t.RP, opts)
 		if err != nil {
 			return err
 		}
 	}
 	if prooflessEnabled {
-		delegateVersion, err := rocketpool.GetContractVersion(t.rp, megapoolAddress, opts)
+		delegateVersion, err := rocketpool.GetContractVersion(t.RP, megapoolAddress, opts)
 		if err != nil {
 			return fmt.Errorf("error getting megapool %s delegate version: %w", megapoolAddress.Hex(), err)
 		}
@@ -305,7 +295,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	if stakeErr == nil && validatorsProcessed < batchSize && len(proofQueue) > 0 {
-		beaconState, proofTimestamp, err := services.GetHeadBeaconState(t.bc, t.rp.Client)
+		beaconState, proofTimestamp, err := services.GetHeadBeaconState(t.BC, t.RP.Client)
 		if err != nil {
 			stakeErr = err
 		} else {
@@ -349,7 +339,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 func (t *Task) executionHeadTimestamp() (uint64, error) {
-	header, err := t.rp.Client.HeaderByNumber(context.Background(), nil)
+	header, err := t.RP.Client.HeaderByNumber(context.Background(), nil)
 	if err != nil {
 		return 0, fmt.Errorf("error getting execution head: %w", err)
 	}
@@ -365,7 +355,7 @@ func (t *Task) submitStake(mp megapool.Megapool, beaconState eth2.BeaconState, s
 	if action == stakeWithoutProof {
 		err = t.stakeValidatorWithoutProof(mp, validatorId)
 	} else {
-		err = t.stakeValidator(t.rp, beaconState, slotTimestamp, mp, validatorId, candidate.pubkey)
+		err = t.stakeValidator(t.RP, beaconState, slotTimestamp, mp, validatorId, candidate.pubkey)
 	}
 	if err != nil {
 		t.log.Printlnf("Error staking validator %d: %v", validatorId, err)
@@ -375,7 +365,7 @@ func (t *Task) submitStake(mp megapool.Megapool, beaconState eth2.BeaconState, s
 
 func (t *Task) finishStake(stakedValidators int, stakeErr error) error {
 	if stakedValidators > 0 {
-		if err := validator.RestartValidator(t.cfg, t.bc, &t.log, t.d); err != nil {
+		if err := validator.RestartValidator(t.Cfg, t.BC, &t.log, t.d); err != nil {
 			return err
 		}
 	}
@@ -385,14 +375,14 @@ func (t *Task) finishStake(stakedValidators int, stakeErr error) error {
 func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.BeaconState, slotTimestamp uint64, mp megapool.Megapool, validatorId uint32, validatorPubkey types.ValidatorPubkey) error {
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	t.log.Printlnf("Crafting a proof that the correct credentials were used on the first beacon chain deposit. This process can take several seconds and is CPU and memory intensive.")
 
-	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.bc, validatorPubkey, beaconState)
+	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, validatorPubkey, beaconState)
 	if err != nil {
 		t.log.Printlnf("There was an error during the proof creation process: %v", err)
 		return err
@@ -418,7 +408,7 @@ func (t *Task) stakeValidator(rp *rocketpool.RocketPool, beaconState eth2.Beacon
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}
@@ -434,7 +424,7 @@ func (t *Task) validatorInBeaconState(candidate prestakeStakeCandidate, stateVal
 	index := candidate.beaconIndex
 	if index != "" {
 		// Refresh the index. The status used to build the candidate can be one slot ahead of the proof state.
-		refreshed, err := t.bc.GetValidatorIndex(candidate.pubkey)
+		refreshed, err := t.BC.GetValidatorIndex(candidate.pubkey)
 		if err != nil {
 			return false, index, err
 		}
@@ -465,7 +455,7 @@ func (t *Task) logProoflessSkip(validatorId uint32, deadline *big.Int, signature
 }
 
 func (t *Task) stakeValidatorWithoutProof(mp megapool.Megapool, validatorId uint32) error {
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
@@ -486,7 +476,7 @@ func (t *Task) stakeValidatorWithoutProof(mp megapool.Megapool, validatorId uint
 	if err != nil {
 		return err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.cfg, txHash, t.rp.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, txHash, t.RP.Client, &t.log); err != nil {
 		return err
 	}
 	t.log.Printlnf("Successfully staked validator %d.", validatorId)

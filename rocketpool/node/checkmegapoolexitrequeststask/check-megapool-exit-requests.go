@@ -18,7 +18,6 @@ import (
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
 	"github.com/rocket-pool/smartnode/bindings/network"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	rpvalidator "github.com/rocket-pool/smartnode/rocketpool/validator"
@@ -26,10 +25,8 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Keep exit requests in the scan for seven days after the cooperative phase.
@@ -41,14 +38,11 @@ const megapoolExitRetryInterval = 24 * time.Hour
 type Task struct {
 	c            *cli.Command
 	log          log.ColorLogger
-	cfg          *config.RocketPoolConfig
-	w            wallet.Wallet
-	rp           *rocketpool.RocketPool
-	bc           beacon.Client
 	d            *client.Client
 	gas          rpgas.Policy
 	intervalSize *big.Int
 
+	task.Services
 	task.Cooldown
 }
 
@@ -65,27 +59,23 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	// Get the event log interval
-	eventLogInterval, err := cfg.GetEventLogInterval()
+	eventLogInterval, err := s.Cfg.GetEventLogInterval()
 	if err != nil {
 		return err
 	}
 
 	*t = Task{
+		Services:     s,
 		c:            c,
 		log:          logger,
-		cfg:          cfg,
-		w:            w,
-		rp:           rp,
-		bc:           bc,
 		d:            d,
 		gas:          gas,
 		intervalSize: big.NewInt(int64(eventLogInterval)),
@@ -110,13 +100,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
 
 	// Get the cooperative exit phase duration
-	cooperativeExitPhase, err := protocol.GetCooperativeExitPhase(t.rp, opts)
+	cooperativeExitPhase, err := protocol.GetCooperativeExitPhase(t.RP, opts)
 	if err != nil {
 		return err
 	}
@@ -135,8 +125,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 	toBlock := big.NewInt(int64(state.ElBlockNumber))
 
-	exitAddresses := t.cfg.Smartnode.GetPreviousRocketNetworkExitAddresses()
-	exitRequests, err := network.GetMegapoolExitRequests(t.rp, t.intervalSize, fromBlock, toBlock, exitAddresses, opts)
+	exitAddresses := t.Cfg.Smartnode.GetPreviousRocketNetworkExitAddresses()
+	exitRequests, err := network.GetMegapoolExitRequests(t.RP, t.intervalSize, fromBlock, toBlock, exitAddresses, opts)
 	if err != nil {
 		return err
 	}
@@ -153,7 +143,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	for _, request := range exitRequests {
 
-		status, err := t.bc.GetValidatorStatus(request.Pubkey, nil)
+		status, err := t.BC.GetValidatorStatus(request.Pubkey, nil)
 		if err != nil {
 			t.log.Printlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
 			continue
@@ -186,12 +176,12 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Enforcing other operators' exit requests is an opt-in duty.
-		if !t.cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
+		if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
 			t.log.Println("Skipping checks on megapool exit requests as the enforcer role is not enabled")
 			continue
 		}
 
-		mp, err := megapool.NewMegapool(t.rp, request.MegapoolAddress, opts)
+		mp, err := megapool.NewMegapool(t.RP, request.MegapoolAddress, opts)
 		if err != nil {
 			t.log.Printlnf("Error creating a binding for megapool %s: %s", request.MegapoolAddress.Hex(), err.Error())
 			continue
@@ -207,7 +197,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Use the current chain time and state when deciding whether to submit an exit.
-		header, err := t.rp.Client.HeaderByNumber(context.Background(), nil)
+		header, err := t.RP.Client.HeaderByNumber(context.Background(), nil)
 		if err != nil {
 			t.log.Printlnf("Error getting the latest execution block: %s", err.Error())
 			continue
@@ -224,7 +214,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Consensus ignores exit requests for validators that have not been active long enough.
-		head, err := t.bc.GetBeaconHead()
+		head, err := t.BC.GetBeaconHead()
 		if err != nil {
 			t.log.Printlnf("Error getting the beacon head: %s", err.Error())
 			continue
@@ -242,7 +232,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			if from.Sign() < 0 {
 				from.SetUint64(0)
 			}
-			lastSubmission, err := network.GetLatestMegapoolExitSubmission(t.rp, request.MegapoolAddress, request.ValidatorId, t.intervalSize, from, header.Number)
+			lastSubmission, err := network.GetLatestMegapoolExitSubmission(t.RP, request.MegapoolAddress, request.ValidatorId, t.intervalSize, from, header.Number)
 			if err != nil {
 				t.log.Printlnf("Error checking megapool %s validator %d exit submissions: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
 				continue
@@ -278,19 +268,19 @@ func (t *Task) exitOwnMegapoolValidator(state *state.NetworkStateIndex, request 
 	}
 
 	// Get the validator private key
-	validatorKey, err := t.w.GetValidatorKeyByPubkey(request.Pubkey)
+	validatorKey, err := t.Wallet.GetValidatorKeyByPubkey(request.Pubkey)
 	if err != nil {
 		return err
 	}
 
 	// Get beacon head
-	head, err := t.bc.GetBeaconHead()
+	head, err := t.BC.GetBeaconHead()
 	if err != nil {
 		return err
 	}
 
 	// Get voluntary exit signature domain
-	signatureDomain, err := t.bc.GetDomainData(eth2types.DomainVoluntaryExit[:], head.Epoch, false)
+	signatureDomain, err := t.BC.GetDomainData(eth2types.DomainVoluntaryExit[:], head.Epoch, false)
 	if err != nil {
 		return err
 	}
@@ -302,7 +292,7 @@ func (t *Task) exitOwnMegapoolValidator(state *state.NetworkStateIndex, request 
 	}
 
 	// Broadcast voluntary exit message
-	if err := t.bc.ExitValidator(status.Index, head.Epoch, signature); err != nil {
+	if err := t.BC.ExitValidator(status.Index, head.Epoch, signature); err != nil {
 		return err
 	}
 
@@ -324,20 +314,20 @@ func (t *Task) submitMegapoolExit(request network.MegapoolExitRequest, retry boo
 	}
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Fund the EIP-7002 exit fee for both gas estimation and submission
-	exitFee, err := network.GetExitFee(t.rp, nil)
+	exitFee, err := network.GetExitFee(t.RP, nil)
 	if err != nil {
 		return err
 	}
 	opts.Value = exitFee
 
 	// Get the gas limit
-	gasInfo, err := estimate(t.rp, request.MegapoolAddress, request.ValidatorId, opts)
+	gasInfo, err := estimate(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
 	if err != nil {
 		return fmt.Errorf("could not estimate the gas required for %s on megapool %s validator %d: %w", action, request.MegapoolAddress.Hex(), request.ValidatorId, err)
 	}
@@ -348,13 +338,13 @@ func (t *Task) submitMegapoolExit(request network.MegapoolExitRequest, retry boo
 	}
 
 	// Submit the EL exit request via the network exit contract
-	hash, err := submit(t.rp, request.MegapoolAddress, request.ValidatorId, opts)
+	hash, err := submit(t.RP, request.MegapoolAddress, request.ValidatorId, opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

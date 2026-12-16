@@ -16,7 +16,6 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	rputils "github.com/rocket-pool/smartnode/bindings/utils"
@@ -29,11 +28,8 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Settings
@@ -47,18 +43,14 @@ type Task struct {
 	c      *cli.Command
 	log    log.ColorLogger
 	errLog log.ColorLogger
-	cfg    *config.RocketPoolConfig
 	gas    rpgas.Policy
-	w      wallet.Wallet
-	rp     *rocketpool.RocketPool
-	ec     rocketpool.ExecutionClient
-	bc     beacon.Client
 	it     *iterationData
 
 	// Collector receives the task's metrics; set by the daemon before Init
 	Collector *collectors.ScrubCollector
 	running   task.Guard
 
+	task.Services
 	task.Cooldown
 }
 
@@ -105,19 +97,14 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc, ec := s.Cfg, s.Wallet, s.RP, s.BC, s.EC
 
 	*t = Task{
+		Services:  s,
 		Cooldown:  task.Cooldown{Duration: new(5 * time.Second)},
 		c:         c,
 		log:       logger,
 		errLog:    errorLogger,
-		cfg:       cfg,
-		gas:       utils.WatchtowerGas{Cfg: cfg},
-		w:         w,
-		rp:        rp,
-		ec:        ec,
-		bc:        bc,
+		gas:       utils.WatchtowerGas{Cfg: s.Cfg},
 		Collector: t.Collector,
 	}
 	return nil
@@ -248,7 +235,7 @@ func (t *Task) initializeMinipoolDetails(minipools []rpstate.NativeMinipoolDetai
 		}
 
 		// Create a minipool contract wrapper for the given address
-		mp, err := minipool.NewMinipoolFromVersion(t.rp, mpd.MinipoolAddress, mpd.Version, opts)
+		mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, opts)
 		if err != nil {
 			t.log.Printf("Error creating minipool wrapper for %s: %s", mpd.MinipoolAddress.Hex(), err.Error())
 			continue
@@ -319,14 +306,14 @@ func (t *Task) getEth1SearchArtifacts(state *state.NetworkStateIndex) error {
 		offset = stateBlockNumber // Deal with chains that are younger than the look-behind interval
 	}
 	targetBlockNumber := big.NewInt(0).Sub(stateBlockNumber, offset)
-	targetBlock, err := t.ec.HeaderByNumber(context.Background(), targetBlockNumber)
+	targetBlock, err := t.EC.HeaderByNumber(context.Background(), targetBlockNumber)
 	if err != nil {
 		return fmt.Errorf("error getting header for EL block %d: %w", targetBlockNumber, err)
 	}
 	t.it.startBlock = targetBlock.Number
 
 	// Check the prestake event from the minipool and validate its signature
-	eventLogInterval, err := t.cfg.GetEventLogInterval()
+	eventLogInterval, err := t.Cfg.GetEventLogInterval()
 	if err != nil {
 		return fmt.Errorf("error getting event log interval %w", err)
 	}
@@ -405,7 +392,7 @@ func (t *Task) verifyDeposits() error {
 	}
 
 	// Get the deposits from the deposit contract
-	depositMap, err := rputils.GetDeposits(t.rp, pubkeys, t.it.startBlock, t.it.eventLogInterval, nil)
+	depositMap, err := rputils.GetDeposits(t.RP, pubkeys, t.it.startBlock, t.it.eventLogInterval, nil)
 	if err != nil {
 		return err
 	}
@@ -540,7 +527,7 @@ func (t *Task) submitVoteScrubMinipool(mp minipool.Minipool) error {
 	t.log.Printlnf("Voting to scrub minipool %s...", mp.GetAddress().Hex())
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
@@ -563,7 +550,7 @@ func (t *Task) submitVoteScrubMinipool(mp minipool.Minipool) error {
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

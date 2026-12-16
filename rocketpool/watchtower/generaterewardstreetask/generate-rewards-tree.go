@@ -22,7 +22,6 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/services/state"
@@ -33,12 +32,9 @@ type Task struct {
 	c       *cli.Command
 	log     log.ColorLogger
 	errLog  log.ColorLogger
-	cfg     *config.RocketPoolConfig
-	rp      *rocketpool.RocketPool
-	ec      rocketpool.ExecutionClient
-	bc      beacon.Client
 	running task.Guard
 
+	task.Services
 	task.Cooldown
 }
 
@@ -57,17 +53,13 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, rp, bc, ec := s.Cfg, s.RP, s.BC, s.EC
 
 	*t = Task{
+		Services: s,
 		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
 		log:      logger,
 		errLog:   errorLogger,
-		cfg:      cfg,
-		ec:       ec,
-		bc:       bc,
-		rp:       rp,
 	}
 
 	return nil
@@ -84,7 +76,7 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	}
 
 	// Check for requests
-	requestDir := t.cfg.Smartnode.GetWatchtowerFolder(true)
+	requestDir := t.Cfg.Smartnode.GetWatchtowerFolder(true)
 	files, err := os.ReadDir(requestDir)
 	if os.IsNotExist(err) {
 		t.log.Println("Watchtower storage directory doesn't exist, creating...")
@@ -137,9 +129,9 @@ func (t *Task) generateRewardsTree(index uint64) {
 	t.log.Printlnf("%s Starting generation of Merkle rewards tree for interval %d.", generationPrefix, index)
 
 	// Get previous rewards pool addresses
-	previousRewardsPoolAddresses := t.cfg.Smartnode.GetPreviousRewardsPoolAddresses()
+	previousRewardsPoolAddresses := t.Cfg.Smartnode.GetPreviousRewardsPoolAddresses()
 
-	rewardsClient := rprewards.NewRewardsExecutionClientFromConfig(t.rp, t.cfg)
+	rewardsClient := rprewards.NewRewardsExecutionClientFromConfig(t.RP, t.Cfg)
 
 	// Find the event for this interval
 	rewardsEvent, err := rewardsClient.GetRewardSnapshotEvent(previousRewardsPoolAddresses, index, nil)
@@ -150,7 +142,7 @@ func (t *Task) generateRewardsTree(index uint64) {
 	t.log.Printlnf("%s Found snapshot event: Beacon block %s, execution block %s", generationPrefix, rewardsEvent.ConsensusBlock.String(), rewardsEvent.ExecutionBlock.String())
 
 	// Get the EL block
-	elBlockHeader, err := t.ec.HeaderByNumber(context.Background(), rewardsEvent.ExecutionBlock)
+	elBlockHeader, err := t.EC.HeaderByNumber(context.Background(), rewardsEvent.ExecutionBlock)
 	if err != nil {
 		t.handleError(fmt.Errorf("%s Error getting execution block: %w", generationPrefix, err))
 		return
@@ -159,20 +151,20 @@ func (t *Task) generateRewardsTree(index uint64) {
 	var stateManager state.NetworkStateProvider
 
 	// Try getting the rETH address as a canary to see if the block is available
-	client := t.rp
+	client := t.RP
 	opts := &bind.CallOpts{
 		BlockNumber: elBlockHeader.Number,
 	}
 	address, err := client.RocketStorage.GetAddress(opts, crypto.Keccak256Hash([]byte("contract.addressrocketTokenRETH")))
 	if err == nil {
 		// Create the state manager with using the primary or fallback (not necessarily archive) EC
-		stateManager = state.NewNetworkStateManager(client, t.cfg.Smartnode.GetStateManagerContracts(), t.bc, &t.log)
+		stateManager = state.NewNetworkStateManager(client, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &t.log)
 	} else {
 		// Check if an Archive EC is provided, and if using it would potentially resolve the error
 		errMessage := err.Error()
 		t.log.Printlnf("%s Error getting state for block %d: %s", generationPrefix, elBlockHeader.Number.Uint64(), errMessage)
 		// The state was missing so fall back to the archive node
-		archiveEcUrl := t.cfg.Smartnode.ArchiveECUrl.Value.(string)
+		archiveEcUrl := t.Cfg.Smartnode.ArchiveECUrl.Value.(string)
 		if archiveEcUrl != "" {
 			t.log.Printlnf("%s Primary EC cannot retrieve state for historical block %d, using archive EC [%s]", generationPrefix, elBlockHeader.Number.Uint64(), archiveEcUrl)
 			ec, err := services.NewEthClient(archiveEcUrl)
@@ -180,7 +172,7 @@ func (t *Task) generateRewardsTree(index uint64) {
 				t.handleError(fmt.Errorf("Error connecting to archive EC: %w", err))
 				return
 			}
-			client, err = rocketpool.NewRocketPool(ec, common.HexToAddress(t.cfg.Smartnode.GetStorageAddress()))
+			client, err = rocketpool.NewRocketPool(ec, common.HexToAddress(t.Cfg.Smartnode.GetStorageAddress()))
 			if err != nil {
 				t.handleError(fmt.Errorf("Error creating Rocket Pool client connected to archive EC: %w", err))
 				return
@@ -194,14 +186,14 @@ func (t *Task) generateRewardsTree(index uint64) {
 			}
 
 			// Create a new rocketpool-go instance
-			archiveRP, err := rocketpool.NewRocketPool(ec, *t.rp.RocketStorageContract.Address)
+			archiveRP, err := rocketpool.NewRocketPool(ec, *t.RP.RocketStorageContract.Address)
 			if err != nil {
 				t.handleError(fmt.Errorf("Error instantiating client with Archive EC: %w", err))
 				return
 			}
 
 			// Create the state manager with the archive EC
-			stateManager = state.NewNetworkStateManager(archiveRP, t.cfg.Smartnode.GetStateManagerContracts(), t.bc, &t.log)
+			stateManager = state.NewNetworkStateManager(archiveRP, t.Cfg.Smartnode.GetStateManagerContracts(), t.BC, &t.log)
 		} else {
 			// No archive node specified
 			t.handleError(fmt.Errorf("***ERROR*** Primary EC cannot retrieve state for historical block %d and the Archive EC is not specified.", elBlockHeader.Number.Uint64()))
@@ -210,8 +202,8 @@ func (t *Task) generateRewardsTree(index uint64) {
 	}
 
 	// Sanity check the rETH address to make sure the client is working right
-	if address != t.cfg.Smartnode.GetRethAddress() {
-		t.handleError(fmt.Errorf("***ERROR*** Your Primary EC provided %s as the rETH address, but it should have been %s!", address.Hex(), t.cfg.Smartnode.GetRethAddress().Hex()))
+	if address != t.Cfg.Smartnode.GetRethAddress() {
+		t.handleError(fmt.Errorf("***ERROR*** Your Primary EC provided %s as the rETH address, but it should have been %s!", address.Hex(), t.Cfg.Smartnode.GetRethAddress().Hex()))
 		return
 	}
 
@@ -238,7 +230,7 @@ func (t *Task) generateRewardsTreeImpl(rp *rocketpool.RocketPool, index uint64, 
 
 	// Generate the rewards file
 	start := time.Now()
-	treegen, err := rprewards.NewTreeGenerator(&t.log, generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.cfg), t.cfg, t.bc, index, rewardsEvent.IntervalStartTime, rewardsEvent.IntervalEndTime, snapshotEnd, elBlockHeader, rewardsEvent.IntervalsPassed.Uint64())
+	treegen, err := rprewards.NewTreeGenerator(&t.log, generationPrefix, rprewards.NewRewardsExecutionClientFromConfig(rp, t.Cfg), t.Cfg, t.BC, index, rewardsEvent.IntervalStartTime, rewardsEvent.IntervalEndTime, snapshotEnd, elBlockHeader, rewardsEvent.IntervalsPassed.Uint64())
 	if err != nil {
 		t.handleError(fmt.Errorf("%s Error creating Merkle tree generator: %w", generationPrefix, err))
 		return

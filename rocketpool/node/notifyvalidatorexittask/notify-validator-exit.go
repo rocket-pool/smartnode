@@ -19,10 +19,8 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/types/eth2"
 )
 
@@ -30,13 +28,10 @@ import (
 type Task struct {
 	c   *cli.Command
 	log log.ColorLogger
-	cfg *config.RocketPoolConfig
-	w   wallet.Wallet
-	rp  *rocketpool.RocketPool
-	bc  beacon.Client
 	d   *client.Client
 	gas rpgas.Policy
 
+	task.Services
 	task.Cooldown
 }
 
@@ -53,23 +48,19 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	*t = Task{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		rp:  rp,
-		bc:  bc,
-		d:   d,
-		gas: gas,
+		Services: s,
+		c:        c,
+		log:      logger,
+		d:        d,
+		gas:      gas,
 	}
 	return nil
 }
@@ -80,7 +71,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	t.log.Println("Checking if there are megapool validators exiting...")
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
@@ -96,7 +87,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	megapoolAddress := nodeDetails.MegapoolAddress
 
-	mp, err := megapool.NewMegaPoolV1(t.rp, megapoolAddress, nil)
+	mp, err := megapool.NewMegaPoolV1(t.RP, megapoolAddress, nil)
 	if err != nil {
 		return err
 	}
@@ -132,7 +123,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return nil
 	}
 
-	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.bc, t.rp.Client)
+	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.BC, t.RP.Client)
 	if err != nil {
 		return err
 	}
@@ -145,7 +136,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		t.log.Printlnf("The validator id %d needs an exit proof", validatorId)
 
 		// Check the exit is visible on the selected state before proof generation
-		validatorIndexStr, err := t.bc.GetValidatorIndex(pubkey)
+		validatorIndexStr, err := t.BC.GetValidatorIndex(pubkey)
 		if err != nil {
 			t.log.Printlnf("Error getting beacon index for validator id %d: %v", validatorId, err)
 			continue
@@ -165,7 +156,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Call Notify Exit
-		err = t.createExitProof(t.rp, beaconState, slotTimestamp, mp, validatorId, pubkey)
+		err = t.createExitProof(t.RP, beaconState, slotTimestamp, mp, validatorId, pubkey)
 		// dont return if there was an error, just log it so we can continue with the next validator
 		if err != nil {
 			t.log.Printlnf("Error creating exit proof for validator %d: %v", validatorId, err)
@@ -179,14 +170,14 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) createExitProof(rp *rocketpool.RocketPool, beaconState eth2.BeaconState, slotTimestamp uint64, mp megapool.Megapool, validatorId uint32, validatorPubkey types.ValidatorPubkey) error {
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	t.log.Printlnf("Crafting an exit proof.")
 
-	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.bc, validatorPubkey, beaconState)
+	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, validatorPubkey, beaconState)
 	if err != nil {
 		t.log.Printlnf("[ERROR] There was an error during the proof creation process: %v", err)
 		return err
@@ -212,7 +203,7 @@ func (t *Task) createExitProof(rp *rocketpool.RocketPool, beaconState eth2.Beaco
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

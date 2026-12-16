@@ -98,7 +98,7 @@ func keepChallengeBond(status megapool.PerformanceChallengeStatus, node common.A
 }
 
 func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
-	bonds, timestamp, err := t.bondDiscovery.discover(onchainPerformanceChallenges{rp: t.rp, interval: t.intervalSize}, node, block)
+	bonds, timestamp, err := t.bondDiscovery.discover(onchainPerformanceChallenges{rp: t.RP, interval: t.intervalSize}, node, block)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
 }
 
 func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
 	if claim {
 		estimate, submit, action = megapool.EstimateClaimChallengeRewardGas, megapool.ClaimChallengeReward, "claim defender reward as staked RPL"
 	}
-	gasInfo, err := estimate(t.rp, id, opts)
+	gasInfo, err := estimate(t.RP, id, opts)
 	if err != nil {
 		return err
 	}
@@ -133,11 +133,11 @@ func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
 		return err
 	}
 	t.log.Printlnf("Challenge %s: %s.", id, action)
-	hash, err := submit(t.rp, id, opts)
+	hash, err := submit(t.RP, id, opts)
 	if err != nil {
 		return err
 	}
-	if err := transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log); err != nil {
+	if err := transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log); err != nil {
 		return err
 	}
 	t.log.Printlnf("Challenge %s: successfully completed %s.", id, action)

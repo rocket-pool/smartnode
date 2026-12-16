@@ -11,15 +11,12 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/urfave/cli/v3"
 
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/rocketpool/feerecipient"
 
 	"github.com/rocket-pool/smartnode/rocketpool/validator"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
-	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpsvc "github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
@@ -29,13 +26,10 @@ import (
 type Task struct {
 	c            *cli.Command
 	log          log.ColorLogger
-	cfg          *config.RocketPoolConfig
-	w            wallet.Wallet
-	rp           *rocketpool.RocketPool
 	d            *client.Client
-	bc           beacon.Client
 	stateManager state.NetworkStateProvider
 
+	task.Services
 	task.Cooldown
 }
 
@@ -52,9 +46,9 @@ func (m *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, rp, bc := s.Cfg, s.RP, s.BC
 
-	w, err := services.GetHdWallet(c)
+	// Fee recipient management targets the real node address, even in observe mode
+	s.Wallet, err = services.GetHdWallet(c)
 	if err != nil {
 		return err
 	}
@@ -63,15 +57,12 @@ func (m *Task) Init(c *cli.Command) error {
 		return err
 	}
 	*m = Task{
-		c:   c,
-		log: logger,
-		cfg: cfg,
-		w:   w,
-		rp:  rp,
-		d:   d,
-		bc:  bc,
+		Services: s,
+		c:        c,
+		log:      logger,
+		d:        d,
 	}
-	m.stateManager = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &m.log)
+	m.stateManager = state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &m.log)
 	return nil
 
 }
@@ -80,7 +71,7 @@ func (m *Task) Init(c *cli.Command) error {
 func (m *Task) Run(state *state.NetworkStateIndex) error {
 	// Fee recipient writes must never use a masqueraded wallet, even if one is
 	// accidentally passed to this task in the future.
-	if m.w.IsNodeMasquerading() {
+	if m.Wallet.IsNodeMasquerading() {
 		return wallet.ErrIsMasquerading
 	}
 
@@ -93,7 +84,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	m.log.Println("Checking for correct fee recipient...")
 
 	// Get node account
-	nodeAccount, err := m.w.GetNodeAccount()
+	nodeAccount, err := m.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
@@ -101,7 +92,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	// Fee recipient is always managed for the real node (HD wallet on disk), not the masquerade
 	// address. In observe mode, the global state is keyed for the masquerade address,
 	// so fetch a dedicated state for the real node.
-	am := wallet.NewAddressManager(m.cfg.Smartnode.GetNodeAddressPath())
+	am := wallet.NewAddressManager(m.Cfg.Smartnode.GetNodeAddressPath())
 	masqAddress, masqErr := am.LoadAddress()
 	if masqErr == nil && am.IsObserve() {
 		m.log.Printlnf("Node is masquerading as %s; fee recipient management always targets the real node (%s) stored on disk.", masqAddress.Hex(), nodeAccount.Address.Hex())
@@ -113,7 +104,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get the fee recipient info for the node
-	feeRecipientInfo, err := feerecipient.GetDetails(m.rp, m.bc, nodeAccount.Address, state)
+	feeRecipientInfo, err := feerecipient.GetDetails(m.RP, m.BC, nodeAccount.Address, state)
 	if err != nil {
 		return fmt.Errorf("error getting fee recipient info: %w", err)
 	}
@@ -132,7 +123,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Check if the VC is using the correct fee recipient
-	fileExists, correctAddress, err := rpsvc.CheckFeeRecipientFile(correctFeeRecipient, m.cfg)
+	fileExists, correctAddress, err := rpsvc.CheckFeeRecipientFile(correctFeeRecipient, m.Cfg)
 	if err != nil {
 		return fmt.Errorf("error validating fee recipient files: %w", err)
 	}
@@ -140,8 +131,8 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	if !fileExists || !correctAddress {
 		m.log.Printlnf("WARNING: Fee recipient files did not contain the correct fee recipient of %s, regenerating...", correctFeeRecipient.Hex())
 		// Regenerate the fee recipient files
-		err = rpsvc.UpdateGlobalFeeRecipientFile(correctFeeRecipient, m.cfg)
-		err = alerting.AlertFeeRecipientChanged(m.cfg, correctFeeRecipient, err == nil)
+		err = rpsvc.UpdateGlobalFeeRecipientFile(correctFeeRecipient, m.Cfg)
+		err = alerting.AlertFeeRecipientChanged(m.Cfg, correctFeeRecipient, err == nil)
 		if err != nil {
 			m.log.Printlnf("error alerting fee recipient changed: %v", err)
 		}
@@ -150,7 +141,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 			m.log.Printlnf("Error updating fee recipient files: %s", err.Error())
 			m.log.Println("Shutting down the validator client for safety to prevent you from being penalized...")
 
-			err = validator.StopValidator(m.cfg, m.bc, &m.log, m.d)
+			err = validator.StopValidator(m.Cfg, m.BC, &m.log, m.d)
 			if err != nil {
 				return fmt.Errorf("error stopping validator client: %w", err)
 			}
@@ -159,7 +150,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 
 		// Restart the VC
 		m.log.Println("Fee recipient files updated successfully! Restarting validator client...")
-		err = validator.RestartValidator(m.cfg, m.bc, &m.log, m.d)
+		err = validator.RestartValidator(m.Cfg, m.BC, &m.log, m.d)
 		if err != nil {
 			return fmt.Errorf("error restarting validator client: %w", err)
 		}
@@ -172,7 +163,7 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 		// Get the megapool pubkeys
 		pubkeys := state.MegapoolToPubkeysMap[feeRecipientInfo.MegapoolAddress]
 		// Override megapool validator fee recipients
-		err = rpsvc.UpdateFeeRecipientPerKey(pubkeys, feeRecipientInfo.MegapoolAddress, m.cfg)
+		err = rpsvc.UpdateFeeRecipientPerKey(pubkeys, feeRecipientInfo.MegapoolAddress, m.Cfg)
 		if err != nil {
 			return err
 		}

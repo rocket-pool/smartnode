@@ -17,7 +17,6 @@ import (
 	eth2types "github.com/wealdtech/go-eth2-types/v2"
 
 	"github.com/rocket-pool/smartnode/bindings/network"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
@@ -27,10 +26,8 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/types/eth2"
 )
 
@@ -48,14 +45,11 @@ type didNotExitValidator struct {
 type Task struct {
 	c            *cli.Command
 	log          log.ColorLogger
-	cfg          *config.RocketPoolConfig
-	w            wallet.Wallet
-	rp           *rocketpool.RocketPool
-	bc           beacon.Client
 	d            *client.Client
 	gas          rpgas.Policy
 	intervalSize *big.Int
 
+	task.Services
 	task.Cooldown
 }
 
@@ -72,27 +66,23 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	// Get the event log interval
-	eventLogInterval, err := cfg.GetEventLogInterval()
+	eventLogInterval, err := s.Cfg.GetEventLogInterval()
 	if err != nil {
 		return err
 	}
 
 	*t = Task{
+		Services:     s,
 		c:            c,
 		log:          logger,
-		cfg:          cfg,
-		w:            w,
-		rp:           rp,
-		bc:           bc,
 		d:            d,
 		gas:          gas,
 		intervalSize: big.NewInt(int64(eventLogInterval)),
@@ -117,13 +107,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
 
 	// Get the cooperative exit phase duration
-	cooperativeExitPhase, err := protocol.GetCooperativeExitPhase(t.rp, opts)
+	cooperativeExitPhase, err := protocol.GetCooperativeExitPhase(t.RP, opts)
 	if err != nil {
 		return err
 	}
@@ -142,8 +132,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 	toBlock := big.NewInt(int64(state.ElBlockNumber))
 
-	exitAddresses := t.cfg.Smartnode.GetPreviousRocketNetworkExitAddresses()
-	exitRequests, err := network.GetMinipoolExitRequests(t.rp, t.intervalSize, fromBlock, toBlock, exitAddresses, opts)
+	exitAddresses := t.Cfg.Smartnode.GetPreviousRocketNetworkExitAddresses()
+	exitRequests, err := network.GetMinipoolExitRequests(t.RP, t.intervalSize, fromBlock, toBlock, exitAddresses, opts)
 	if err != nil {
 		return err
 	}
@@ -160,7 +150,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	validatorsToProve := []didNotExitValidator{}
 	for _, request := range exitRequests {
 
-		status, err := t.bc.GetValidatorStatus(request.Pubkey, nil)
+		status, err := t.BC.GetValidatorStatus(request.Pubkey, nil)
 		if err != nil {
 			t.log.Printlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
 			continue
@@ -199,7 +189,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 
 		// Enforcing other operators' exit requests is an opt-in duty.
-		if !t.cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
+		if !t.Cfg.Smartnode.EnableEnforcerTasks.Value.(bool) {
 			t.log.Println("Skipping checks on minipool exit requests as the enforcer role is not enabled")
 			continue
 		}
@@ -233,7 +223,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		return nil
 	}
 
-	beaconState, err := services.GetBeaconState(t.bc)
+	beaconState, err := services.GetBeaconState(t.BC)
 	if err != nil {
 		return err
 	}
@@ -264,19 +254,19 @@ func (t *Task) exitOwnMinipool(mpd *rpstate.NativeMinipoolDetails, status beacon
 	}
 
 	// Get the validator private key
-	validatorKey, err := t.w.GetValidatorKeyByPubkey(mpd.Pubkey)
+	validatorKey, err := t.Wallet.GetValidatorKeyByPubkey(mpd.Pubkey)
 	if err != nil {
 		return err
 	}
 
 	// Get beacon head
-	head, err := t.bc.GetBeaconHead()
+	head, err := t.BC.GetBeaconHead()
 	if err != nil {
 		return err
 	}
 
 	// Get voluntary exit signature domain
-	signatureDomain, err := t.bc.GetDomainData(eth2types.DomainVoluntaryExit[:], head.Epoch, false)
+	signatureDomain, err := t.BC.GetDomainData(eth2types.DomainVoluntaryExit[:], head.Epoch, false)
 	if err != nil {
 		return err
 	}
@@ -288,7 +278,7 @@ func (t *Task) exitOwnMinipool(mpd *rpstate.NativeMinipoolDetails, status beacon
 	}
 
 	// Broadcast voluntary exit message
-	if err := t.bc.ExitValidator(status.Index, head.Epoch, signature); err != nil {
+	if err := t.BC.ExitValidator(status.Index, head.Epoch, signature); err != nil {
 		return err
 	}
 
@@ -302,20 +292,20 @@ func (t *Task) exitOwnMinipool(mpd *rpstate.NativeMinipoolDetails, status beacon
 func (t *Task) forceExitMinipool(mpd *rpstate.NativeMinipoolDetails) error {
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Fund the EIP-7002 exit fee for both gas estimation and submission
-	exitFee, err := network.GetExitFee(t.rp, nil)
+	exitFee, err := network.GetExitFee(t.RP, nil)
 	if err != nil {
 		return err
 	}
 	opts.Value = exitFee
 
 	// Get the gas limit
-	gasInfo, err := network.EstimateForceMinipoolExitGas(t.rp, mpd.MinipoolAddress, opts)
+	gasInfo, err := network.EstimateForceMinipoolExitGas(t.RP, mpd.MinipoolAddress, opts)
 	if err != nil {
 		return fmt.Errorf("could not estimate the gas required to force exit minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
@@ -326,13 +316,13 @@ func (t *Task) forceExitMinipool(mpd *rpstate.NativeMinipoolDetails) error {
 	}
 
 	// Force exit the minipool via rocketNetworkExit
-	hash, err := network.ForceMinipoolExit(t.rp, mpd.MinipoolAddress, opts)
+	hash, err := network.ForceMinipoolExit(t.RP, mpd.MinipoolAddress, opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}
@@ -348,7 +338,7 @@ func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.Networ
 
 	t.log.Printlnf("[STARTED] Crafting a did-not-exit proof. This process can take several seconds and is CPU and memory intensive. If you don't see a [FINISHED] log entry your system may not have enough resources to perform this operation.")
 
-	validatorProof, slotTimestamp, slotProof, err := services.GetValidatorProof(t.c, 0, t.w, state.BeaconConfig, validator.pubkey, beaconState)
+	validatorProof, slotTimestamp, slotProof, err := services.GetValidatorProof(t.c, 0, t.Wallet, state.BeaconConfig, validator.pubkey, beaconState)
 	if err != nil {
 		t.log.Printlnf("[ERROR] There was an error during the proof creation process: %s", err.Error())
 		return err
@@ -357,13 +347,13 @@ func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.Networ
 	t.log.Printlnf("[FINISHED] The did-not-exit proof for validator %d has been successfully created (exit epoch %d at slot %d).", validator.validatorIndex, validatorProof.Validator.ExitEpoch, slotProof.Slot)
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Get the gas limit
-	gasInfo, err := network.EstimatePenaliseMinipoolGas(t.rp, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
+	gasInfo, err := network.EstimatePenaliseMinipoolGas(t.RP, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
 	if err != nil {
 		t.log.Printlnf("Could not estimate the gas required to penalise minipool %s: %s", validator.minipoolAddress.Hex(), err.Error())
 		return err
@@ -374,13 +364,13 @@ func (t *Task) proveDidNotExit(beaconState eth2.BeaconState, state *state.Networ
 	}
 
 	// Penalise the minipool for failing to exit within the cooperative phase
-	hash, err := network.PenaliseMinipool(t.rp, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
+	hash, err := network.PenaliseMinipool(t.RP, validator.minipoolAddress, slotTimestamp, validatorProof, slotProof, opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return err
 	}

@@ -14,7 +14,6 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
@@ -23,27 +22,21 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
-	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Distribute minipools task
 type Task struct {
 	c                   *cli.Command
 	log                 log.ColorLogger
-	cfg                 *config.RocketPoolConfig
-	w                   wallet.Wallet
-	rp                  *rocketpool.RocketPool
-	bc                  beacon.Client
 	d                   *client.Client
 	gas                 rpgas.Policy
 	distributeThreshold units.Wei
 	disabled            bool
 	eight               units.Wei
 
+	task.Services
 	task.Cooldown
 }
 
@@ -60,15 +53,14 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
-	distributeThreshold := cfg.Smartnode.GetDistributeThreshold().ToWei()
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
+	distributeThreshold := s.Cfg.Smartnode.GetDistributeThreshold().ToWei()
 	eight := units.NewEth(8).ToWei()
 	disabled := false
 	if gas.Threshold.IsZero() {
@@ -83,12 +75,9 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 
 	*t = Task{
+		Services:            s,
 		c:                   c,
 		log:                 logger,
-		cfg:                 cfg,
-		w:                   w,
-		rp:                  rp,
-		bc:                  bc,
 		d:                   d,
 		gas:                 gas,
 		distributeThreshold: distributeThreshold,
@@ -115,7 +104,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
@@ -136,7 +125,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	successCount := 0
 	for _, mpd := range minipools {
 		success, err := t.distributeMinipool(mpd, opts)
-		err = alerting.AlertMinipoolBalanceDistributed(t.cfg, mpd.MinipoolAddress, err == nil)
+		err = alerting.AlertMinipoolBalanceDistributed(t.Cfg, mpd.MinipoolAddress, err == nil)
 		if err != nil {
 			t.log.Printlnf("error alerting minipool balance distributed: %v", err)
 		}
@@ -188,13 +177,13 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 	// Log
 	t.log.Printlnf("Distributing minipool %s (total balance of %.6f ETH)...", mpd.MinipoolAddress.Hex(), mpd.Balance.ToEth())
 
-	mp, err := minipool.NewMinipoolFromVersion(t.rp, mpd.MinipoolAddress, mpd.Version, callOpts)
+	mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, callOpts)
 	if err != nil {
 		return false, fmt.Errorf("cannot create binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return false, err
 	}
@@ -221,7 +210,7 @@ func (t *Task) distributeMinipool(mpd *rpstate.NativeMinipoolDetails, callOpts *
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return false, err
 	}

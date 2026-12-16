@@ -15,32 +15,25 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 // Distribute minipools task
 type Task struct {
 	c         *cli.Command
 	log       log.ColorLogger
-	cfg       *config.RocketPoolConfig
-	w         wallet.Wallet
-	rp        *rocketpool.RocketPool
-	bc        beacon.Client
 	d         *client.Client
 	gas       rpgas.Policy
 	startTime time.Time
 
+	task.Services
 	task.Cooldown
 }
 
@@ -57,24 +50,20 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	d, err := services.GetDocker(c)
 	if err != nil {
 		return err
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	startTime := time.Now()
 
 	*t = Task{
+		Services:  s,
 		c:         c,
 		log:       logger,
-		cfg:       cfg,
-		w:         w,
-		rp:        rp,
-		bc:        bc,
 		d:         d,
 		gas:       gas,
 		startTime: startTime,
@@ -93,7 +82,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
+	nodeAccount, err := t.Wallet.GetNodeAccount()
 	if err != nil {
 		return err
 	}
@@ -113,7 +102,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// If the node has been running for less than 24 hours, alert the user. After that, set the flag for the minipools.
 	if time.Since(t.startTime) < 24*time.Hour {
 		t.log.Println("Alerting user they have minipools that can have the 'use latest delegate' flag set...")
-		err := alerting.AlertMinipoolUseLatestDelegateSet(t.cfg)
+		err := alerting.AlertMinipoolUseLatestDelegateSet(t.Cfg)
 		if err != nil {
 			t.log.Printlnf("error alerting user they have minipools that can have the 'use latest delegate' flag set: %v", err)
 		}
@@ -166,13 +155,13 @@ func (t *Task) setUseLatestDelegate(mpd *rpstate.NativeMinipoolDetails, callOpts
 	// Log
 	t.log.Printlnf("Setting use latest delegate for minipool %s...", mpd.MinipoolAddress.Hex())
 
-	mp, err := minipool.NewMinipoolFromVersion(t.rp, mpd.MinipoolAddress, mpd.Version, callOpts)
+	mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, callOpts)
 	if err != nil {
 		return false, fmt.Errorf("cannot create binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return false, err
 	}
@@ -199,7 +188,7 @@ func (t *Task) setUseLatestDelegate(mpd *rpstate.NativeMinipoolDetails, callOpts
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, &t.log)
 	if err != nil {
 		return false, err
 	}

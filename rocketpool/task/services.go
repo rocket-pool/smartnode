@@ -5,37 +5,42 @@ import (
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/services"
+	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
-// Services are the clients most tasks keep. Tasks load them in Init.
+// Services are the clients most tasks keep. Tasks embed them, and load them in
+// Init with LoadServices.
 type Services struct {
 	Cfg    *config.RocketPoolConfig
 	Wallet wallet.Wallet
 	RP     *rocketpool.RocketPool
-	BC     *services.BeaconClientManager
-	EC     *services.ExecutionClientManager
+	BC     beacon.Client
+	EC     rocketpool.ExecutionClient
 }
 
 // LoadServices gets the shared services a task needs.
 func LoadServices(c *cli.Command) (Services, error) {
-	var s Services
-	var err error
-	if s.Cfg, err = services.GetConfig(c); err != nil {
+	cfg, err := services.GetConfig(c)
+	if err != nil {
 		return Services{}, err
 	}
-	if s.Wallet, err = services.GetWallet(c); err != nil {
+	w, err := services.GetWallet(c)
+	if err != nil {
 		return Services{}, err
 	}
-	if s.RP, err = services.GetRocketPool(c); err != nil {
+	rp, err := services.GetRocketPool(c)
+	if err != nil {
 		return Services{}, err
 	}
-	if s.BC, err = services.GetBeaconClient(c); err != nil {
+	bc, err := services.GetBeaconClient(c)
+	if err != nil {
 		return Services{}, err
 	}
-	if s.EC, err = services.GetEthClient(c); err != nil {
+	ec, err := services.GetEthClient(c)
+	if err != nil {
 		return Services{}, err
 	}
-	return s, nil
+	return Services{Cfg: cfg, Wallet: w, RP: rp, BC: bc, EC: ec}, nil
 }

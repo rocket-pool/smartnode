@@ -20,11 +20,9 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 )
 
 type challenge struct {
@@ -68,10 +66,6 @@ type Task struct {
 	disabled            bool
 	c                   *cli.Command
 	log                 *log.ColorLogger
-	cfg                 *config.RocketPoolConfig
-	w                   wallet.Wallet
-	rp                  *rocketpool.RocketPool
-	bc                  beacon.Client
 	gas                 rpgas.Policy
 	nodeAddress         common.Address
 	propMgr             *proposals.ProposalManager
@@ -82,6 +76,7 @@ type Task struct {
 	//Smart Node parameters
 	intervalSize *big.Int
 
+	task.Services
 	task.Cooldown
 }
 
@@ -96,38 +91,34 @@ func (t *Task) Init(c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfg, w, rp, bc := s.Cfg, s.Wallet, s.RP, s.BC
 
 	// Make sure the user opted into this duty
-	if !cfg.Smartnode.VerifyProposals.Value.(bool) {
+	if !s.Cfg.Smartnode.VerifyProposals.Value.(bool) {
 		t.disabled = true
 		return nil
 	}
 
-	gas := rpgas.LoadAutoTxGas(cfg, rp, &logger)
+	gas := rpgas.LoadAutoTxGas(s.Cfg, s.RP, &logger)
 
 	// Get the event interval size
-	intervalSize := big.NewInt(int64(cfg.Geth.EventLogInterval))
+	intervalSize := big.NewInt(int64(s.Cfg.Geth.EventLogInterval))
 
 	// Get the node account
-	account, err := w.GetNodeAccount()
+	account, err := s.Wallet.GetNodeAccount()
 	if err != nil {
 		return fmt.Errorf("error getting node account: %w", err)
 	}
 
 	// Make a proposal manager
-	propMgr, err := proposals.NewProposalManager(&logger, cfg, rp, bc)
+	propMgr, err := proposals.NewProposalManager(&logger, s.Cfg, s.RP, s.BC)
 	if err != nil {
 		return fmt.Errorf("error creating proposal manager: %w", err)
 	}
 
 	*t = Task{
+		Services:            s,
 		c:                   c,
 		log:                 &logger,
-		cfg:                 cfg,
-		w:                   w,
-		rp:                  rp,
-		bc:                  bc,
 		gas:                 gas,
 		nodeAddress:         account.Address,
 		propMgr:             propMgr,
@@ -231,15 +222,15 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 func (t *Task) getChallengesandDefeats(ns *state.NetworkStateIndex, opts *bind.CallOpts) ([]challenge, []defeat, error) {
-	nodeGetter := &liveProposalNodeGetter{rp: t.rp, opts: opts}
+	nodeGetter := &liveProposalNodeGetter{rp: t.RP, opts: opts}
 	treeProvider := &liveNetworkTreeProvider{propMgr: t.propMgr}
-	stateGetter := &liveChallengeStateGetter{rp: t.rp, opts: opts}
-	verifierAddresses := t.cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
-	eventProvider := &liveRootSubmissionEventProvider{rp: t.rp, intervalSize: t.intervalSize, verifierAddresses: verifierAddresses, opts: opts}
+	stateGetter := &liveChallengeStateGetter{rp: t.RP, opts: opts}
+	verifierAddresses := t.Cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
+	eventProvider := &liveRootSubmissionEventProvider{rp: t.RP, intervalSize: t.intervalSize, verifierAddresses: verifierAddresses, opts: opts}
 	artifactChecker := &liveChallengeArtifactChecker{propMgr: t.propMgr}
 
 	return getChallengesFromState(
-		ns, t.nodeAddress, t.log, t.bc, t.rp.Client,
+		ns, t.nodeAddress, t.log, t.BC, t.RP.Client,
 		nodeGetter, treeProvider, stateGetter, eventProvider, artifactChecker,
 		t.validPropCache, t.rootSubmissionCache, t.lastScannedBlock,
 	)
@@ -462,13 +453,13 @@ func (t *Task) submitChallenge(challenge challenge) error {
 	t.log.Printlnf("Submitting challenge against proposal %d, index %d...", propID, challengedIndex)
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Get the gas limit
-	gasLimits, err := protocol.EstimateCreateChallengeGas(t.rp, propID, challengedIndex, challenge.challengedNode, challenge.witness, opts)
+	gasLimits, err := protocol.EstimateCreateChallengeGas(t.RP, propID, challengedIndex, challenge.challengedNode, challenge.witness, opts)
 	if err != nil {
 		return fmt.Errorf("error estimating the gas required to submit challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
 	}
@@ -479,13 +470,13 @@ func (t *Task) submitChallenge(challenge challenge) error {
 	}
 
 	// Respond to the challenge
-	hash, err := protocol.CreateChallenge(t.rp, propID, challengedIndex, challenge.challengedNode, challenge.witness, opts)
+	hash, err := protocol.CreateChallenge(t.RP, propID, challengedIndex, challenge.challengedNode, challenge.witness, opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
 	if err != nil {
 		return err
 	}
@@ -504,13 +495,13 @@ func (t *Task) submitDefeat(defeat defeat) error {
 	t.log.Printlnf("Proposal %d has been defeated with node index %d, submitting defeat...", propID, challengedIndex)
 
 	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	opts, err := t.Wallet.GetNodeAccountTransactor()
 	if err != nil {
 		return err
 	}
 
 	// Get the gas limit
-	gasLimits, err := protocol.EstimateDefeatProposalGas(t.rp, propID, challengedIndex, opts)
+	gasLimits, err := protocol.EstimateDefeatProposalGas(t.RP, propID, challengedIndex, opts)
 	if err != nil {
 		return fmt.Errorf("error estimating the gas required to defeat proposal %d with index %d: %w", propID, challengedIndex, err)
 	}
@@ -521,13 +512,13 @@ func (t *Task) submitDefeat(defeat defeat) error {
 	}
 
 	// Respond to the challenge
-	hash, err := protocol.DefeatProposal(t.rp, propID, challengedIndex, opts)
+	hash, err := protocol.DefeatProposal(t.RP, propID, challengedIndex, opts)
 	if err != nil {
 		return err
 	}
 
 	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, t.log)
+	err = transactions.PrintAndWaitForTransaction(t.Cfg, hash, t.RP.Client, t.log)
 	if err != nil {
 		return err
 	}

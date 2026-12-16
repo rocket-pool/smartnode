@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	rptask "github.com/rocket-pool/smartnode/rocketpool/task"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
@@ -99,8 +101,8 @@ func TestGetNetworkBalancesFromState(t *testing.T) {
 	slotTime := time.Unix(int64(ns.BeaconConfig.GenesisTime+ns.BeaconSlotNumber*ns.BeaconConfig.SecondsPerSlot), 0)
 
 	task := &Task{
-		log: &logger,
-		cfg: cfg,
+		Services: rptask.Services{Cfg: cfg},
+		log:      &logger,
 	}
 
 	balances, err := task.getNetworkBalancesFromState(ns, elBlockHeader, slotTime, rewardCalc, spCalc, wFinder)

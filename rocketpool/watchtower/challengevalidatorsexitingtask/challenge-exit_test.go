@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	rptask "github.com/rocket-pool/smartnode/rocketpool/task"
+
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -174,7 +176,7 @@ func TestSubmitExitChallengesBundle(t *testing.T) {
 				{Megapool: common.Address{3}, ValidatorIds: []uint32{0, 10}},
 				{Megapool: common.Address{4}, ValidatorIds: []uint32{20}},
 			}
-			task := &Task{log: log.NewColorLogger(color.FgYellow), cfg: cfg, rp: rp, ec: local}
+			task := &Task{Services: rptask.Services{Cfg: cfg, RP: rp, EC: local}, log: log.NewColorLogger(color.FgYellow)}
 			tx, bundled, err := task.submitExitChallenges(batch, opts)
 			if test.wantError == "" {
 				if err != nil {
