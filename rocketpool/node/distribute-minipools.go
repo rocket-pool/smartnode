@@ -139,18 +139,18 @@ func (t *distributeMinipools) run(state *state.NetworkStateIndex) error {
 	t.log.Printlnf("%d minipool(s) can have their balances distributed...", len(minipools))
 
 	// Distribute minipools
-	successCount := 0
 	for _, mpd := range minipools {
-		success, err := t.distributeMinipool(mpd, opts)
+		sent, err := t.distributeMinipool(mpd, opts)
+		if err == nil && !sent {
+			// The gas threshold check declined; nothing happened to alert on
+			continue
+		}
 		if alertErr := alerting.AlertMinipoolBalanceDistributed(t.cfg, mpd.MinipoolAddress, err == nil); alertErr != nil {
 			t.log.Printlnf("error alerting minipool balance distributed: %v", alertErr)
 		}
 		if err != nil {
 			t.log.Println(fmt.Errorf("Could not distribute balance of minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
 			return err
-		}
-		if success {
-			successCount++
 		}
 	}
 
