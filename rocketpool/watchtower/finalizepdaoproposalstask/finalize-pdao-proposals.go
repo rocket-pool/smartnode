@@ -32,19 +32,10 @@ type Task struct {
 	ec  rocketpool.ExecutionClient
 	rp  *rocketpool.RocketPool
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create finalize PDAO proposals task
 const finalizePdaoProposalsColor = color.FgMagenta
@@ -71,7 +62,7 @@ func (t *Task) Init(c *cli.Command) error {
 	}
 
 	*t = Task{
-		cooldown: new(5 * time.Second),
+		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
 		log:      logger,
 		cfg:      cfg,

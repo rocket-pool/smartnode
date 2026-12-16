@@ -62,19 +62,10 @@ type Task struct {
 	alertEth1P2PPortNotOpen        func(*cfg.RocketPoolConfig, uint16) error
 	alertBeaconP2PPortNotOpen      func(*cfg.RocketPoolConfig, uint16) error
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create check port connectivity task
 const checkPortConnectivityColor = color.FgHiYellow

@@ -44,19 +44,10 @@ type Task struct {
 	discovery      performanceChallengeDiscovery
 	bondDiscovery  challengeBondDiscovery
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 type megapoolPerformanceChallenge struct {
 	challengeId           *big.Int

@@ -2,7 +2,6 @@ package checksolomigrationstask
 
 import (
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -46,23 +45,13 @@ type Task struct {
 
 	// Collector receives the task's metrics; set by the daemon before Init
 	Collector        *collectors.SoloMigrationCollector
-	lock             *sync.Mutex
-	isRunning        bool
+	running          task.Guard
 	generationPrefix string
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create check solo migrations task
 const checkSoloMigrationsColor = color.FgCyan
@@ -94,9 +83,8 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	lock := &sync.Mutex{}
 	*t = Task{
-		cooldown:         new(5 * time.Second),
+		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
 		c:                c,
 		log:              logger,
 		errLog:           errorLogger,
@@ -106,8 +94,6 @@ func (t *Task) Init(c *cli.Command) error {
 		ec:               ec,
 		bc:               bc,
 		Collector:        t.Collector,
-		lock:             lock,
-		isRunning:        false,
 		generationPrefix: "[Solo Migration]",
 	}
 	return nil
@@ -128,19 +114,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	t.log.Println("Checking for solo migrations...")
 
 	// Check if the check is already running
-	t.lock.Lock()
-	if t.isRunning {
+	if !t.running.TryStart() {
 		t.log.Println("Solo migration check is already running in the background.")
-		t.lock.Unlock()
 		return nil
 	}
-	t.lock.Unlock()
 
 	// Run the check
 	go func() {
-		t.lock.Lock()
-		t.isRunning = true
-		t.lock.Unlock()
 		t.printMessage("Starting solo migration check in a separate thread.")
 
 		err := t.checkSoloMigrations(state)
@@ -149,9 +129,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return
 		}
 
-		t.lock.Lock()
-		t.isRunning = false
-		t.lock.Unlock()
+		t.running.Done()
 	}()
 
 	// Return
@@ -339,9 +317,7 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Solo migration check failed. ***")
-	t.lock.Lock()
-	t.isRunning = false
-	t.lock.Unlock()
+	t.running.Done()
 }
 
 // Print a message from the tree generation goroutine

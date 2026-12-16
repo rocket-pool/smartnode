@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -286,30 +285,20 @@ type poolObserveResponse struct {
 
 // Submit RPL price task
 type Task struct {
-	c         *cli.Command
-	log       *log.ColorLogger
-	errLog    *log.ColorLogger
-	cfg       *config.RocketPoolConfig
-	w         wallet.Wallet
-	ec        rocketpool.ExecutionClient
-	rp        *rocketpool.RocketPool
-	bc        beacon.Client
-	lock      *sync.Mutex
-	isRunning bool
+	c       *cli.Command
+	log     *log.ColorLogger
+	errLog  *log.ColorLogger
+	cfg     *config.RocketPoolConfig
+	w       wallet.Wallet
+	ec      rocketpool.ExecutionClient
+	rp      *rocketpool.RocketPool
+	bc      beacon.Client
+	running task.Guard
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create submit RPL price task
 const submitRplPriceColor = color.FgYellow
@@ -341,9 +330,8 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	lock := &sync.Mutex{}
 	*t = Task{
-		cooldown: new(5 * time.Second),
+		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
 		c:        c,
 		log:      &logger,
 		errLog:   &errorLogger,
@@ -352,7 +340,6 @@ func (t *Task) Init(c *cli.Command) error {
 		w:        w,
 		rp:       rp,
 		bc:       bc,
-		lock:     lock,
 	}
 	return nil
 }
@@ -497,18 +484,12 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Check if the process is already running
-	t.lock.Lock()
-	if t.isRunning {
+	if !t.running.TryStart() {
 		t.log.Println("Prices report is already running in the background.")
-		t.lock.Unlock()
 		return nil
 	}
-	t.lock.Unlock()
 
 	go func() {
-		t.lock.Lock()
-		t.isRunning = true
-		t.lock.Unlock()
 		logPrefix := "[Price Report]"
 		t.log.Printlnf("%s Starting price report in a separate thread.", logPrefix)
 
@@ -534,9 +515,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return
 		}
 		if hasSubmittedSpecific {
-			t.lock.Lock()
-			t.isRunning = false
-			t.lock.Unlock()
+			t.running.Done()
 			return
 		}
 
@@ -561,9 +540,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// Log and return
 		t.log.Printlnf("%s Price report complete.", logPrefix)
-		t.lock.Lock()
-		t.isRunning = false
-		t.lock.Unlock()
+		t.running.Done()
 	}()
 
 	// Return
@@ -574,9 +551,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Price report failed. ***")
-	t.lock.Lock()
-	t.isRunning = false
-	t.lock.Unlock()
+	t.running.Done()
 }
 
 // Check whether prices for a block has already been submitted by the node

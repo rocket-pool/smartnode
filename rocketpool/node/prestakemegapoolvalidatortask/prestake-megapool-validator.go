@@ -42,19 +42,10 @@ type Task struct {
 	gasLimit            uint64
 	autoAssignmentDelay uint16
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create prestake megapool validator task
 const prestakeMegapoolValidatorColor = color.FgHiGreen

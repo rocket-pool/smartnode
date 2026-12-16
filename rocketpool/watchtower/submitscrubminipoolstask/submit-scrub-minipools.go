@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -57,22 +56,12 @@ type Task struct {
 
 	// Collector receives the task's metrics; set by the daemon before Init
 	Collector *collectors.ScrubCollector
-	lock      *sync.Mutex
-	isRunning bool
+	running   task.Guard
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 type iterationData struct {
 	// Counters
@@ -132,9 +121,8 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	lock := &sync.Mutex{}
 	*t = Task{
-		cooldown:  new(5 * time.Second),
+		Cooldown:  task.Cooldown{Duration: new(5 * time.Second)},
 		c:         c,
 		log:       logger,
 		errLog:    errorLogger,
@@ -144,8 +132,6 @@ func (t *Task) Init(c *cli.Command) error {
 		ec:        ec,
 		bc:        bc,
 		Collector: t.Collector,
-		lock:      lock,
-		isRunning: false,
 	}
 	return nil
 }
@@ -165,19 +151,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	t.log.Println("Checking for minipools to scrub...")
 
 	// Check if the check is already running
-	t.lock.Lock()
-	if t.isRunning {
+	if !t.running.TryStart() {
 		t.log.Println("Scrub check is already running in the background.")
-		t.lock.Unlock()
 		return nil
 	}
-	t.lock.Unlock()
 
 	// Run the check
 	go func() {
-		t.lock.Lock()
-		t.isRunning = true
-		t.lock.Unlock()
 		checkPrefix := "[Minipool Scrub]"
 		t.log.Printlnf("%s Starting scrub check in a separate thread.", checkPrefix)
 
@@ -194,9 +174,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		t.it.totalMinipools = len(prelaunchMinipools)
 		if t.it.totalMinipools == 0 {
 			t.log.Printlnf("%s No minipools in prelaunch.", checkPrefix)
-			t.lock.Lock()
-			t.isRunning = false
-			t.lock.Unlock()
+			t.running.Done()
 			return
 		}
 
@@ -214,9 +192,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
 			t.printFinalTally(checkPrefix)
-			t.lock.Lock()
-			t.isRunning = false
-			t.lock.Unlock()
+			t.running.Done()
 			return
 		}
 
@@ -233,9 +209,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
 			t.printFinalTally(checkPrefix)
-			t.lock.Lock()
-			t.isRunning = false
-			t.lock.Unlock()
+			t.running.Done()
 			return
 		}
 
@@ -249,9 +223,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// If there aren't any minipools left to check, print the final tally and exit
 		if len(t.it.minipools) == 0 {
 			t.printFinalTally(checkPrefix)
-			t.lock.Lock()
-			t.isRunning = false
-			t.lock.Unlock()
+			t.running.Done()
 			return
 		}
 
@@ -265,9 +237,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Log and return
 		t.printFinalTally(checkPrefix)
 		t.it = nil
-		t.lock.Lock()
-		t.isRunning = false
-		t.lock.Unlock()
+		t.running.Done()
 	}()
 
 	// Return
@@ -278,9 +248,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Minipool scrub check failed. ***")
-	t.lock.Lock()
-	t.isRunning = false
-	t.lock.Unlock()
+	t.running.Done()
 }
 
 // Get the correct withdrawal credentials and pubkeys for each minipool

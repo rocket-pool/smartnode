@@ -5,7 +5,6 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -62,31 +61,21 @@ type withdrawalFinder interface {
 
 // Submit network balances task
 type Task struct {
-	c         *cli.Command
-	log       *log.ColorLogger
-	errLog    *log.ColorLogger
-	cfg       *config.RocketPoolConfig
-	w         wallet.Wallet
-	ec        rocketpool.ExecutionClient
-	rp        *rocketpool.RocketPool
-	bc        beacon.Client
-	storage   storageGetter
-	lock      *sync.Mutex
-	isRunning bool
+	c       *cli.Command
+	log     *log.ColorLogger
+	errLog  *log.ColorLogger
+	cfg     *config.RocketPoolConfig
+	w       wallet.Wallet
+	ec      rocketpool.ExecutionClient
+	rp      *rocketpool.RocketPool
+	bc      beacon.Client
+	storage storageGetter
+	running task.Guard
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // liveRewardSplitCalculator calls the on-chain megapool contract.
 type liveRewardSplitCalculator struct {
@@ -201,20 +190,17 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	lock := &sync.Mutex{}
 	*t = Task{
-		cooldown:  new(5 * time.Second),
-		c:         c,
-		log:       &logger,
-		errLog:    &errorLogger,
-		cfg:       cfg,
-		w:         w,
-		ec:        ec,
-		rp:        rp,
-		bc:        bc,
-		storage:   rp.RocketStorage,
-		lock:      lock,
-		isRunning: false,
+		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
+		c:        c,
+		log:      &logger,
+		errLog:   &errorLogger,
+		cfg:      cfg,
+		w:        w,
+		ec:       ec,
+		rp:       rp,
+		bc:       bc,
+		storage:  rp.RocketStorage,
 	}
 	return nil
 }
@@ -275,18 +261,12 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	// Check if the process is already running
-	t.lock.Lock()
-	if t.isRunning {
+	if !t.running.TryStart() {
 		t.log.Println("Balance report is already running in the background.")
-		t.lock.Unlock()
 		return nil
 	}
-	t.lock.Unlock()
 
 	go func() {
-		t.lock.Lock()
-		t.isRunning = true
-		t.lock.Unlock()
 		logPrefix := "[Balance Report]"
 		t.log.Printlnf("%s Starting balance report in a separate thread.", logPrefix)
 
@@ -338,9 +318,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			return
 		}
 		if hasSubmittedSpecific {
-			t.lock.Lock()
-			t.isRunning = false
-			t.lock.Unlock()
+			t.running.Done()
 			return
 		}
 
@@ -362,9 +340,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		// Log and return
 		t.log.Printlnf("%s Balance report complete.", logPrefix)
-		t.lock.Lock()
-		t.isRunning = false
-		t.lock.Unlock()
+		t.running.Done()
 	}()
 	// Return
 	return nil
@@ -404,9 +380,7 @@ func (b *networkBalances) applyMaxRethDelta(maxRethDelta *big.Int, lastSubmissio
 func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Balance report failed. ***")
-	t.lock.Lock()
-	t.isRunning = false
-	t.lock.Unlock()
+	t.running.Done()
 }
 
 func blockBalancesKey(nodeAddress common.Address, blockNumber uint64) [32]byte {

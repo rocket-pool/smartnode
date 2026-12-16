@@ -2,7 +2,6 @@ package managefeerecipienttask
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
@@ -37,19 +36,10 @@ type Task struct {
 	bc           beacon.Client
 	stateManager state.NetworkStateProvider
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (m *Task) GetCooldown() time.Duration {
-	if m.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *m.cooldown
-}
 
 // Create manage fee recipient task
 const manageFeeRecipientColor = color.FgHiCyan

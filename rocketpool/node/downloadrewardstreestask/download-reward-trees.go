@@ -3,7 +3,6 @@ package downloadrewardstreestask
 import (
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
@@ -34,19 +33,10 @@ type Task struct {
 	d   *client.Client
 	bc  beacon.Client
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (d *Task) GetCooldown() time.Duration {
-	if d.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *d.cooldown
-}
 
 // Create manage fee recipient task
 const downloadRewardsTreesColor = color.FgGreen

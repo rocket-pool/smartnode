@@ -24,3 +24,17 @@ type Task interface {
 
 // DefaultCooldown is the cooldown for tasks that don't set their own.
 const DefaultCooldown = time.Second
+
+// Cooldown implements Task.GetCooldown. Embed it in a task struct.
+type Cooldown struct {
+	// Wait after Run; nil means DefaultCooldown
+	Duration *time.Duration
+}
+
+// GetCooldown returns how long the task loop waits after running the task.
+func (c Cooldown) GetCooldown() time.Duration {
+	if c.Duration == nil {
+		return DefaultCooldown
+	}
+	return *c.Duration
+}

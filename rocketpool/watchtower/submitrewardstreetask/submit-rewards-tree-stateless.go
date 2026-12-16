@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/big"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -48,24 +47,14 @@ type Task struct {
 	rp               *rocketpool.RocketPool
 	ec               rocketpool.ExecutionClient
 	bc               beacon.Client
-	lock             *sync.Mutex
-	isRunning        bool
+	running          task.Guard
 	generationPrefix string
 	m                *state.NetworkStateManager
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create submit rewards Merkle Tree task
 const submitRewardsTreeColor = color.FgHiCyan
@@ -97,9 +86,8 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	lock := &sync.Mutex{}
 	*t = Task{
-		cooldown:         new(5 * time.Second),
+		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
 		c:                c,
 		log:              &logger,
 		errLog:           &errorLogger,
@@ -108,8 +96,6 @@ func (t *Task) Init(c *cli.Command) error {
 		bc:               bc,
 		w:                w,
 		rp:               rp,
-		lock:             lock,
-		isRunning:        false,
 		generationPrefix: "[Merkle Tree]",
 		m:                state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, &logger),
 	}
@@ -203,13 +189,10 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	currentIndexBig := big.NewInt(0).SetUint64(currentIndex)
 
 	// Check if rewards generation is already running
-	t.lock.Lock()
-	if t.isRunning {
+	if t.running.Running() {
 		t.log.Println("Tree generation is already running in the background.")
-		t.lock.Unlock()
 		return nil
 	}
-	t.lock.Unlock()
 
 	// Get the expected file paths
 	rewardsTreePathJSON := t.cfg.Smartnode.GetRewardsTreePath(currentIndex, true, config.RewardsExtensionJSON)
@@ -269,9 +252,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 func (t *Task) handleError(err error) {
 	t.errLog.Println(fmt.Errorf("%s %w", t.generationPrefix, err))
 	t.errLog.Println("*** Rewards tree generation failed. ***")
-	t.lock.Lock()
-	t.isRunning = false
-	t.lock.Unlock()
+	t.running.Done()
 }
 
 // Print a message from the tree generation goroutine
@@ -313,10 +294,11 @@ func (t *Task) isExistingRewardsFileValid(rewardsTreePath string, intervalsPasse
 // Kick off the tree generation goroutine
 func (t *Task) generateTree(intervalsPassed time.Duration, nodeTrusted bool, currentIndex uint64, snapshotEnd *rprewards.SnapshotEnd, elBlockIndex uint64, startTime time.Time, endTime time.Time, snapshotElBlockHeader *types.Header) {
 
+	if !t.running.TryStart() {
+		return
+	}
+
 	go func() {
-		t.lock.Lock()
-		t.isRunning = true
-		t.lock.Unlock()
 
 		// Get an appropriate client
 		client, err := utils.GetBestApiClient(t.rp, t.cfg, t.printMessage, snapshotElBlockHeader.Number)
@@ -331,9 +313,7 @@ func (t *Task) generateTree(intervalsPassed time.Duration, nodeTrusted bool, cur
 			t.handleError(err)
 		}
 
-		t.lock.Lock()
-		t.isRunning = false
-		t.lock.Unlock()
+		t.running.Done()
 	}()
 
 }

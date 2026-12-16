@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -31,29 +30,19 @@ import (
 
 // Generate rewards Merkle Tree task
 type Task struct {
-	c         *cli.Command
-	log       log.ColorLogger
-	errLog    log.ColorLogger
-	cfg       *config.RocketPoolConfig
-	rp        *rocketpool.RocketPool
-	ec        rocketpool.ExecutionClient
-	bc        beacon.Client
-	lock      *sync.Mutex
-	isRunning bool
+	c       *cli.Command
+	log     log.ColorLogger
+	errLog  log.ColorLogger
+	cfg     *config.RocketPoolConfig
+	rp      *rocketpool.RocketPool
+	ec      rocketpool.ExecutionClient
+	bc      beacon.Client
+	running task.Guard
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create generate rewards Merkle Tree task
 const generateRewardsTreeColor = color.FgHiCyan
@@ -81,18 +70,15 @@ func (t *Task) Init(c *cli.Command) error {
 		return err
 	}
 
-	lock := &sync.Mutex{}
 	*t = Task{
-		cooldown:  new(5 * time.Second),
-		c:         c,
-		log:       logger,
-		errLog:    errorLogger,
-		cfg:       cfg,
-		ec:        ec,
-		bc:        bc,
-		rp:        rp,
-		lock:      lock,
-		isRunning: false,
+		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
+		c:        c,
+		log:      logger,
+		errLog:   errorLogger,
+		cfg:      cfg,
+		ec:       ec,
+		bc:       bc,
+		rp:       rp,
 	}
 
 	return nil
@@ -103,13 +89,10 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 	t.log.Println("Checking for manual rewards tree generation requests...")
 
 	// Check if rewards generation is already running
-	t.lock.Lock()
-	if t.isRunning {
+	if t.running.Running() {
 		t.log.Println("Tree generation is already running.")
-		t.lock.Unlock()
 		return nil
 	}
-	t.lock.Unlock()
 
 	// Check for requests
 	requestDir := t.cfg.Smartnode.GetWatchtowerFolder(true)
@@ -134,17 +117,20 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 				return fmt.Errorf("Error parsing index from [%s]: %w", filename, err)
 			}
 
+			// Claim the generator; leave the request for a later pass if it's busy
+			if !t.running.TryStart() {
+				return nil
+			}
+
 			// Delete the file
 			path := filepath.Join(requestDir, filename)
 			err = os.Remove(path)
 			if err != nil {
+				t.running.Done()
 				return fmt.Errorf("Error removing request file [%s]: %w", path, err)
 			}
 
 			// Generate the rewards tree
-			t.lock.Lock()
-			t.isRunning = true
-			t.lock.Unlock()
 			go t.generateRewardsTree(index)
 
 			// Return after the first request, do others at other intervals
@@ -298,16 +284,12 @@ func (t *Task) generateRewardsTreeImpl(rp *rocketpool.RocketPool, index uint64, 
 	}
 
 	t.log.Printlnf("%s Merkle tree generation complete!", generationPrefix)
-	t.lock.Lock()
-	t.isRunning = false
-	t.lock.Unlock()
+	t.running.Done()
 
 }
 
 func (t *Task) handleError(err error) {
 	t.errLog.Println(err)
 	t.errLog.Println("*** Rewards tree generation failed. ***")
-	t.lock.Lock()
-	t.isRunning = false
-	t.lock.Unlock()
+	t.running.Done()
 }

@@ -2,7 +2,6 @@ package provisionexpressticketstask
 
 import (
 	"math/big"
-	"time"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
@@ -39,19 +38,10 @@ type Task struct {
 	maxPriorityFee *big.Int
 	gasLimit       uint64
 
-	// Wait after Run; nil means task.DefaultCooldown
-	cooldown *time.Duration
+	task.Cooldown
 }
 
 var _ task.Task = (*Task)(nil)
-
-// GetCooldown returns how long the task loop waits after running this task.
-func (t *Task) GetCooldown() time.Duration {
-	if t.cooldown == nil {
-		return task.DefaultCooldown
-	}
-	return *t.cooldown
-}
 
 // Create provision express tickets task
 const provisionExpressTicketsColor = color.FgMagenta
