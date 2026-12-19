@@ -148,9 +148,8 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 		m.log.Printlnf("WARNING: Fee recipient files did not contain the correct fee recipient of %s, regenerating...", correctFeeRecipient.Hex())
 		// Regenerate the fee recipient files
 		err = rpsvc.UpdateGlobalFeeRecipientFile(correctFeeRecipient, m.cfg)
-		err = alerting.AlertFeeRecipientChanged(m.cfg, correctFeeRecipient, err == nil)
-		if err != nil {
-			m.log.Printlnf("error alerting fee recipient changed: %v", err)
+		if alertErr := alerting.AlertFeeRecipientChanged(m.cfg, correctFeeRecipient, err == nil); alertErr != nil {
+			m.log.Printlnf("error alerting fee recipient changed: %v", alertErr)
 		}
 		if err != nil {
 			m.log.Println("***ERROR***")
