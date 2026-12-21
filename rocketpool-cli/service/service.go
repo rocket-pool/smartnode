@@ -502,7 +502,11 @@ func updateConfigParamFromCliArg(c *cli.Command, sectionName string, param *cfgt
 		case cfgtypes.ParameterType_Uint:
 			param.Value = c.Uint64(paramName)
 		case cfgtypes.ParameterType_Uint16:
-			param.Value = uint16(c.Uint(paramName))
+			value := c.Uint(paramName)
+			if value > 65535 {
+				return fmt.Errorf("error setting value for %s: [%d] is too large (max value 65535)", paramName, value)
+			}
+			param.Value = uint16(value)
 		case cfgtypes.ParameterType_Choice:
 			selection := c.String(paramName)
 			found := false
