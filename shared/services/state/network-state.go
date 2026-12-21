@@ -178,6 +178,11 @@ func (nfd *NodeFeeDetails) calculateAverageFeeAndDistributorShares(nnd *rpstate.
 
 }
 
+// CallOpts returns call options that read contracts at the state's EL block
+func (s *NetworkState) CallOpts() *bind.CallOpts {
+	return &bind.CallOpts{BlockNumber: new(big.Int).SetUint64(s.ElBlockNumber)}
+}
+
 type NetworkStateIndex struct {
 	*NetworkState
 	NodeDetailsByAddress     map[common.Address]*rpstate.NativeNodeDetails

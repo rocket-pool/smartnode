@@ -16,6 +16,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/shared/services"
+	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rprewards "github.com/rocket-pool/smartnode/shared/services/rewards"
 	"github.com/rocket-pool/smartnode/shared/units"
@@ -96,7 +97,7 @@ type NodeCollector struct {
 	rp *rocketpool.RocketPool
 
 	// The beacon client
-	bc *services.BeaconClientManager
+	bc beacon.Client
 
 	// The execution client
 	ec *services.ExecutionClientManager
@@ -185,7 +186,7 @@ type NodeCollector struct {
 }
 
 // Create a new NodeCollector instance
-func NewNodeCollector(rp *rocketpool.RocketPool, bc *services.BeaconClientManager, ec *services.ExecutionClientManager, nodeAddress common.Address, cfg *config.RocketPoolConfig, stateLocker *StateLocker) *NodeCollector {
+func NewNodeCollector(rp *rocketpool.RocketPool, bc beacon.Client, ec *services.ExecutionClientManager, nodeAddress common.Address, cfg *config.RocketPoolConfig, stateLocker *StateLocker) *NodeCollector {
 
 	// Get the event log interval
 	eventLogInterval, err := cfg.GetEventLogInterval()
@@ -580,8 +581,6 @@ func (collector *NodeCollector) Collect(channel chan<- prometheus.Metric) {
 
 	// get the beacon client sync status:
 	wg.Go(func() error {
-		progress := float64(0)
-
 		syncStatus, err := collector.bc.GetSyncStatus()
 
 		if err != nil {
@@ -589,7 +588,7 @@ func (collector *NodeCollector) Collect(channel chan<- prometheus.Metric) {
 			fmt.Printf("error getting beacon chain sync status: %s", err.Error())
 			return nil
 		}
-		progress = syncStatus.Progress
+		progress := syncStatus.Progress
 		if !syncStatus.Syncing {
 			progress = 1.0
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/rocketpool/api/pdao"
 	"github.com/rocket-pool/smartnode/shared/services"
+	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
 	"github.com/rocket-pool/smartnode/shared/types/api"
@@ -52,7 +53,7 @@ type RocketDashCollector struct {
 	ec *services.ExecutionClientManager
 
 	// The Rocket Pool Beacon Client manager
-	bc *services.BeaconClientManager
+	bc beacon.Client
 
 	// the node wallet address
 	nodeAddress common.Address
@@ -75,7 +76,7 @@ type RocketDashCollector struct {
 }
 
 // Create a new RocketDashCollector instance
-func NewRocketDashCollector(rp *rocketpool.RocketPool, cfg *config.RocketPoolConfig, ec *services.ExecutionClientManager, bc *services.BeaconClientManager, nodeAddress common.Address) *RocketDashCollector {
+func NewRocketDashCollector(rp *rocketpool.RocketPool, cfg *config.RocketPoolConfig, ec *services.ExecutionClientManager, bc beacon.Client, nodeAddress common.Address) *RocketDashCollector {
 	// Preserve metric names used by installed dashboards and alerts.
 	subsystem := "snapshot"
 	return &RocketDashCollector{

@@ -13,11 +13,7 @@ import (
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
-	"github.com/rocket-pool/smartnode/shared/services"
-
 	"github.com/fatih/color"
-
-	"github.com/urfave/cli/v3"
 
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
@@ -47,9 +43,6 @@ var publicIPResolvers = []struct {
 
 // Check port connectivity task
 type Task struct {
-	c   *cli.Command
-	log log.ColorLogger
-	cfg *cfg.RocketPoolConfig
 
 	// Track previous state to avoid flooding with repeated alerts
 	wasEth1PortOpen  bool
@@ -62,60 +55,55 @@ type Task struct {
 	alertEth1P2PPortNotOpen        func(*cfg.RocketPoolConfig, uint16) error
 	alertBeaconP2PPortNotOpen      func(*cfg.RocketPoolConfig, uint16) error
 
+	task.Services
 	task.Cooldown
 }
-
-var _ task.Task = (*Task)(nil)
 
 // Create check port connectivity task
 const checkPortConnectivityColor = color.FgHiYellow
 
-func (t *Task) Init(c *cli.Command) error {
-	config, err := services.GetConfig(c)
-	if err != nil {
-		return err
-	}
-	*t = Task{
-		c:   c,
-		log: log.NewColorLogger(checkPortConnectivityColor),
-		cfg: config,
-		// Assume ports are open at startup to avoid spurious alerts on first cycle
-		wasEth1PortOpen:  true,
-		wasBeaconP2POpen: true,
+var logger = log.NewColorLogger(checkPortConnectivityColor)
 
-		// Default implementations
+// New returns nil when port connectivity alerts are off.
+func New(s *task.Services) task.Task {
+	if disabled(s.Cfg) {
+		return nil
+	}
+	return &Task{
+		Services: *s,
+		// Assume ports are open at startup to avoid spurious alerts on first cycle
+		wasEth1PortOpen:                true,
+		wasBeaconP2POpen:               true,
 		getPublicIP:                    getPublicIP,
 		isPortReachableNATReflection:   isPortReachableNATReflection,
 		isPortReachableExternalService: isPortReachableExternalService,
 		alertEth1P2PPortNotOpen:        alerting.AlertEth1P2PPortNotOpen,
 		alertBeaconP2PPortNotOpen:      alerting.AlertBeaconP2PPortNotOpen,
 	}
-	return nil
+}
+
+// disabled reports whether port connectivity alerts are turned off
+func disabled(c *cfg.RocketPoolConfig) bool {
+	return c.Alertmanager.EnableAlerting.Value != true || c.Alertmanager.AlertEnabled_PortConnectivityCheck.Value != true
 }
 
 // Check whether the configured execution/consensus client P2P ports are
 // reachable from the internet. Sends an alert the first time either port is detected as closed.
 func (t *Task) Run(_ *state.NetworkStateIndex) error {
-	if t.cfg.Alertmanager.EnableAlerting.Value != true {
-		return nil
-	}
-	if t.cfg.Alertmanager.AlertEnabled_PortConnectivityCheck.Value != true {
-		return nil
-	}
-	t.log.Print("Checking port connectivity...")
+	logger.Print("Checking port connectivity...")
 
 	// EC and CC are always both local or both external - mixed configurations are rejected during validation.
 	// We don't check external clients because the node operator is responsible for their
 	// connectivity, and they may be behind a different firewall or NAT entirely.
-	isLocalMode := t.cfg.ExecutionClientMode.Value.(cfgtypes.Mode) == cfgtypes.Mode_Local
+	isLocalMode := t.Cfg.ExecutionClientMode.Value.(cfgtypes.Mode) == cfgtypes.Mode_Local
 	if !isLocalMode {
 		return nil
 	}
 
 	ecOpen := false
 	ccOpen := false
-	ecP2PPort := t.cfg.ExecutionCommon.P2pPort.Value.(uint16)
-	ccP2PPort := t.cfg.ConsensusCommon.P2pPort.Value.(uint16)
+	ecP2PPort := t.Cfg.ExecutionCommon.P2pPort.Value.(uint16)
+	ccP2PPort := t.Cfg.ConsensusCommon.P2pPort.Value.(uint16)
 	publicIP, err := t.getPublicIP()
 	if err == nil {
 		ecOpen = t.isPortReachableNATReflection(publicIP, ecP2PPort)
@@ -130,16 +118,16 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 		}
 	}
 	if ecOpen {
-		t.log.Printf("Port %d is OPEN.", ecP2PPort)
+		logger.Printf("Port %d is OPEN.", ecP2PPort)
 		if !t.wasEth1PortOpen {
-			t.log.Printlnf("Execution client P2P port %d is now accessible from the internet.", ecP2PPort)
+			logger.Printlnf("Execution client P2P port %d is now accessible from the internet.", ecP2PPort)
 		}
 	} else {
 		if t.wasEth1PortOpen {
-			t.log.Printlnf("WARNING: Execution client P2P port %d is not accessible from the internet.", ecP2PPort)
+			logger.Printlnf("WARNING: Execution client P2P port %d is not accessible from the internet.", ecP2PPort)
 		}
-		if err := t.alertEth1P2PPortNotOpen(t.cfg, ecP2PPort); err != nil {
-			t.log.Printlnf("WARNING: Could not send Eth1P2PPortNotOpen alert: %s", err.Error())
+		if err := t.alertEth1P2PPortNotOpen(t.Cfg, ecP2PPort); err != nil {
+			logger.Printlnf("WARNING: Could not send Eth1P2PPortNotOpen alert: %s", err.Error())
 		}
 	}
 	t.wasEth1PortOpen = ecOpen
@@ -152,16 +140,16 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 		}
 	}
 	if ccOpen {
-		t.log.Printf("Port %d is OPEN.", ccP2PPort)
+		logger.Printf("Port %d is OPEN.", ccP2PPort)
 		if !t.wasBeaconP2POpen {
-			t.log.Printlnf("Consensus client P2P port %d is now accessible from the internet.", ccP2PPort)
+			logger.Printlnf("Consensus client P2P port %d is now accessible from the internet.", ccP2PPort)
 		}
 	} else {
 		if t.wasBeaconP2POpen {
-			t.log.Printlnf("WARNING: Consensus client P2P port %d is not accessible from the internet.", ccP2PPort)
+			logger.Printlnf("WARNING: Consensus client P2P port %d is not accessible from the internet.", ccP2PPort)
 		}
-		if err := t.alertBeaconP2PPortNotOpen(t.cfg, ccP2PPort); err != nil {
-			t.log.Printlnf("WARNING: Could not send BeaconP2PPortNotOpen alert: %s", err.Error())
+		if err := t.alertBeaconP2PPortNotOpen(t.Cfg, ccP2PPort); err != nil {
+			logger.Printlnf("WARNING: Could not send BeaconP2PPortNotOpen alert: %s", err.Error())
 		}
 	}
 	t.wasBeaconP2POpen = ccOpen

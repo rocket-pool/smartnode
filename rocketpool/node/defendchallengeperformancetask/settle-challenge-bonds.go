@@ -8,9 +8,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/rocket-pool/smartnode/bindings/megapool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
-	"github.com/rocket-pool/smartnode/shared/units"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 )
 
 type challengeBondSource interface {
@@ -100,7 +98,7 @@ func keepChallengeBond(status megapool.PerformanceChallengeStatus, node common.A
 }
 
 func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
-	bonds, timestamp, err := t.bondDiscovery.discover(onchainPerformanceChallenges{rp: t.rp, interval: t.intervalSize}, node, block)
+	bonds, timestamp, err := t.bondDiscovery.discover(onchainPerformanceChallenges{rp: t.RP, interval: t.intervalSize}, node, block)
 	if err != nil {
 		return err
 	}
@@ -110,46 +108,30 @@ func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
 			continue
 		}
 		if err := t.settleChallengeBond(bond.id, claim); err != nil {
-			t.log.Printlnf("error settling challenge %s bond: %v", bond.id, err)
+			logger.Printlnf("error settling challenge %s bond: %v", bond.id, err)
 		}
 	}
 	return nil
 }
 
 func (t *Task) settleChallengeBond(id *big.Int, claim bool) error {
-	opts, err := t.w.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
 	estimate := megapool.EstimateReleaseChallengeBondGas
 	submit := megapool.ReleaseChallengeBond
 	action := "release bond"
 	if claim {
 		estimate, submit, action = megapool.EstimateClaimChallengeRewardGas, megapool.ClaimChallengeReward, "claim defender reward as staked RPL"
 	}
-	gasInfo, err := estimate(t.rp, id, opts)
-	if err != nil {
+	sent, err := t.Transact(&logger, fmt.Sprintf("%s for challenge %s", action, id),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return estimate(t.RP, id, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			logger.Printlnf("Challenge %s: %s.", id, action)
+			return submit(t.RP, id, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Sign() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
-	}
-	if !gasInfo.PrintAndCheck(true, t.gasThreshold, &t.log, units.NewWei(maxFee), t.gasLimit) {
-		return nil
-	}
-	opts.GasFeeCap, opts.GasTipCap, opts.GasLimit = maxFee, rpgas.GetPriorityFee(t.maxPriorityFee, maxFee), gasInfo.Safe
-	t.log.Printlnf("Challenge %s: %s.", id, action)
-	hash, err := submit(t.rp, id, opts)
-	if err != nil {
-		return err
-	}
-	if err := transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log); err != nil {
-		return err
-	}
-	t.log.Printlnf("Challenge %s: successfully completed %s.", id, action)
+	logger.Printlnf("Challenge %s: successfully completed %s.", id, action)
 	return nil
 }

@@ -8,12 +8,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	rptask "github.com/rocket-pool/smartnode/rocketpool/task"
+
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
 
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
-	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpsvc "github.com/rocket-pool/smartnode/shared/services/rocketpool"
@@ -100,7 +101,7 @@ func TestManageFeeRecipientUsesRealWalletWhileObserving(t *testing.T) {
 			command := &cli.Command{
 				Flags: []cli.Flag{&cli.StringFlag{Name: "network-state", Value: "test-snapshot"}},
 				Action: func(_ context.Context, c *cli.Command) error {
-					task := &Task{c: c, cfg: cfg, log: log.NewColorLogger(manageFeeRecipientColor), w: feeRecipientTestWallet{address: realAddress, masquerading: tt.masquerading}, bc: feeRecipientTestBeacon{}, stateManager: provider}
+					task := &Task{Services: rptask.Services{Cfg: cfg, Wallet: feeRecipientTestWallet{address: realAddress, masquerading: tt.masquerading}, BC: feeRecipientTestBeacon{}, Cmd: c}, stateManager: provider}
 					err := task.Run(observedState)
 					wantError := tt.masquerading || tt.missingReal || tt.fetchError
 					if (err != nil) != wantError {

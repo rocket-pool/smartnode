@@ -10,20 +10,12 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/collectors"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
-	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 const (
@@ -34,103 +26,51 @@ const (
 )
 
 type Task struct {
-	c      *cli.Command
-	log    log.ColorLogger
-	errLog log.ColorLogger
-	cfg    *config.RocketPoolConfig
-	w      wallet.Wallet
-	rp     *rocketpool.RocketPool
-	ec     rocketpool.ExecutionClient
-	bc     beacon.Client
+	collector *collectors.SoloMigrationCollector
+	running   task.Guard
 
-	// Collector receives the task's metrics; set by the daemon before Init
-	Collector        *collectors.SoloMigrationCollector
-	running          task.Guard
-	generationPrefix string
-
+	task.Services
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create check solo migrations task
 const checkSoloMigrationsColor = color.FgCyan
+
+var logger = log.NewColorLogger(checkSoloMigrationsColor)
+
+// generationPrefix starts every log line about the task\'s work
+const generationPrefix = "[Solo Migration]"
+
 const errorColor = color.FgRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(checkSoloMigrationsColor)
-	errorLogger := log.NewColorLogger(errorColor)
+var errLogger = log.NewColorLogger(errorColor)
 
-	// Get services
-	cfg, err := services.GetConfig(c)
-	if err != nil {
-		return err
-	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	ec, err := services.GetEthClient(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
-
-	*t = Task{
-		Cooldown:         task.Cooldown{Duration: new(5 * time.Second)},
-		c:                c,
-		log:              logger,
-		errLog:           errorLogger,
-		cfg:              cfg,
-		w:                w,
-		rp:               rp,
-		ec:               ec,
-		bc:               bc,
-		Collector:        t.Collector,
-		generationPrefix: "[Solo Migration]",
-	}
-	return nil
+func New(s *task.Services, collector *collectors.SoloMigrationCollector) task.Task {
+	return &Task{Services: *s, collector: collector}
 }
 
 // Start the solo migration checking thread
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-
-	// Wait for eth clients to sync
-	if err := services.WaitEthClientSynced(t.c, true); err != nil {
-		return err
-	}
-	if err := services.WaitBeaconClientSynced(t.c, true); err != nil {
-		return err
-	}
-
 	// Log
-	t.log.Println("Checking for solo migrations...")
+	logger.Println("Checking for solo migrations...")
 
 	// Check if the check is already running
 	if !t.running.TryStart() {
-		t.log.Println("Solo migration check is already running in the background.")
+		logger.Println("Solo migration check is already running in the background.")
 		return nil
 	}
 
 	// Run the check
-	go func() {
+	t.running.Go(func() error {
 		t.printMessage("Starting solo migration check in a separate thread.")
 
 		err := t.checkSoloMigrations(state)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", t.generationPrefix, err))
-			return
+			return fmt.Errorf("%s %w", generationPrefix, err)
 		}
 
-		t.running.Done()
-	}()
+		return nil
+	}, t.handleError)
 
 	// Return
 	return nil
@@ -231,23 +171,23 @@ func (t *Task) checkSoloMigrations(state *state.NetworkStateIndex) error {
 	}
 
 	// Update the metrics collector
-	if t.Collector != nil {
-		t.Collector.UpdateLock.Lock()
-		defer t.Collector.UpdateLock.Unlock()
+	if t.collector != nil {
+		t.collector.UpdateLock.Lock()
+		defer t.collector.UpdateLock.Unlock()
 
 		// Get the time of the state's EL block
 		genesisTime := time.Unix(int64(state.BeaconConfig.GenesisTime), 0)
 		secondsSinceGenesis := time.Duration(state.BeaconSlotNumber*state.BeaconConfig.SecondsPerSlot) * time.Second
 		stateBlockTime := genesisTime.Add(secondsSinceGenesis)
 
-		t.Collector.LatestBlockTime = float64(stateBlockTime.Unix())
-		t.Collector.TotalMinipools = totalCount
+		t.collector.LatestBlockTime = float64(stateBlockTime.Unix())
+		t.collector.TotalMinipools = totalCount
 
-		t.Collector.DoesntExist = doesntExistCount
-		t.Collector.InvalidState = invalidStateCount
-		t.Collector.TimedOut = timedOutCount
-		t.Collector.InvalidCredentials = invalidCredentialsCount
-		t.Collector.BalanceTooLow = balanceTooLowCount
+		t.collector.DoesntExist = doesntExistCount
+		t.collector.InvalidState = invalidStateCount
+		t.collector.TimedOut = timedOutCount
+		t.collector.InvalidCredentials = invalidCredentialsCount
+		t.collector.BalanceTooLow = balanceTooLowCount
 	}
 
 	return nil
@@ -264,63 +204,32 @@ func (t *Task) scrubVacantMinipool(address common.Address, reason string) {
 	t.printMessage("================================")
 
 	// Make the binding
-	mp, err := minipool.NewMinipool(t.rp, address, nil)
+	mp, err := minipool.NewMinipool(t.RP, address, nil)
 	if err != nil {
 		t.printMessage(fmt.Sprintf("error scrubbing migration of minipool %s: %s", address.Hex(), err.Error()))
 		return
 	}
 
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+	sent, err := t.Transact(&logger, "vote to scrub the minipool", mp.EstimateVoteScrubGas, mp.VoteScrub)
 	if err != nil {
-		t.printMessage(fmt.Sprintf("error getting node account transactor: %s", err.Error()))
+		t.printMessage(err.Error())
 		return
 	}
-
-	// Get the gas limit
-	gasLimits, err := mp.EstimateVoteScrubGas(opts)
-	if err != nil {
-		t.printMessage(fmt.Sprintf("could not estimate the gas required to scrub the minipool: %s", err.Error()))
-		return
-	}
-
-	// Print the gas info
-	maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-	if !gasLimits.PrintAndCheck(false, units.NewGwei(0), &t.log, maxFee, 0) {
-		return
-	}
-
-	// Set the gas settings
-	opts.GasFeeCap = maxFee.BigInt()
-	opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-	opts.GasLimit = gasLimits.Safe
-
-	// Cancel the reduction
-	hash, err := mp.VoteScrub(opts)
-	if err != nil {
-		t.printMessage(fmt.Sprintf("could not vote to scrub the minipool: %s", err.Error()))
-		return
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, &t.log)
-	if err != nil {
-		t.printMessage(fmt.Sprintf("error waiting for scrub transaction: %s", err.Error()))
+	if !sent {
 		return
 	}
 
 	// Log
-	t.log.Printlnf("Successfully voted to scrub minipool %s.", mp.GetAddress().Hex())
+	logger.Printlnf("Successfully voted to scrub minipool %s.", mp.GetAddress().Hex())
 
 }
 
 func (t *Task) handleError(err error) {
-	t.errLog.Println(err)
-	t.errLog.Println("*** Solo migration check failed. ***")
-	t.running.Done()
+	errLogger.Println(err)
+	errLogger.Println("*** Solo migration check failed. ***")
 }
 
 // Print a message from the tree generation goroutine
 func (t *Task) printMessage(message string) {
-	t.log.Printlnf("%s %s", t.generationPrefix, message)
+	logger.Printlnf("%s %s", generationPrefix, message)
 }

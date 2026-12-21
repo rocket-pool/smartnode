@@ -3,7 +3,8 @@ package checkportconnectivitytask
 import (
 	"testing"
 
-	log "github.com/rocket-pool/smartnode/shared/logger"
+	rptask "github.com/rocket-pool/smartnode/rocketpool/task"
+
 	cfg "github.com/rocket-pool/smartnode/shared/services/config"
 	cfgtypes "github.com/rocket-pool/smartnode/shared/types/config"
 )
@@ -12,7 +13,6 @@ import (
 // decides whether to perform network checks based on the client modes and global
 // alerting settings.
 func TestCheckPortConnectivity_Run(t *testing.T) {
-	logger := log.NewColorLogger(0)
 	tests := []struct {
 		name                string
 		ecMode              cfgtypes.Mode
@@ -76,8 +76,7 @@ func TestCheckPortConnectivity_Run(t *testing.T) {
 			}
 
 			task := &Task{
-				cfg:                            config,
-				log:                            logger,
+				Services:                       rptask.Services{Cfg: config},
 				getPublicIP:                    mockGetPublicIP,
 				isPortReachableNATReflection:   mockIsPortReachable,
 				isPortReachableExternalService: mockExternalCheck,
@@ -85,9 +84,11 @@ func TestCheckPortConnectivity_Run(t *testing.T) {
 				alertBeaconP2PPortNotOpen:      mockAlert,
 			}
 
-			err = task.Run(nil)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			// The daemon only runs enabled tasks
+			if !disabled(config) {
+				if err := task.Run(nil); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
 			}
 
 			if netCallsMade != tc.expectNetCalls {

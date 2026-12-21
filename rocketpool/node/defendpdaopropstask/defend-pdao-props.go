@@ -6,27 +6,22 @@ import (
 	"math/big"
 	"time"
 
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
+
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/fatih/color"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
-	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/proposals"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type defendableProposal struct {
@@ -35,96 +30,45 @@ type defendableProposal struct {
 }
 
 type Task struct {
-	c                *cli.Command
-	log              *log.ColorLogger
-	cfg              *config.RocketPoolConfig
-	w                wallet.Wallet
-	rp               *rocketpool.RocketPool
-	bc               beacon.Client
-	gasThreshold     units.Gwei
-	maxFee           *big.Int
-	maxPriorityFee   *big.Int
-	gasLimit         uint64
-	nodeAddress      common.Address
 	propMgr          *proposals.ProposalManager
 	lastScannedBlock *big.Int
 
 	//Smart Node parameters
 	intervalSize *big.Int
 
+	task.Services
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 const defendPdaoPropsColor = color.FgYellow
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(defendPdaoPropsColor)
-	// Get services
-	cfg, err := services.GetConfig(c)
-	if err != nil {
-		return err
-	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
+var logger = log.NewColorLogger(defendPdaoPropsColor)
 
-	gas := rpgas.LoadAutoTxGas(cfg, &logger)
-
-	// Get the event interval size
-	intervalSize := big.NewInt(int64(cfg.Geth.EventLogInterval))
-
-	// Get the node account
-	account, err := w.GetNodeAccount()
-	if err != nil {
-		return fmt.Errorf("error getting node account: %w", err)
-	}
-
-	// Make a proposal manager
-	propMgr, err := proposals.NewProposalManager(&logger, cfg, rp, bc)
-	if err != nil {
-		return fmt.Errorf("error creating proposal manager: %w", err)
-	}
-
-	*t = Task{
-		c:                c,
-		log:              &logger,
-		cfg:              cfg,
-		w:                w,
-		rp:               rp,
-		bc:               bc,
-		gasThreshold:     gas.Threshold,
-		maxFee:           gas.MaxFee,
-		maxPriorityFee:   gas.MaxPriorityFee,
-		gasLimit:         0,
-		nodeAddress:      account.Address,
-		propMgr:          propMgr,
-		lastScannedBlock: nil,
-
-		intervalSize: intervalSize,
-	}
-	return nil
+func New(s *task.Services) task.Task {
+	t := &Task{Services: *s, intervalSize: big.NewInt(int64(s.EventLogInterval))}
+	// Challenge responses go out whatever the gas price. The node daemon's
+	// policy is always an AutoTxGas.
+	t.Gas = t.Gas.(rpgas.AutoTxGas).BypassingThreshold("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
+	return t
 }
 
 // Defend pDAO proposals
 func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Log
-	t.log.Println("Checking for Protocol DAO proposal challenges to defend...")
+	logger.Println("Checking for Protocol DAO proposal challenges to defend...")
+
+	// The proposal manager writes to disk, so it is made here, where a failure
+	// is retried
+	if t.propMgr == nil {
+		propMgr, err := proposals.NewProposalManager(&logger, t.Cfg, t.RP, t.BC)
+		if err != nil {
+			return fmt.Errorf("error creating proposal manager: %w", err)
+		}
+		t.propMgr = propMgr
+	}
 
 	// Get the latest state
-	opts := &bind.CallOpts{
-		BlockNumber: big.NewInt(0).SetUint64(state.ElBlockNumber),
-	}
+	opts := state.CallOpts()
 
 	// Get any proposals that need to be defended
 	defendableProps, err := t.getDefendableProposals(state, opts)
@@ -152,7 +96,7 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 	// Get proposals made by this node that are still in the challenge phase (Pending)
 	eligibleProps := []protocol.ProtocolDaoProposalDetails{}
 	for _, prop := range state.ProtocolDaoProposalDetails {
-		if prop.ProposerAddress == t.nodeAddress &&
+		if prop.ProposerAddress == t.NodeAddress &&
 			prop.State == types.ProtocolDaoProposalState_Pending {
 			eligibleProps = append(eligibleProps, prop)
 		}
@@ -172,7 +116,7 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 		startSlot := uint64(startTime.Sub(genesisTime) / secondsPerSlot)
 
 		// Get the Beacon block for the slot
-		block, exists, err := t.bc.GetBeaconBlock(fmt.Sprint(startSlot))
+		block, exists, err := t.BC.GetBeaconBlock(fmt.Sprint(startSlot))
 		if err != nil {
 			return nil, fmt.Errorf("error getting Beacon block at slot %d: %w", startSlot, err)
 		}
@@ -182,7 +126,7 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 
 		// Get the EL block for this slot. Gloas blocks only commit to the EL block hash, so the
 		// number has to be resolved.
-		elBlockNumber, hasElBlock, err := beacon.ResolveExecutionBlockNumber(context.Background(), t.rp.Client, block)
+		elBlockNumber, hasElBlock, err := beacon.ResolveExecutionBlockNumber(context.Background(), t.RP.Client, block)
 		if err != nil {
 			return nil, err
 		}
@@ -203,10 +147,10 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 	}
 
 	// Get the RocketRewardsPool addresses
-	verifierAddresses := t.cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
+	verifierAddresses := t.Cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
 
 	// Get any challenges issued for the proposals
-	challengeEvents, err := protocol.GetChallengeSubmittedEvents(t.rp, ids, t.intervalSize, startBlock, endBlock, verifierAddresses, opts)
+	challengeEvents, err := protocol.GetChallengeSubmittedEvents(t.RP, ids, t.intervalSize, startBlock, endBlock, verifierAddresses, opts)
 	if err != nil {
 		return nil, fmt.Errorf("error scanning for ChallengeSubmitted events: %w", err)
 	}
@@ -217,12 +161,12 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 		// Check if the challenge has been handled yet
 		propID := event.ProposalID.Uint64()
 		index := event.Index.Uint64()
-		state, err := protocol.GetChallengeState(t.rp, propID, index, opts)
+		state, err := protocol.GetChallengeState(t.RP, propID, index, opts)
 		if err != nil {
 			return nil, fmt.Errorf("error checking state of challenge on proposal %d, index %d: %w", propID, index, err)
 		}
 		if state == types.ChallengeState_Challenged {
-			t.log.Printlnf("Proposal %d, index %d has been challenged by %s.", propID, index, event.Challenger.Hex())
+			logger.Printlnf("Proposal %d, index %d has been challenged by %s.", propID, index, event.Challenger.Hex())
 			defendableProposals = append(defendableProposals, defendableProposal{
 				challengeEvent: &event,
 				proposal:       propMap[propID],
@@ -237,7 +181,7 @@ func (t *Task) getDefendableProposals(state *state.NetworkStateIndex, opts *bind
 func (t *Task) defendProposal(prop defendableProposal) error {
 	propID := prop.proposal.ID
 	challengedIndex := prop.challengeEvent.Index.Uint64()
-	t.log.Printlnf("Responding to challenge against proposal %d, index %d...", propID, challengedIndex)
+	logger.Printlnf("Responding to challenge against proposal %d, index %d...", propID, challengedIndex)
 
 	// Create the response pollard
 	_, pollard, err := t.propMgr.GetArtifactsForChallengeResponse(prop.proposal.TargetBlock, challengedIndex)
@@ -245,51 +189,20 @@ func (t *Task) defendProposal(prop defendableProposal) error {
 		return fmt.Errorf("error getting pollard for response to challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
 	}
 
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := protocol.EstimateSubmitRootGas(t.rp, propID, challengedIndex, pollard, opts)
-	if err != nil {
-		return fmt.Errorf("error estimating the gas required to respond to challenge against proposal %d, index %d: %w", propID, challengedIndex, err)
-	}
-	gas := big.NewInt(int64(gasLimits.Safe))
-
-	// Get the max fee
-	maxFee := t.maxFee
-	if maxFee == nil || maxFee.Uint64() == 0 {
-		maxFee, err = rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return err
-		}
-	}
-
-	// Print the gas info
-	if !gasLimits.PrintAndCheck(true, t.gasThreshold, t.log, units.NewWei(maxFee), t.gasLimit) {
-		t.log.Println("NOTICE: Challenge responses bypass the automatic TX gas threshold, responding for safety.")
-	}
-
-	opts.GasFeeCap = maxFee
-	opts.GasTipCap = rpgas.GetPriorityFee(t.maxPriorityFee, maxFee)
-	opts.GasLimit = gas.Uint64()
-
-	// Respond to the challenge
-	hash, err := protocol.SubmitRoot(t.rp, propID, challengedIndex, pollard, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, t.log)
-	if err != nil {
+	// Challenge responses ignore the gas threshold
+	sent, err := t.Transact(&logger, fmt.Sprintf("respond to challenge against proposal %d, index %d", propID, challengedIndex),
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return protocol.EstimateSubmitRootGas(t.RP, propID, challengedIndex, pollard, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return protocol.SubmitRoot(t.RP, propID, challengedIndex, pollard, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 
 	// Log
-	t.log.Println("Successfully responded to challenge.")
+	logger.Println("Successfully responded to challenge.")
 
 	// Return
 	return nil

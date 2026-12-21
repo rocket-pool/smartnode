@@ -175,12 +175,7 @@ func (collector *BeaconCollector) Collect(channel chan<- prometheus.Metric) {
 	recentProposalCount := float64(0)
 	wg.Go(func() error {
 		// check the latest finalized epoch for proposals:
-		count, err := collector.getProposedBlockCount(validatorIndices, head, state.BeaconConfig.SlotsPerEpoch)
-		if err != nil {
-			collector.logError(fmt.Errorf("error getting recent proposed block count: %w", err))
-			return err
-		}
-		recentProposalCount = count
+		recentProposalCount = collector.getProposedBlockCount(validatorIndices, head, state.BeaconConfig.SlotsPerEpoch)
 		return nil
 	})
 
@@ -225,10 +220,10 @@ func getNodeValidatorIndices(networkState *state.NetworkStateIndex, nodeAddress 
 	return validatorIndices
 }
 
-func (collector *BeaconCollector) getProposedBlockCount(validatorIndices []string, head beacon.BeaconHead, slotsPerEpoch uint64) (float64, error) {
+func (collector *BeaconCollector) getProposedBlockCount(validatorIndices []string, head beacon.BeaconHead, slotsPerEpoch uint64) float64 {
 	// Nothing to look for
 	if len(validatorIndices) == 0 {
-		return 0, nil
+		return 0
 	}
 
 	// prepare for quick lookups in event of many validators:
@@ -255,7 +250,7 @@ func (collector *BeaconCollector) getProposedBlockCount(validatorIndices []strin
 		}
 		proposedBlockCount++
 	}
-	return proposedBlockCount, nil
+	return proposedBlockCount
 }
 
 // Log error messages

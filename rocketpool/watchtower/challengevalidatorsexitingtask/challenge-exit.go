@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/fatih/color"
 	"github.com/rocket-pool/smartnode/rocketpool/task"
@@ -12,85 +11,33 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	gethtypes "github.com/ethereum/go-ethereum/core/types"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
-	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/types"
-	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/flashbots"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
-	"github.com/rocket-pool/smartnode/shared/units"
 )
 
 type Task struct {
-	c   *cli.Command
-	log log.ColorLogger
-	cfg *config.RocketPoolConfig
-	w   wallet.Wallet
-	ec  rocketpool.ExecutionClient
-	rp  *rocketpool.RocketPool
-	bc  *services.BeaconClientManager
-
+	task.Services
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 const challengeValidatorsExitingColor = color.FgHiBlue
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(challengeValidatorsExitingColor)
-	// Get services
-	cfg, err := services.GetConfig(c)
-	if err != nil {
-		return err
-	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	ec, err := services.GetEthClient(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	// Get the beacon client
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
+var logger = log.NewColorLogger(challengeValidatorsExitingColor)
 
-	*t = Task{
-		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-		c:        c,
-		log:      logger,
-		cfg:      cfg,
-		w:        w,
-		ec:       ec,
-		rp:       rp,
-		bc:       bc,
-	}
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Flag validators exiting that didn't notify the exit
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-	// Wait for eth client to sync
-	if err := services.WaitEthClientSynced(t.c, true); err != nil {
-		return err
-	}
 	// Log
-	t.log.Println("Challenging validators exiting without a notification...")
+	logger.Println("Challenging validators exiting without a notification...")
 
 	// Dissolve validators
 	err := t.challengeValidatorsExiting(state)
@@ -109,7 +56,7 @@ func (t *Task) challengeValidatorsExiting(state *state.NetworkStateIndex) error 
 	currentEpoch := currentSlot / state.BeaconConfig.SlotsPerEpoch
 
 	batchSize := 20 // TODO: Fetch from contract
-	notifyThresholdInEpochs, err := protocol.GetNotifyThreshold(t.rp, nil)
+	notifyThresholdInEpochs, err := protocol.GetNotifyThreshold(t.RP, nil)
 	if err != nil {
 		return fmt.Errorf("error getting notify threshold: %w", err)
 	}
@@ -118,14 +65,14 @@ func (t *Task) challengeValidatorsExiting(state *state.NetworkStateIndex) error 
 	batched := 0
 	for _, validator := range state.MegapoolValidators {
 		if batched >= batchSize {
-			t.log.Printlnf("Batched %d validators, exiting...", batched)
+			logger.Printlnf("Batched %d validators, exiting...", batched)
 			break
 		}
 		if validator.ValidatorInfo.Staked && !validator.ValidatorInfo.Exited && !validator.ValidatorInfo.Exiting && !validator.ValidatorInfo.Locked {
 			validatorFromState := state.MegapoolValidatorDetails[types.ValidatorPubkey(validator.Pubkey)]
 
 			if validatorFromState.WithdrawableEpoch-notifyThresholdInEpochs <= currentEpoch {
-				t.log.Printlnf("Validator %s has an withdrawable epoch %d which is past the notify threshold... Challenging", validatorFromState.Index, validatorFromState.WithdrawableEpoch)
+				logger.Printlnf("Validator %s has an withdrawable epoch %d which is past the notify threshold... Challenging", validatorFromState.Index, validatorFromState.WithdrawableEpoch)
 				batched++
 				challengeMegapoolAddressToIds[validator.MegapoolAddress] = append(challengeMegapoolAddressToIds[validator.MegapoolAddress], validator.ValidatorId)
 			}
@@ -133,10 +80,10 @@ func (t *Task) challengeValidatorsExiting(state *state.NetworkStateIndex) error 
 		}
 	}
 	if batched > 0 {
-		t.log.Printlnf("Challenging %d validators exiting without a notification...", batched)
+		logger.Printlnf("Challenging %d validators exiting without a notification...", batched)
 
 		// Get the transactor
-		opts, err := t.w.GetNodeAccountTransactor()
+		opts, err := t.Wallet.GetNodeAccountTransactor()
 		if err != nil {
 			return fmt.Errorf("error getting transactor: %w", err)
 		}
@@ -156,21 +103,15 @@ func (t *Task) challengeValidatorsExiting(state *state.NetworkStateIndex) error 
 		}
 
 		// Challenge the validators
-		gasLimits, err := megapool.EstimateChallengeExitGas(t.rp, exitChallenges, opts)
+		gasLimits, err := megapool.EstimateChallengeExitGas(t.RP, exitChallenges, opts)
 		if err != nil {
 			return fmt.Errorf("error calling estimate challenge exit: %w", err)
 		}
 
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), &t.log, maxFee, 0) {
-			return nil
-		}
-
 		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
+		if ok, err := t.Gas.Apply(opts, gasLimits, &logger); err != nil || !ok {
+			return err
+		}
 
 		// Prefer a private bundle, with public fallback only when no relay is available.
 		tx, bundled, err := t.submitExitChallenges(exitChallenges, opts)
@@ -178,12 +119,12 @@ func (t *Task) challengeValidatorsExiting(state *state.NetworkStateIndex) error 
 			return err
 		}
 		if bundled {
-			t.log.Printlnf("Exit challenge bundle included: %s", tx.Hash())
-		} else if err := transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.ec, &t.log); err != nil {
+			logger.Printlnf("Exit challenge bundle included: %s", tx.Hash())
+		} else if err := transactions.PrintAndWaitForTransaction(t.Cfg, tx.Hash(), t.RP.Client, &logger); err != nil {
 			return err
 		}
 
-		t.log.Printlnf("Challenged %d validators exiting", batched)
+		logger.Printlnf("Challenged %d validators exiting", batched)
 
 	}
 
@@ -208,25 +149,25 @@ func (t *Task) submitExitChallenges(exitChallenges []megapool.ExitChallenge, opt
 	privateOpts := *opts
 	privateOpts.NoSend = true
 	privateOpts.Context = ctx
-	tx, err := megapool.ChallengeExit(t.rp, exitChallenges, &privateOpts)
+	tx, err := megapool.ChallengeExit(t.RP, exitChallenges, &privateOpts)
 	if err != nil {
 		return nil, false, err
 	}
 	submitLocally := func(reason string) (*gethtypes.Transaction, bool, error) {
-		t.log.Printlnf("%s; submitting the exit challenge through the local execution client", reason)
-		if err := t.ec.SendTransaction(parent, tx); err != nil {
+		logger.Printlnf("%s; submitting the exit challenge through the local execution client", reason)
+		if err := t.RP.Client.SendTransaction(parent, tx); err != nil {
 			return nil, false, err
 		}
 		return tx, false, nil
 	}
 
-	relayURL := t.cfg.Smartnode.GetFlashbotsRelayUrl()
+	relayURL := t.Cfg.Smartnode.GetFlashbotsRelayUrl()
 	if relayURL == "" {
-		return submitLocally(fmt.Sprintf("flashbotsRelayUrl is not configured for network %s", t.cfg.GetNetwork()))
+		return submitLocally(fmt.Sprintf("flashbotsRelayUrl is not configured for network %s", t.Cfg.GetNetwork()))
 	}
 
-	t.log.Printlnf("Submitting exit challenge transaction %s as a private bundle...", tx.Hash())
-	included, err := flashbots.SubmitBundleAndWait(ctx, nil, t.ec, relayURL, []*gethtypes.Transaction{tx}, flashbots.DefaultBundleBlockCount)
+	logger.Printlnf("Submitting exit challenge transaction %s as a private bundle...", tx.Hash())
+	included, err := flashbots.SubmitBundleAndWait(ctx, nil, t.RP.Client, relayURL, []*gethtypes.Transaction{tx}, flashbots.DefaultBundleBlockCount)
 	if err != nil {
 		if errors.Is(err, flashbots.ErrRelayUnavailable) {
 			return submitLocally(flashbots.ErrRelayUnavailable.Error())
@@ -238,7 +179,7 @@ func (t *Task) submitExitChallenges(exitChallenges []megapool.ExitChallenge, opt
 	}
 
 	// Bundle inclusion checks receipt availability; also require successful execution.
-	receipt, err := t.ec.TransactionReceipt(ctx, tx.Hash())
+	receipt, err := t.RP.Client.TransactionReceipt(ctx, tx.Hash())
 	if err != nil {
 		return nil, false, fmt.Errorf("error checking exit challenge receipt: %w", err)
 	}

@@ -14,6 +14,11 @@ func IsSaturn2Deployed(rp *rocketpool.RocketPool, opts *bind.CallOpts) (bool, er
 		return false, err
 	}
 
+	return IsSaturn2Version(currentVersion), nil
+}
+
+// Check if a protocol version includes Saturn 2
+func IsSaturn2Version(v *version.Version) bool {
 	constraint, _ := version.NewConstraint(">= 1.5.0")
-	return constraint.Check(currentVersion), nil
+	return constraint.Check(v)
 }

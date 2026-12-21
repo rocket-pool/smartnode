@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -31,7 +32,6 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
 	"github.com/ethereum/go-ethereum/accounts"
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/fatih/color"
 	"github.com/hashicorp/go-version"
 	"github.com/urfave/cli/v3"
@@ -43,6 +43,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/alerting"
 	"github.com/rocket-pool/smartnode/shared/services/config"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/services/wallet/keystore/lighthouse"
@@ -215,9 +216,9 @@ func run(c *cli.Command) error {
 			}
 
 			// Update the network state
-			state, err := updateNetworkState(m, &updateLog, nodeAccount.Address)
+			state, err := m.GetHeadStateForNode(nodeAccount.Address)
 			if err != nil {
-				errorLog.Println(err)
+				errorLog.Println(fmt.Errorf("error updating network state: %w", err))
 				if !sleepWithContext(ctx, taskCooldown) {
 					return
 				}
@@ -240,7 +241,7 @@ func run(c *cli.Command) error {
 				if err := t.Run(state); err != nil {
 					errorLog.Println(err)
 				}
-				if !sleepWithContext(ctx, t.GetCooldown()) {
+				if !sleepWithContext(ctx, t.GetCooldown(taskCooldown)) {
 					return
 				}
 			}
@@ -254,7 +255,7 @@ func run(c *cli.Command) error {
 	// Run metrics loop
 	go func() {
 		defer wg.Done()
-		if err := runMetricsServer(ctx, c, log.NewColorLogger(MetricsColor), stateLocker); err != nil {
+		if err := runMetricsServer(ctx, &d.services, log.NewColorLogger(MetricsColor), stateLocker); err != nil {
 			errorLog.Println(err)
 		}
 	}()
@@ -299,6 +300,7 @@ type nodeDaemon struct {
 	protocolVersion *version.Version
 	isObserveMode   bool
 	stateProvider   state.NetworkStateProvider
+	services        task.Services
 
 	tasks []task.Task
 }
@@ -375,31 +377,56 @@ func newNodeDaemon(ctx context.Context, c *cli.Command, cfg *config.RocketPoolCo
 		d.stateProvider = state.NewNetworkStateManager(rp, cfg.Smartnode.GetStateManagerContracts(), bc, updateLog)
 	}
 
-	// Initialize tasks, in the order they run
+	eventLogInterval, err := cfg.GetEventLogInterval()
+	if err != nil {
+		return nil, err
+	}
+	docker, err := services.GetDocker(c)
+	if err != nil {
+		return nil, err
+	}
+	hdWallet, err := services.GetHdWallet(c)
+	if err != nil {
+		return nil, err
+	}
+
+	// Every task shares these services
+	s := task.Services{
+		Cmd:              c,
+		Cfg:              cfg,
+		Wallet:           w,
+		NodeAddress:      nodeAccount.Address,
+		RP:               rp,
+		BC:               bc,
+		Saturn2Deployed:  state.IsSaturn2Version(protocolVersion),
+		EventLogInterval: eventLogInterval,
+		Docker:           docker,
+		HdWallet:         hdWallet,
+		Gas:              rpgas.LoadAutoTxGas(cfg, rp, updateLog),
+	}
+	d.services = s
+
+	// Make the tasks, in the order they run, and drop the disabled ones
 	d.tasks = []task.Task{
-		&managefeerecipienttask.Task{},
-		&defendchallengeexittask.Task{},
-		&defendchallengeperformancetask.Task{},
-		&downloadrewardstreestask.Task{},
-		&defendpdaopropstask.Task{},
-		&verifypdaopropstask.Task{},
-		&prestakemegapoolvalidatortask.Task{},
-		&validateprestakedvalidatorstask.Task{},
-		&stakemegapoolvalidatortask.Task{},
-		&notifyvalidatorexittask.Task{},
-		&notifyfinalbalancetask.Task{},
-		&checkminipoolexitrequeststask.Task{},
-		&checkmegapoolexitrequeststask.Task{},
-		&provisionexpressticketstask.Task{},
-		&distributeminipoolstask.Task{},
-		&setlatestdelegatetask.Task{},
-		&checkportconnectivitytask.Task{},
+		managefeerecipienttask.New(&s),
+		defendchallengeexittask.New(&s),
+		defendchallengeperformancetask.New(&s),
+		downloadrewardstreestask.New(&s),
+		defendpdaopropstask.New(&s),
+		verifypdaopropstask.New(&s),
+		prestakemegapoolvalidatortask.New(&s),
+		validateprestakedvalidatorstask.New(&s),
+		stakemegapoolvalidatortask.New(&s),
+		notifyvalidatorexittask.New(&s),
+		notifyfinalbalancetask.New(&s),
+		checkminipoolexitrequeststask.New(&s),
+		checkmegapoolexitrequeststask.New(&s),
+		provisionexpressticketstask.New(&s),
+		distributeminipoolstask.New(&s),
+		setlatestdelegatetask.New(&s),
+		checkportconnectivitytask.New(&s),
 	}
-	for _, t := range d.tasks {
-		if err := t.Init(c); err != nil {
-			return nil, err
-		}
-	}
+	d.tasks = slices.DeleteFunc(d.tasks, func(t task.Task) bool { return t == nil })
 
 	fmt.Printf("Protocol version: %s\n", protocolVersion)
 	return d, nil
@@ -492,14 +519,4 @@ func removeLegacyFeeRecipientFiles(c *cli.Command) error {
 	}
 
 	return nil
-}
-
-// Update the latest network state at each cycle
-func updateNetworkState(m state.NetworkStateProvider, log *log.ColorLogger, nodeAddress common.Address) (*state.NetworkStateIndex, error) {
-	// Get the state of the network
-	state, err := m.GetHeadStateForNode(nodeAddress)
-	if err != nil {
-		return nil, fmt.Errorf("error updating network state: %w", err)
-	}
-	return state, nil
 }

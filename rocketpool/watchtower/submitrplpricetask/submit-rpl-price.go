@@ -1,7 +1,6 @@
 package submitrplpricetask
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -19,22 +18,16 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/trustednode"
 	"github.com/rocket-pool/smartnode/bindings/network"
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
-	"github.com/rocket-pool/smartnode/bindings/transactions"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 
 	"github.com/rocket-pool/smartnode/rocketpool/watchtower/utils"
 	log "github.com/rocket-pool/smartnode/shared/logger"
-	"github.com/rocket-pool/smartnode/shared/services"
-	"github.com/rocket-pool/smartnode/shared/services/beacon"
-	"github.com/rocket-pool/smartnode/shared/services/config"
 	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
-	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/units"
 )
 
@@ -285,139 +278,45 @@ type poolObserveResponse struct {
 
 // Submit RPL price task
 type Task struct {
-	c       *cli.Command
-	log     *log.ColorLogger
-	errLog  *log.ColorLogger
-	cfg     *config.RocketPoolConfig
-	w       wallet.Wallet
-	ec      rocketpool.ExecutionClient
-	rp      *rocketpool.RocketPool
-	bc      beacon.Client
 	running task.Guard
 
+	task.Services
 	task.Cooldown
 }
 
-var _ task.Task = (*Task)(nil)
-
 // Create submit RPL price task
 const submitRplPriceColor = color.FgYellow
+
+var logger = log.NewColorLogger(submitRplPriceColor)
+
 const errorColor = color.FgRed
 
-func (t *Task) Init(c *cli.Command) error {
-	logger := log.NewColorLogger(submitRplPriceColor)
-	errorLogger := log.NewColorLogger(errorColor)
+var errLogger = log.NewColorLogger(errorColor)
 
-	// Get services
-	cfg, err := services.GetConfig(c)
-	if err != nil {
-		return err
-	}
-	w, err := services.GetWallet(c)
-	if err != nil {
-		return err
-	}
-	ec, err := services.GetEthClient(c)
-	if err != nil {
-		return err
-	}
-	rp, err := services.GetRocketPool(c)
-	if err != nil {
-		return err
-	}
-	bc, err := services.GetBeaconClient(c)
-	if err != nil {
-		return err
-	}
-
-	*t = Task{
-		Cooldown: task.Cooldown{Duration: new(5 * time.Second)},
-		c:        c,
-		log:      &logger,
-		errLog:   &errorLogger,
-		cfg:      cfg,
-		ec:       ec,
-		w:        w,
-		rp:       rp,
-		bc:       bc,
-	}
-	return nil
+func New(s *task.Services) task.Task {
+	return &Task{Services: *s}
 }
 
 // Submit RPL price
 func (t *Task) Run(state *state.NetworkStateIndex) error {
-
-	// Wait for eth client to sync
-	if err := services.WaitEthClientSynced(t.c, true); err != nil {
-		return err
-	}
-
-	// Get node account
-	nodeAccount, err := t.w.GetNodeAccount()
-	if err != nil {
-		return err
-	}
-
 	// Check if submission is enabled
 	if !state.NetworkDetails.SubmitPricesEnabled {
 		return nil
 	}
 
-	// Check if Optimism rate is stale and submit
-	err = t.submitOptimismPrice()
-	if err != nil {
-		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Optimism price: %s", err.Error())
-	}
-
-	// Check if Polygon rate is stale and submit
-	err = t.submitPolygonPrice()
-	if err != nil {
-		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Polygon price: %s", err.Error())
-	}
-
-	// Check if Arbitrum rate is stale and submit. This messenger will be deprecated soon.
-	err = t.submitArbitrumPrice(t.cfg.Smartnode.GetArbitrumMessengerAddress())
-	if err != nil {
-		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Arbitrum V1 price: %s", err.Error())
-	}
-
-	// Temporarily submit to both Arbitrum messengers until the first one sunsets
-	err = t.submitArbitrumPrice(t.cfg.Smartnode.GetArbitrumMessengerAddressV2())
-	if err != nil {
-		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Arbitrum price to messenger v2: %s", err.Error())
-	}
-
-	// Check if zkSync rate is stale and submit
-	err = t.submitZkSyncEraPrice()
-	if err != nil {
-		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting zkSync Era price: %s", err.Error())
-	}
-
-	// Check if Base rate is stale and submit
-	err = t.submitBasePrice()
-	if err != nil {
-		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Base price: %s", err.Error())
-	}
-
-	// Check if Scroll rate is stale and submit
-	err = t.submitScrollPrice()
-	if err != nil {
-		// Error is not fatal for this task so print and continue
-		t.log.Printlnf("Error submitting Scroll price: %s", err.Error())
+	for _, m := range t.l2Messengers() {
+		if err := t.submitL2Price(m); err != nil {
+			// Not fatal for this task, so log it and carry on
+			logger.Printlnf("Error submitting %s price: %s", m.name, err)
+		}
 	}
 
 	// Log
-	t.log.Println("Checking for RPL price checkpoint...")
+	logger.Println("Checking for RPL price checkpoint...")
 
 	lastSubmissionBlock := state.NetworkDetails.PricesBlock
 
-	referenceTimestamp := t.cfg.Smartnode.PriceBalanceSubmissionReferenceTimestamp.Value.(int64)
+	referenceTimestamp := t.Cfg.Smartnode.PriceBalanceSubmissionReferenceTimestamp.Value.(int64)
 
 	// Get the duration in seconds for the interval between submissions
 	submissionIntervalInSeconds := int64(state.NetworkDetails.PricesSubmissionFrequency)
@@ -428,22 +327,23 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	var nextSubmissionTime time.Time
 	var targetBlockNumber uint64
 	var lastSubmissionSlotTimestamp uint64
+	var err error
 	// Check if the node has submitted prices for the latest block
 	if lastSubmissionBlock != 0 {
 		var lastSubmissionEvent network.PriceUpdatedEvent
-		eventFound, lastSubmissionEvent, err = network.GetPriceUpdatedEvent(t.rp, lastSubmissionBlock, nil)
+		eventFound, lastSubmissionEvent, err = network.GetPriceUpdatedEvent(t.RP, lastSubmissionBlock, nil)
 		if err != nil {
-			t.log.Printlnf("Error getting price submission event for block %d", lastSubmissionBlock)
+			logger.Printlnf("Error getting price submission event for block %d", lastSubmissionBlock)
 			return err
 		}
 		if !eventFound {
-			t.log.Printlnf("No price submission event found for block %d", lastSubmissionBlock)
+			logger.Printlnf("No price submission event found for block %d", lastSubmissionBlock)
 		} else {
 			lastSubmissionSlotTimestamp = lastSubmissionEvent.SlotTimestamp.Uint64()
 
-			hasSubmittedPastBlock, err = t.hasSubmittedSpecificBlockPrices(nodeAccount.Address, lastSubmissionBlock, lastSubmissionSlotTimestamp, state.NetworkDetails.RplPrice.BigInt())
+			hasSubmittedPastBlock, err = t.hasSubmittedSpecificBlockPrices(t.NodeAddress, lastSubmissionBlock, lastSubmissionSlotTimestamp, state.NetworkDetails.RplPrice.BigInt())
 			if err != nil {
-				t.log.Printlnf("Error checking if node has submitted prices for block %d: %s", lastSubmissionBlock, err.Error())
+				logger.Printlnf("Error checking if node has submitted prices for block %d: %s", lastSubmissionBlock, err.Error())
 				return err
 			}
 		}
@@ -452,7 +352,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// If the node participated in consensus, find the next submission target
 		var targetBlockHeader *types.Header
 		var validTarget bool
-		_, nextSubmissionTime, targetBlockHeader, validTarget, err = utils.FindNextSubmissionTarget(t.rp, eth2Config, t.bc, t.ec, lastSubmissionBlock, referenceTimestamp, submissionIntervalInSeconds)
+		_, nextSubmissionTime, targetBlockHeader, validTarget, err = utils.FindNextSubmissionTarget(t.RP, eth2Config, t.BC, t.RP.Client, lastSubmissionBlock, referenceTimestamp, submissionIntervalInSeconds)
 		if err != nil {
 			return err
 		}
@@ -460,10 +360,10 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		if !validTarget {
 			if targetBlockNumber == lastSubmissionBlock {
 				// No submission needed: Already submitted for this block
-				t.log.Println("Prices have already been submitted for this block")
+				logger.Println("Prices have already been submitted for this block")
 			}
 			if targetBlockNumber < lastSubmissionBlock {
-				t.log.Printlnf("Target block %d is behind last submission block %d", targetBlockNumber, lastSubmissionBlock)
+				logger.Printlnf("Target block %d is behind last submission block %d", targetBlockNumber, lastSubmissionBlock)
 			}
 			return nil
 		}
@@ -471,13 +371,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	if targetBlockNumber > state.ElBlockNumber {
 		// No submission needed: Target block in the future
-		t.log.Println("Not enough time has passed for the next price submission")
+		logger.Println("Not enough time has passed for the next price submission")
 		return nil
 	}
 
 	if targetBlockNumber == 0 {
 		// If the node didn't participate in consensus, use the last submission block as the target block as a health check
-		t.log.Printlnf("Node has not participated on the consensus for block %d, using it as the target block.", lastSubmissionBlock)
+		logger.Printlnf("Node has not participated on the consensus for block %d, using it as the target block.", lastSubmissionBlock)
 		targetBlockNumber = lastSubmissionBlock
 		nextSubmissionTime = time.Unix(int64(lastSubmissionSlotTimestamp), 0)
 
@@ -485,63 +385,58 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 	// Check if the process is already running
 	if !t.running.TryStart() {
-		t.log.Println("Prices report is already running in the background.")
+		logger.Println("Prices report is already running in the background.")
 		return nil
 	}
 
-	go func() {
+	t.running.Go(func() error {
 		logPrefix := "[Price Report]"
-		t.log.Printlnf("%s Starting price report in a separate thread.", logPrefix)
+		logger.Printlnf("%s Starting price report in a separate thread.", logPrefix)
 
 		// Log
-		t.log.Printlnf("Getting RPL price for block %d...", targetBlockNumber)
+		logger.Printlnf("Getting RPL price for block %d...", targetBlockNumber)
 
 		// Get RPL price at block
 		rplPrice, err := t.getRplTwap(targetBlockNumber)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 
 		// Log
-		t.log.Printlnf("RPL price: %.6f ETH", units.NewWei(rplPrice).ToEth().Truncate(6))
+		logger.Printlnf("RPL price: %.6f ETH", units.NewWei(rplPrice).ToEth().Truncate(6))
 
 		submissionTimestamp := uint64(nextSubmissionTime.Unix())
 
 		// Check if we have reported these specific values before
-		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockPrices(nodeAccount.Address, targetBlockNumber, submissionTimestamp, rplPrice)
+		hasSubmittedSpecific, err := t.hasSubmittedSpecificBlockPrices(t.NodeAddress, targetBlockNumber, submissionTimestamp, rplPrice)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 		if hasSubmittedSpecific {
-			t.running.Done()
-			return
+			return nil
 		}
 
 		// We haven't submitted these values, check if we've submitted any for this block so we can log it
-		hasSubmitted, err := t.hasSubmittedBlockPrices(nodeAccount.Address, targetBlockNumber, submissionTimestamp)
+		hasSubmitted, err := t.hasSubmittedBlockPrices(t.NodeAddress, targetBlockNumber, submissionTimestamp)
 		if err != nil {
-			t.handleError(fmt.Errorf("%s %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s %w", logPrefix, err)
 		}
 		if hasSubmitted {
-			t.log.Printlnf("Have previously submitted out-of-date prices for block %d, trying again...", targetBlockNumber)
+			logger.Printlnf("Have previously submitted out-of-date prices for block %d, trying again...", targetBlockNumber)
 		}
 
 		// Log
-		t.log.Println("Submitting RPL price...")
+		logger.Println("Submitting RPL price...")
 
 		// Submit RPL price
 		if err := t.submitRplPrice(targetBlockNumber, submissionTimestamp, rplPrice); err != nil {
-			t.handleError(fmt.Errorf("%s could not submit RPL price: %w", logPrefix, err))
-			return
+			return fmt.Errorf("%s could not submit RPL price: %w", logPrefix, err)
 		}
 
 		// Log and return
-		t.log.Printlnf("%s Price report complete.", logPrefix)
-		t.running.Done()
-	}()
+		logger.Printlnf("%s Price report complete.", logPrefix)
+		return nil
+	}, t.handleError)
 
 	// Return
 	return nil
@@ -549,9 +444,8 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 }
 
 func (t *Task) handleError(err error) {
-	t.errLog.Println(err)
-	t.errLog.Println("*** Price report failed. ***")
-	t.running.Done()
+	errLogger.Println(err)
+	errLogger.Println("*** Price report failed. ***")
 }
 
 // Check whether prices for a block has already been submitted by the node
@@ -562,7 +456,7 @@ func (t *Task) hasSubmittedBlockPrices(nodeAddress common.Address, blockNumber u
 
 	slotTimestampBuf := make([]byte, 32)
 	big.NewInt(int64(slotTimestamp)).FillBytes(slotTimestampBuf)
-	return t.rp.RocketStorage.GetBool(nil, crypto.Keccak256Hash([]byte(SubmissionKey), nodeAddress.Bytes(), blockNumberBuf, slotTimestampBuf))
+	return t.RP.RocketStorage.GetBool(nil, crypto.Keccak256Hash([]byte(SubmissionKey), nodeAddress.Bytes(), blockNumberBuf, slotTimestampBuf))
 
 }
 
@@ -577,7 +471,7 @@ func (t *Task) hasSubmittedSpecificBlockPrices(nodeAddress common.Address, block
 	rplPriceBuf := make([]byte, 32)
 	rplPrice.FillBytes(rplPriceBuf)
 
-	return t.rp.RocketStorage.GetBool(nil, crypto.Keccak256Hash([]byte(SubmissionKey), nodeAddress.Bytes(), blockNumberBuf, slotTimestampBuf, rplPriceBuf))
+	return t.RP.RocketStorage.GetBool(nil, crypto.Keccak256Hash([]byte(SubmissionKey), nodeAddress.Bytes(), blockNumberBuf, slotTimestampBuf, rplPriceBuf))
 
 }
 
@@ -589,13 +483,13 @@ func (t *Task) getRplTwap(blockNumber uint64) (*big.Int, error) {
 		BlockNumber: big.NewInt(int64(blockNumber)),
 	}
 
-	poolAddress := t.cfg.Smartnode.GetRplTwapPoolAddress()
+	poolAddress := t.Cfg.Smartnode.GetRplTwapPoolAddress()
 	if poolAddress == "" {
 		return nil, fmt.Errorf("RPL TWAP pool contract not deployed on this network")
 	}
 
 	// Get a client with the block number available
-	client, err := utils.GetBestApiClient(t.rp, t.cfg, t.printMessage, opts.BlockNumber)
+	client, err := utils.GetBestApiClient(t.RP, t.Cfg, t.printMessage, opts.BlockNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -648,855 +542,233 @@ func (t *Task) getRplTwap(blockNumber uint64) (*big.Int, error) {
 }
 
 func (t *Task) printMessage(message string) {
-	t.log.Println(message)
+	logger.Println(message)
 }
 
 // Submit RPL price and total effective RPL stake
 func (t *Task) submitRplPrice(blockNumber uint64, slotTimestamp uint64, rplPrice *big.Int) error {
 
 	// Log
-	t.log.Printlnf("Submitting RPL price for block %d...", blockNumber)
+	logger.Printlnf("Submitting RPL price for block %d...", blockNumber)
 
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
-	if err != nil {
-		return err
-	}
-
-	// Get the gas limit
-	gasLimits, err := network.EstimateSubmitPricesGas(t.rp, blockNumber, slotTimestamp, rplPrice, opts)
-	if err != nil {
-		return fmt.Errorf("Could not estimate the gas required to submit RPL price: %w", err)
-	}
-
-	// Print the gas info
-	maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-	if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-		return nil
-	}
-
-	// Set the gas settings
-	opts.GasFeeCap = maxFee.BigInt()
-	opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-	opts.GasLimit = gasLimits.Safe
-
-	var hash common.Hash
-	// Submit RPL price
-	hash, err = network.SubmitPrices(t.rp, blockNumber, slotTimestamp, rplPrice, opts)
-	if err != nil {
-		return err
-	}
-
-	// Print TX info and wait for it to be included in a block
-	err = transactions.PrintAndWaitForTransaction(t.cfg, hash, t.rp.Client, t.log)
-	if err != nil {
+	sent, err := t.Transact(&logger, "submit the RPL price",
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			return network.EstimateSubmitPricesGas(t.RP, blockNumber, slotTimestamp, rplPrice, opts)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			return network.SubmitPrices(t.RP, blockNumber, slotTimestamp, rplPrice, opts)
+		})
+	if err != nil || !sent {
 		return err
 	}
 
 	// Log
-	t.log.Printlnf("Successfully submitted RPL price for block %d.", blockNumber)
+	logger.Printlnf("Successfully submitted RPL price for block %d.", blockNumber)
 
 	// Return
 	return nil
 
 }
 
-// Checks if Optimism rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *Task) submitOptimismPrice() error {
-	priceMessengerAddress := t.cfg.Smartnode.GetOptimismMessengerAddress()
+// l2Messenger relays the RPL price to an L2
+type l2Messenger struct {
+	name    string
+	address string
+	abi     string
 
-	if priceMessengerAddress == "" {
+	// submitArgs returns the value to send with submitRate and its arguments,
+	// for messengers that pay for the L2 transaction; nil if they need neither
+	submitArgs func(t *Task) (*big.Int, []any, error)
+}
+
+func (t *Task) l2Messengers() []l2Messenger {
+	sn := t.Cfg.Smartnode
+	return []l2Messenger{
+		{name: "Optimism", address: sn.GetOptimismMessengerAddress(), abi: OptimismMessengerAbi},
+		{name: "Polygon", address: sn.GetPolygonMessengerAddress(), abi: PolygonMessengerAbi},
+		// Submit to both Arbitrum messengers until the first one sunsets
+		{name: "Arbitrum V1", address: sn.GetArbitrumMessengerAddress(), abi: ArbitrumMessengerAbi, submitArgs: (*Task).arbitrumSubmitArgs},
+		{name: "Arbitrum V2", address: sn.GetArbitrumMessengerAddressV2(), abi: ArbitrumMessengerAbi, submitArgs: (*Task).arbitrumSubmitArgs},
+		{name: "zkSync Era", address: sn.GetZkSyncEraMessengerAddress(), abi: zkSyncEraMessengerAbi, submitArgs: (*Task).zkSyncEraSubmitArgs},
+		// Base uses the Optimism messenger
+		{name: "Base", address: sn.GetBaseMessengerAddress(), abi: OptimismMessengerAbi},
+		{name: "Scroll", address: sn.GetScrollMessengerAddress(), abi: ScrollMessengerAbi, submitArgs: (*Task).scrollSubmitArgs},
+	}
+}
+
+// submitL2Price calls submitRate on the messenger if its rate is stale and
+// it's this node's turn to submit
+func (t *Task) submitL2Price(m l2Messenger) error {
+	if m.address == "" {
 		// No price messenger deployed on the current network
 		return nil
-	}
-
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
 	}
 
 	// Construct the price messenger contract instance
-	parsed, err := abi.JSON(strings.NewReader(OptimismMessengerAbi))
+	parsed, err := abi.JSON(strings.NewReader(m.abi))
 	if err != nil {
-		return fmt.Errorf("Failed decoding ABI: %q", err)
+		return fmt.Errorf("Failed decoding ABI: %w", err)
 	}
-
-	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.ec, t.ec, t.ec)
-	priceMessenger := rocketpool.Contract{
-		Contract: priceMessengerContract,
+	addr := common.HexToAddress(m.address)
+	messenger := rocketpool.Contract{
+		Contract: bind.NewBoundContract(addr, parsed, t.RP.Client, t.RP.Client, t.RP.Client),
 		Address:  &addr,
 		ABI:      &parsed,
-		Client:   t.ec,
+		Client:   t.RP.Client,
 	}
 
 	// Check if the rate is stale
-	var out []interface{}
-	err = priceMessengerContract.Call(nil, &out, "rateStale")
-
-	if err != nil {
-		return fmt.Errorf("Failed to query rate staleness for Optimism: %q", err)
+	var rateStale bool
+	if err := messenger.Call(nil, &rateStale, "rateStale"); err != nil {
+		return fmt.Errorf("Failed to query rate staleness: %w", err)
 	}
-
-	rateStale := *abi.ConvertType(out[0], new(bool)).(*bool)
-
 	if !rateStale {
-		// Nothing to do
 		return nil
 	}
 
 	// Get total number of ODAO members
-	count, err := trustednode.GetMemberCount(t.rp, nil)
+	count, err := trustednode.GetMemberCount(t.RP, nil)
 	if err != nil {
-		return fmt.Errorf("Failed to get member count: %q", err)
+		return fmt.Errorf("Failed to get member count: %w", err)
 	}
 
 	// Find out which index we are
 	var index = uint64(0)
 	for i := uint64(0); i < count; i++ {
-		addr, err := trustednode.GetMemberAt(t.rp, i, nil)
+		addr, err := trustednode.GetMemberAt(t.RP, i, nil)
 		if err != nil {
-			return fmt.Errorf("Failed to get member at %d: %q", i, err)
+			return fmt.Errorf("Failed to get member at %d: %w", i, err)
 		}
-
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
+		if addr == t.NodeAddress {
 			index = i
 			break
 		}
 	}
 
 	// Get current block number
-	blockNumber, err := t.ec.BlockNumber(context.Background())
+	blockNumber, err := t.RP.Client.BlockNumber(context.Background())
 	if err != nil {
-		return fmt.Errorf("Failed to get block number: %q", err)
+		return fmt.Errorf("Failed to get block number: %w", err)
 	}
 
-	// Calculate whose turn it is to submit
-	indexToSubmit := getIndexToSubmit(blockNumber, count)
+	// Check whose turn it is to submit
+	if index != getIndexToSubmit(blockNumber, count) {
+		return nil
+	}
 
-	if index == indexToSubmit {
-
-		// Temporary gas calculations until this gets put into a binding
-		input, err := priceMessenger.ABI.Pack("submitRate")
-		if err != nil {
-			return fmt.Errorf("Could not encode input data: %w", err)
-		}
-
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitOptimismPrice: %w", err)
-		}
-
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
-		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
-
-		t.log.Println("Submitting rate to Optimism...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate")
-		if err != nil {
-			return fmt.Errorf("Failed to submit rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, t.log)
+	var value *big.Int
+	var args []any
+	if m.submitArgs != nil {
+		value, args, err = m.submitArgs(t)
 		if err != nil {
 			return err
 		}
-
-		// Log
-		t.log.Printlnf("Successfully submitted Optimism price for block %d.", blockNumber)
-
 	}
 
+	// Temporary gas calculations until this gets put into a binding
+	input, err := messenger.ABI.Pack("submitRate", args...)
+	if err != nil {
+		return fmt.Errorf("Could not encode input data: %w", err)
+	}
+
+	sent, err := t.Transact(&logger, "submit the rate to "+m.name,
+		func(opts *bind.TransactOpts) (gaslimit.Limits, error) {
+			opts.Value = value
+			return t.estimateGasLimit(opts, messenger.Address, input)
+		},
+		func(opts *bind.TransactOpts) (common.Hash, error) {
+			logger.Printlnf("Submitting rate to %s...", m.name)
+			return task.TxHash(messenger.Transact(opts, "submitRate", args...))
+		})
+	if err != nil || !sent {
+		return err
+	}
+
+	logger.Printlnf("Successfully submitted %s price for block %d.", m.name, blockNumber)
 	return nil
 }
 
-// Checks if Polygon rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *Task) submitPolygonPrice() error {
-	priceMessengerAddress := t.cfg.Smartnode.GetPolygonMessengerAddress()
-
-	if priceMessengerAddress == "" {
-		// No price messenger deployed on the current network
-		return nil
-	}
-
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+// arbitrumSubmitArgs pays for the L2 transaction and the retryable ticket that carries it
+func (t *Task) arbitrumSubmitArgs() (*big.Int, []any, error) {
+	// Get the current network recommended max fee
+	suggestedMaxFee, err := rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.Cfg, t.RP)
 	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
+		return nil, nil, fmt.Errorf("error getting recommended base fee from the network for Arbitrum price submission: %w", err)
 	}
 
-	// Construct the price messenger contract instance
-	parsed, err := abi.JSON(strings.NewReader(PolygonMessengerAbi))
-	if err != nil {
-		return fmt.Errorf("Failed decoding ABI: %q", err)
-	}
+	// Constants for Arbitrum
+	bufferMultiplier := big.NewInt(4)
+	dataLength := big.NewInt(36)
+	arbitrumGasLimit := big.NewInt(40000)
+	arbitrumMaxFeePerGas := big.NewInt(100_000_000) // 0.1 gwei
 
-	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.ec, t.ec, t.ec)
-	priceMessenger := rocketpool.Contract{
-		Contract: priceMessengerContract,
-		Address:  &addr,
-		ABI:      &parsed,
-		Client:   t.ec,
-	}
+	// Gas limit calculation on Arbitrum
+	maxSubmissionCost := big.NewInt(6)
+	maxSubmissionCost.Mul(maxSubmissionCost, dataLength)
+	maxSubmissionCost.Add(maxSubmissionCost, big.NewInt(1400))
+	maxSubmissionCost.Mul(maxSubmissionCost, suggestedMaxFee)  // (1400 + 6 * dataLength) * baseFee
+	maxSubmissionCost.Mul(maxSubmissionCost, bufferMultiplier) // Multiply by the buffer constant for safety
 
-	// Check if the rate is stale
-	var out []interface{}
-	err = priceMessengerContract.Call(nil, &out, "rateStale")
+	// Provide enough ETH for the L2 and roundtrip TX's
+	value := big.NewInt(0)
+	value.Mul(arbitrumGasLimit, arbitrumMaxFeePerGas)
+	value.Add(value, maxSubmissionCost)
 
-	if err != nil {
-		return fmt.Errorf("Failed to query rate staleness for Polygon: %q", err)
-	}
-
-	rateStale := *abi.ConvertType(out[0], new(bool)).(*bool)
-
-	if !rateStale {
-		// Nothing to do
-		return nil
-	}
-
-	// Get total number of ODAO members
-	count, err := trustednode.GetMemberCount(t.rp, nil)
-	if err != nil {
-		return fmt.Errorf("Failed to get member count: %q", err)
-	}
-
-	// Find out which index we are
-	var index = uint64(0)
-	for i := uint64(0); i < count; i++ {
-		addr, err := trustednode.GetMemberAt(t.rp, i, nil)
-		if err != nil {
-			return fmt.Errorf("Failed to get member at %d: %q", i, err)
-		}
-
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
-			index = i
-			break
-		}
-	}
-
-	// Get current block number
-	blockNumber, err := t.ec.BlockNumber(context.Background())
-	if err != nil {
-		return fmt.Errorf("Failed to get block number: %q", err)
-	}
-
-	// Calculate whose turn it is to submit
-	indexToSubmit := getIndexToSubmit(blockNumber, count)
-
-	if index == indexToSubmit {
-
-		// Temporary gas calculations until this gets put into a binding
-		input, err := priceMessenger.ABI.Pack("submitRate")
-		if err != nil {
-			return fmt.Errorf("Could not encode input data for Polygon price submission: %w", err)
-		}
-
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitPolygonPrice: %w", err)
-		}
-
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
-		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
-
-		t.log.Println("Submitting rate to Polygon...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate")
-		if err != nil {
-			return fmt.Errorf("Failed to submit rate to Polygon: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, t.log)
-		if err != nil {
-			return err
-		}
-
-		// Log
-		t.log.Printlnf("Successfully submitted Polygon price for block %d.", blockNumber)
-
-	}
-
-	return nil
+	return value, []any{maxSubmissionCost, arbitrumGasLimit, arbitrumMaxFeePerGas}, nil
 }
 
-// Checks if Arbitrum rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *Task) submitArbitrumPrice(priceMessengerAddress string) error {
-	if priceMessengerAddress == "" {
-		// No price messenger deployed on the current network
-		return nil
+// zkSyncEraSubmitArgs pays for the L2 transaction
+func (t *Task) zkSyncEraSubmitArgs() (*big.Int, []any, error) {
+	// Constants for zkSync Era
+	l1GasPerPubdataByte := big.NewInt(17)
+	fairL2GasPrice := big.NewInt(500_000_000) // 0.5 gwei
+	l2GasLimit := big.NewInt(750000)
+	gasPerPubdataByte := big.NewInt(800)
+	maxFee := utils.GetWatchtowerMaxFee(t.Cfg).ToWei()
+
+	// Value calculation on zkSync Era
+	pubdataPrice := big.NewInt(0).Mul(l1GasPerPubdataByte, maxFee.BigInt())
+	minL2GasPrice := big.NewInt(0).Add(pubdataPrice, gasPerPubdataByte)
+	minL2GasPrice.Sub(minL2GasPrice, big.NewInt(1))
+	minL2GasPrice.Div(minL2GasPrice, gasPerPubdataByte)
+	gasPrice := big.NewInt(0).Set(fairL2GasPrice)
+	if minL2GasPrice.Cmp(gasPrice) > 0 {
+		gasPrice.Set(minL2GasPrice)
 	}
+	txValue := big.NewInt(0).Mul(l2GasLimit, gasPrice)
 
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
-	}
-
-	// Construct the price messenger contract instance
-	parsed, err := abi.JSON(strings.NewReader(ArbitrumMessengerAbi))
-	if err != nil {
-		return fmt.Errorf("Failed decoding ABI: %q", err)
-	}
-
-	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.ec, t.ec, t.ec)
-	priceMessenger := rocketpool.Contract{
-		Contract: priceMessengerContract,
-		Address:  &addr,
-		ABI:      &parsed,
-		Client:   t.ec,
-	}
-
-	// Check if the rate is stale
-	var out []interface{}
-	err = priceMessengerContract.Call(nil, &out, "rateStale")
-
-	if err != nil {
-		return fmt.Errorf("Failed to query rate staleness for Arbitrum: %q", err)
-	}
-
-	rateStale := *abi.ConvertType(out[0], new(bool)).(*bool)
-
-	if !rateStale {
-		// Nothing to do
-		return nil
-	}
-
-	// Get total number of ODAO members
-	count, err := trustednode.GetMemberCount(t.rp, nil)
-	if err != nil {
-		return fmt.Errorf("Failed to get member count: %q", err)
-	}
-
-	// Find out which index we are
-	var index = uint64(0)
-	for i := uint64(0); i < count; i++ {
-		addr, err := trustednode.GetMemberAt(t.rp, i, nil)
-		if err != nil {
-			return fmt.Errorf("Failed to get member at %d: %q", i, err)
-		}
-
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
-			index = i
-			break
-		}
-	}
-
-	// Get current block number
-	blockNumber, err := t.ec.BlockNumber(context.Background())
-	if err != nil {
-		return fmt.Errorf("Failed to get block number: %q", err)
-	}
-
-	// Calculate whose turn it is to submit
-	indexToSubmit := getIndexToSubmit(blockNumber, count)
-
-	if index == indexToSubmit {
-
-		// Get the current network recommended max fee
-		suggestedMaxFee, err := rpgas.GetHeadlessMaxFeeWeiWithLatestBlock(t.cfg, t.rp)
-		if err != nil {
-			return fmt.Errorf("error getting recommended base fee from the network for Arbitrum price submission: %w", err)
-		}
-
-		// Constants for Arbitrum
-		bufferMultiplier := big.NewInt(4)
-		dataLength := big.NewInt(36)
-		arbitrumGasLimit := big.NewInt(40000)
-		arbitrumMaxFeePerGas := big.NewInt(100_000_000) // 0.1 gwei
-
-		// Gas limit calculation on Arbitrum
-		maxSubmissionCost := big.NewInt(6)
-		maxSubmissionCost.Mul(maxSubmissionCost, dataLength)
-		maxSubmissionCost.Add(maxSubmissionCost, big.NewInt(1400))
-		maxSubmissionCost.Mul(maxSubmissionCost, suggestedMaxFee)  // (1400 + 6 * dataLength) * baseFee
-		maxSubmissionCost.Mul(maxSubmissionCost, bufferMultiplier) // Multiply by the buffer constant for safety
-
-		// Provide enough ETH for the L2 and roundtrip TX's
-		value := big.NewInt(0)
-		value.Mul(arbitrumGasLimit, arbitrumMaxFeePerGas)
-		value.Add(value, maxSubmissionCost)
-		opts.Value = value
-
-		// Temporary gas calculations until this gets put into a binding
-		input, err := priceMessenger.ABI.Pack("submitRate", maxSubmissionCost, arbitrumGasLimit, arbitrumMaxFeePerGas)
-		if err != nil {
-			return fmt.Errorf("Could not encode input data for Arbitrum price submission: %w", err)
-		}
-
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitArbitrumPrice: %w", err)
-		}
-
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
-		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
-
-		t.log.Println("Submitting rate to Arbitrum %s...", priceMessengerAddress)
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate", maxSubmissionCost, arbitrumGasLimit, arbitrumMaxFeePerGas)
-		if err != nil {
-			return fmt.Errorf("Failed to submit Arbitrum rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, t.log)
-		if err != nil {
-			return err
-		}
-
-		// Log
-		t.log.Printlnf("Successfully submitted Arbitrum price for block %d - messenger %s.", blockNumber, priceMessengerAddress)
-
-	}
-
-	return nil
+	return txValue, []any{l2GasLimit, gasPerPubdataByte}, nil
 }
 
-// Checks if zkSync Era rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *Task) submitZkSyncEraPrice() error {
-	priceMessengerAddress := t.cfg.Smartnode.GetZkSyncEraMessengerAddress()
-
-	if priceMessengerAddress == "" {
-		// No price messenger deployed on the current network
-		return nil
-	}
-
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
+// scrollSubmitArgs pays the cross-domain message fee
+func (t *Task) scrollSubmitArgs() (*big.Int, []any, error) {
+	feeEstimatorAbi, err := abi.JSON(strings.NewReader(ScrollFeeEstimatorAbi))
 	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
+		return nil, nil, fmt.Errorf("Failed decoding Scroll fee estimator ABI: %w", err)
 	}
-
-	// Construct the price messenger contract instance
-	parsed, err := abi.JSON(strings.NewReader(zkSyncEraMessengerAbi))
-	if err != nil {
-		return fmt.Errorf("Failed decoding ABI: %q", err)
-	}
-
-	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.ec, t.ec, t.ec)
-	priceMessenger := rocketpool.Contract{
-		Contract: priceMessengerContract,
+	addr := common.HexToAddress(t.Cfg.Smartnode.GetScrollFeeEstimatorAddress())
+	feeEstimator := rocketpool.Contract{
+		Contract: bind.NewBoundContract(addr, feeEstimatorAbi, t.RP.Client, t.RP.Client, t.RP.Client),
 		Address:  &addr,
-		ABI:      &parsed,
-		Client:   t.ec,
+		ABI:      &feeEstimatorAbi,
+		Client:   t.RP.Client,
 	}
 
-	// Check if the rate is stale
-	var out []interface{}
-	err = priceMessengerContract.Call(nil, &out, "rateStale")
+	// Set a fixed gas limit a bit above the estimated 85,283
+	l2GasLimit := big.NewInt(90000)
 
-	if err != nil {
-		return fmt.Errorf("Failed to query rate staleness for zkSync Era: %q", err)
+	// Query the L2 message fee
+	var messageFee *big.Int
+	if err := feeEstimator.Call(nil, &messageFee, "estimateCrossDomainMessageFee", l2GasLimit); err != nil {
+		return nil, nil, fmt.Errorf("Error getting cross domain message fee for Scroll: %w", err)
 	}
-
-	rateStale := *abi.ConvertType(out[0], new(bool)).(*bool)
-
-	if !rateStale {
-		// Nothing to do
-		return nil
-	}
-
-	// Get total number of ODAO members
-	count, err := trustednode.GetMemberCount(t.rp, nil)
-	if err != nil {
-		return fmt.Errorf("Failed to get member count: %q", err)
-	}
-
-	// Find out which index we are
-	var index = uint64(0)
-	for i := uint64(0); i < count; i++ {
-		addr, err := trustednode.GetMemberAt(t.rp, i, nil)
-		if err != nil {
-			return fmt.Errorf("Failed to get member at %d: %q", i, err)
-		}
-
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
-			index = i
-			break
-		}
-	}
-
-	// Get current block number
-	blockNumber, err := t.ec.BlockNumber(context.Background())
-	if err != nil {
-		return fmt.Errorf("Failed to get block number: %q", err)
-	}
-
-	// Calculate whose turn it is to submit
-	indexToSubmit := getIndexToSubmit(blockNumber, count)
-
-	if index == indexToSubmit {
-
-		// Constants for zkSync Era
-		l1GasPerPubdataByte := big.NewInt(17)
-		fairL2GasPrice := big.NewInt(500_000_000) // 0.5 gwei
-		l2GasLimit := big.NewInt(750000)
-		gasPerPubdataByte := big.NewInt(800)
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-
-		// Value calculation on zkSync Era
-		pubdataPrice := big.NewInt(0).Mul(l1GasPerPubdataByte, maxFee.BigInt())
-		minL2GasPrice := big.NewInt(0).Add(pubdataPrice, gasPerPubdataByte)
-		minL2GasPrice.Sub(minL2GasPrice, big.NewInt(1))
-		minL2GasPrice.Div(minL2GasPrice, gasPerPubdataByte)
-		gasPrice := big.NewInt(0).Set(fairL2GasPrice)
-		if minL2GasPrice.Cmp(gasPrice) > 0 {
-			gasPrice.Set(minL2GasPrice)
-		}
-		txValue := big.NewInt(0).Mul(l2GasLimit, gasPrice)
-		opts.Value = txValue
-
-		// Temporary gas calculations until this gets put into a binding
-		input, err := priceMessenger.ABI.Pack("submitRate", l2GasLimit, gasPerPubdataByte)
-		if err != nil {
-			return fmt.Errorf("Could not encode input data for zkSync Era price submission: %w", err)
-		}
-
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitZkSyncEraPrice: %w", err)
-		}
-
-		// Print the gas info
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
-		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
-
-		t.log.Println("Submitting rate to zkSync Era...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate", l2GasLimit, gasPerPubdataByte)
-		if err != nil {
-			return fmt.Errorf("Failed to submit zkSync Era rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, t.log)
-		if err != nil {
-			return err
-		}
-
-		// Log
-		t.log.Printlnf("Successfully submitted zkSync Era price for block %d.", blockNumber)
-
-	}
-
-	return nil
-}
-
-// Checks if Base rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *Task) submitBasePrice() error {
-	priceMessengerAddress := t.cfg.Smartnode.GetBaseMessengerAddress()
-
-	if priceMessengerAddress == "" {
-		// No price messenger deployed on the current network
-		return nil
-	}
-
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
-	}
-
-	// Construct the price messenger contract instance - this is the same as the Optimism messenger
-	parsed, err := abi.JSON(strings.NewReader(OptimismMessengerAbi))
-	if err != nil {
-		return fmt.Errorf("Failed decoding ABI: %q", err)
-	}
-
-	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.ec, t.ec, t.ec)
-	priceMessenger := rocketpool.Contract{
-		Contract: priceMessengerContract,
-		Address:  &addr,
-		ABI:      &parsed,
-		Client:   t.ec,
-	}
-
-	// Check if the rate is stale
-	var out []interface{}
-	err = priceMessengerContract.Call(nil, &out, "rateStale")
-
-	if err != nil {
-		return fmt.Errorf("Failed to query rate staleness for Base: %q", err)
-	}
-
-	rateStale := *abi.ConvertType(out[0], new(bool)).(*bool)
-
-	if !rateStale {
-		// Nothing to do
-		return nil
-	}
-
-	// Get total number of ODAO members
-	count, err := trustednode.GetMemberCount(t.rp, nil)
-	if err != nil {
-		return fmt.Errorf("Failed to get member count: %q", err)
-	}
-
-	// Find out which index we are
-	var index = uint64(0)
-	for i := uint64(0); i < count; i++ {
-		addr, err := trustednode.GetMemberAt(t.rp, i, nil)
-		if err != nil {
-			return fmt.Errorf("Failed to get member at %d: %q", i, err)
-		}
-
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
-			index = i
-			break
-		}
-	}
-
-	// Get current block number
-	blockNumber, err := t.ec.BlockNumber(context.Background())
-	if err != nil {
-		return fmt.Errorf("Failed to get block number: %q", err)
-	}
-
-	// Calculate whose turn it is to submit
-	indexToSubmit := getIndexToSubmit(blockNumber, count)
-
-	if index == indexToSubmit {
-
-		// Temporary gas calculations until this gets put into a binding
-		input, err := priceMessenger.ABI.Pack("submitRate")
-		if err != nil {
-			return fmt.Errorf("Could not encode input data: %w", err)
-		}
-
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitBasePrice: %w", err)
-		}
-
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
-		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
-
-		t.log.Println("Submitting rate to Base...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate")
-		if err != nil {
-			return fmt.Errorf("Failed to submit rate: %q", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, t.log)
-		if err != nil {
-			return err
-		}
-
-		// Log
-		t.log.Printlnf("Successfully submitted Base price for block %d.", blockNumber)
-
-	}
-
-	return nil
-}
-
-// Checks if Scroll rate is stale and if it's our turn to submit, calls submitRate on the messenger
-func (t *Task) submitScrollPrice() error {
-	priceMessengerAddress := t.cfg.Smartnode.GetScrollMessengerAddress()
-
-	if priceMessengerAddress == "" {
-		// No price messenger deployed on the current network
-		return nil
-	}
-
-	// Get transactor
-	opts, err := t.w.GetNodeAccountTransactor()
-	if err != nil {
-		return fmt.Errorf("Failed getting transactor: %q", err)
-	}
-
-	// Construct the price messenger contract instance
-	parsed, err := abi.JSON(strings.NewReader(ScrollMessengerAbi))
-	if err != nil {
-		return fmt.Errorf("Failed decoding Scroll messenger ABI: %q", err)
-	}
-
-	addr := common.HexToAddress(priceMessengerAddress)
-	priceMessengerContract := bind.NewBoundContract(addr, parsed, t.ec, t.ec, t.ec)
-	priceMessenger := rocketpool.Contract{
-		Contract: priceMessengerContract,
-		Address:  &addr,
-		ABI:      &parsed,
-		Client:   t.ec,
-	}
-
-	// Check if the rate is stale
-	var out []interface{}
-	err = priceMessengerContract.Call(nil, &out, "rateStale")
-
-	if err != nil {
-		return fmt.Errorf("Failed to query rate staleness for Scroll: %q", err)
-	}
-
-	rateStale := *abi.ConvertType(out[0], new(bool)).(*bool)
-
-	if !rateStale {
-		// Nothing to do
-		return nil
-	}
-
-	// Get total number of ODAO members
-	count, err := trustednode.GetMemberCount(t.rp, nil)
-	if err != nil {
-		return fmt.Errorf("Failed to get member count: %q", err)
-	}
-
-	// Find out which index we are
-	var index = uint64(0)
-	for i := uint64(0); i < count; i++ {
-		addr, err := trustednode.GetMemberAt(t.rp, i, nil)
-		if err != nil {
-			return fmt.Errorf("Failed to get member at %d: %q", i, err)
-		}
-
-		if bytes.Equal(addr.Bytes(), opts.From.Bytes()) {
-			index = i
-			break
-		}
-	}
-
-	// Get current block number
-	blockNumber, err := t.ec.BlockNumber(context.Background())
-	if err != nil {
-		return fmt.Errorf("Failed to get block number: %q", err)
-	}
-
-	// Calculate whose turn it is to submit
-	indexToSubmit := getIndexToSubmit(blockNumber, count)
-
-	if index == indexToSubmit {
-		l2GasEstimatorAddress := t.cfg.Smartnode.GetScrollFeeEstimatorAddress()
-		l2GasEstimatorAddr := common.HexToAddress(l2GasEstimatorAddress)
-		// Construct the gas estimator contract instance
-		feeEstimatorParsed, err := abi.JSON(strings.NewReader(ScrollFeeEstimatorAbi))
-		if err != nil {
-			return fmt.Errorf("Failed decoding Scroll fee estimator ABI: %q", err)
-		}
-		l2FeeEstimatorContract := bind.NewBoundContract(l2GasEstimatorAddr, feeEstimatorParsed, t.ec, t.ec, t.ec)
-		l2FeeEstimator := rocketpool.Contract{
-			Contract: l2FeeEstimatorContract,
-			Address:  &addr,
-			ABI:      &feeEstimatorParsed,
-			Client:   t.ec,
-		}
-		// Set a fixed gas limit a bit above the estimated 85,283
-		l2GasLimit := big.NewInt(90000)
-
-		// Query the L2 message fee
-		var messageFee *big.Int
-		err = l2FeeEstimator.Call(nil, &messageFee, "estimateCrossDomainMessageFee", l2GasLimit)
-		if err != nil {
-			return fmt.Errorf("Error getting cross domain message fee for Scroll: %w", err)
-		}
-
-		// Temporary gas calculations until this gets put into a binding
-		input, err := priceMessenger.ABI.Pack("submitRate", l2GasLimit)
-		if err != nil {
-			return fmt.Errorf("Could not encode input data: %w", err)
-		}
-		// Set the tx value using the fetched message fee
-		opts.Value = messageFee
-
-		// Estimate gas limit
-		gasLimits, err := t.estimateGasLimit(opts, priceMessenger.Address, input)
-		if err != nil {
-			return fmt.Errorf("Error estimating gas limit of submitScrollPrice: %w", err)
-		}
-
-		// Print the gas info
-		maxFee := utils.GetWatchtowerMaxFee(t.cfg).ToWei()
-		if !gasLimits.PrintAndCheck(false, units.NewGwei(0), t.log, maxFee, 0) {
-			return nil
-		}
-
-		// Set the gas settings
-		opts.GasFeeCap = maxFee.BigInt()
-		opts.GasTipCap = utils.GetWatchtowerPrioFee(t.cfg).ToWei().BigInt()
-		opts.GasLimit = gasLimits.Safe
-
-		t.log.Println("Submitting rate to Scroll...")
-
-		// Submit rates
-		tx, err := priceMessenger.Transact(opts, "submitRate", l2GasLimit)
-		if err != nil {
-			return fmt.Errorf("Failed to submit Scroll rate: %w", err)
-		}
-
-		// Print TX info and wait for it to be included in a block
-		err = transactions.PrintAndWaitForTransaction(t.cfg, tx.Hash(), t.rp.Client, t.log)
-		if err != nil {
-			return err
-		}
-
-		// Log
-		t.log.Printlnf("Successfully submitted Scroll price for block %d.", blockNumber)
-
-	}
-
-	return nil
+	return messageFee, []any{l2GasLimit}, nil
 }
 
 // estimateGasLimit estimates gas limit for a transaction
 func (t *Task) estimateGasLimit(opts *bind.TransactOpts, contractAddress *common.Address, input []byte) (gaslimit.Limits, error) {
 	// Estimate gas limit
-	gasLimit, err := t.rp.Client.EstimateGas(context.Background(), ethereum.CallMsg{
+	gasLimit, err := t.RP.Client.EstimateGas(context.Background(), ethereum.CallMsg{
 		From:     opts.From,
 		To:       contractAddress,
 		GasPrice: nil,
