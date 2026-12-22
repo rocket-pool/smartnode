@@ -1,0 +1,89 @@
+package prompt
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+const helperEnv = "PROMPT_TEST_HELPER"
+
+// The prompts read os.Stdin and may exit the process, so each case runs this
+// test binary again and calls them from here.
+func TestMain(m *testing.M) {
+	switch os.Getenv(helperEnv) {
+	case "":
+		os.Exit(m.Run())
+	case "confirm":
+		fmt.Printf("answer=%t\n", Confirm("Continue?"))
+	case "optional":
+		fmt.Printf("answer=%q\n", Prompt("Fee?", `^\d*$`, "Invalid"))
+	case "password":
+		fmt.Printf("answer=%q\n", PromptPassword("Password?", `^.+$`, "Invalid"))
+	}
+	os.Exit(0)
+}
+
+func TestPromptsWhenStdinEnds(t *testing.T) {
+	tests := []struct {
+		name     string
+		helper   string
+		input    string
+		wantExit int
+		want     string
+	}{
+		{name: "no input", helper: "confirm", wantExit: 1, want: "Could not read an answer"},
+		{name: "only an invalid answer", helper: "confirm", input: "maybe\n", wantExit: 1, want: "Could not read an answer"},
+		{name: "answer", helper: "confirm", input: "y\n", want: "answer=true"},
+		{name: "answer without a newline", helper: "confirm", input: "y", want: "answer=true"},
+		{name: "prompt that accepts a blank answer", helper: "optional", want: `answer=""`},
+		{name: "password without a terminal", helper: "password", wantExit: 1, want: "Could not read an answer"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// The timeout is what catches a prompt that loops forever
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0])
+			cmd.Env = append(os.Environ(), helperEnv+"="+test.helper)
+			cmd.Stdin = strings.NewReader(test.input)
+
+			// Keep only the start of the output: a looping prompt prints without end
+			output := &headWriter{}
+			cmd.Stdout = output
+			cmd.Stderr = output
+			err := cmd.Run()
+
+			if ctx.Err() != nil {
+				t.Fatal("prompt did not return after stdin ended")
+			}
+			exitCode := 0
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				exitCode = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if exitCode != test.wantExit {
+				t.Errorf("exit code = %d, want %d", exitCode, test.wantExit)
+			}
+			if !strings.Contains(string(output.data), test.want) {
+				t.Errorf("output %q does not contain %q", output.data, test.want)
+			}
+		})
+	}
+}
+
+type headWriter struct{ data []byte }
+
+func (w *headWriter) Write(p []byte) (int, error) {
+	if room := 4096 - len(w.data); room > 0 {
+		w.data = append(w.data, p[:min(room, len(p))]...)
+	}
+	return len(p), nil
+}
