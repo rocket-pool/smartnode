@@ -5,6 +5,7 @@ package prompt
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -24,7 +25,16 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 
 	// Get valid user input
 	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan(); !regexp.MustCompile(expectedFormat).MatchString(scanner.Text()); scanner.Scan() {
+	format := regexp.MustCompile(expectedFormat)
+	for {
+		more := scanner.Scan()
+		if format.MatchString(scanner.Text()) {
+			break
+		}
+		// Once stdin is exhausted, every further Scan fails, so asking again would loop forever
+		if !more {
+			exitNoInput(scanner.Err())
+		}
 		fmt.Println("")
 		fmt.Println(incorrectFormatPrompt)
 	}
@@ -50,6 +60,10 @@ func PromptPassword(initialPrompt string, expectedFormat string, incorrectFormat
 		}
 
 		if bytes, err := term.ReadPassword(syscall.Stdin); err != nil {
+			// Retrying can only help if there is a terminal to read from
+			if !term.IsTerminal(syscall.Stdin) && !regexp.MustCompile(expectedFormat).MatchString(input) {
+				exitNoInput(err)
+			}
 			fmt.Println(fmt.Errorf("Could not read password: %w", err))
 		} else {
 			input = string(bytes)
@@ -58,6 +72,15 @@ func PromptPassword(initialPrompt string, expectedFormat string, incorrectFormat
 	fmt.Println("")
 
 	return input
+}
+
+// Give up on a prompt that can no longer be answered
+func exitNoInput(err error) {
+	if err == nil {
+		err = io.EOF
+	}
+	fmt.Fprintf(os.Stderr, "Could not read an answer from stdin (%s). Run the command in an interactive terminal, or pass --yes if it supports it.\n", err)
+	os.Exit(1)
 }
 
 // Prompt for confirmation
