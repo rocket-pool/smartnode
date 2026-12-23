@@ -22,7 +22,7 @@ import (
 // Settings
 const (
 	ProposalDAONamesBatchSize = 50
-	ProposalDetailsBatchSize  = 10
+	ProposalDetailsBatchSize  = 5
 )
 
 // =====================
