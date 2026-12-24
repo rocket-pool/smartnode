@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -285,17 +286,20 @@ func recoverNodeKeys(c *cli.Command, rp *rocketpool.RocketPool, bc beacon.Client
 	keysTotal := len(pubkeyMap)
 	activeRecovery.setKeysTotal(keysTotal)
 
-	pubkeyMap, err = checkForAndRecoverCustomMinipoolKeys(cfg, pubkeyMap, w, testOnly)
+	// Nothing is written until every key has been found, so a failed recovery
+	// leaves no partial set of validator keys on disk.
+	customKeys, err := checkForAndRecoverCustomMinipoolKeys(cfg, pubkeyMap)
 	if err != nil {
 		return nil, fmt.Errorf("error checking for or recovering custom validator keys: %w", err)
 	}
 	activeRecovery.setKeysFound(keysTotal - len(pubkeyMap))
 
 	// Recover conventionally generated keys
+	derivedKeys := []wallet.ValidatorKey{}
 	bucketStart := uint(0)
 	for {
 		if bucketStart >= bucketLimit {
-			return nil, fmt.Errorf("attempt limit exceeded (%d keys)", bucketLimit)
+			return nil, missingKeysError(pubkeyMap, cfg)
 		}
 		bucketEnd := bucketStart + bucketSize
 		if bucketEnd > bucketLimit {
@@ -312,12 +316,7 @@ func recoverNodeKeys(c *cli.Command, rp *rocketpool.RocketPool, bc beacon.Client
 			if exists {
 				// Found one!
 				delete(pubkeyMap, validatorKey.PublicKey)
-				if !testOnly {
-					err := w.SaveValidatorKey(validatorKey)
-					if err != nil {
-						return nil, fmt.Errorf("error recovering validator keys: %w", err)
-					}
-				}
+				derivedKeys = append(derivedKeys, validatorKey)
 				activeRecovery.setKeysFound(keysTotal - len(pubkeyMap))
 			}
 		}
@@ -331,11 +330,43 @@ func recoverNodeKeys(c *cli.Command, rp *rocketpool.RocketPool, bc beacon.Client
 		bucketStart = bucketEnd
 	}
 
+	// Every key was found: write them all
+	if !testOnly {
+		for _, key := range customKeys {
+			if err := w.StoreValidatorKey(key.PrivateKey, key.DerivationPath); err != nil {
+				return nil, fmt.Errorf("error storing private keystore for %s: %w", key.PublicKey.Hex(), err)
+			}
+		}
+		for _, key := range derivedKeys {
+			if err := w.SaveValidatorKey(key); err != nil {
+				return nil, fmt.Errorf("error recovering validator keys: %w", err)
+			}
+		}
+	}
+
 	return pubkeys, nil
 
 }
 
-func checkForAndRecoverCustomMinipoolKeys(cfg *config.RocketPoolConfig, pubkeyMap map[types.ValidatorPubkey]bool, w wallet.Wallet, testOnly bool) (map[types.ValidatorPubkey]bool, error) {
+// missingKeysError lists the validator keys that could not be recovered and
+// explains how keys that the node wallet does not derive can be provided.
+func missingKeysError(missing map[types.ValidatorPubkey]bool, cfg *config.RocketPoolConfig) error {
+	pubkeys := make([]string, 0, len(missing))
+	for pubkey := range missing {
+		pubkeys = append(pubkeys, pubkey.Hex())
+	}
+	sort.Strings(pubkeys)
+	return fmt.Errorf("%d validator key(s) were not found in the custom keys or among the first %d keys derived from the node wallet, so no validator keys were written:\n%s\n"+
+		"Keys that were not created by this node wallet (for example a solo validator migrated to a minipool) cannot be recovered from its mnemonic. "+
+		"Put their keystores in %s and their passwords in %s, then run this command again.",
+		len(pubkeys), bucketLimit, strings.Join(pubkeys, "\n"), cfg.Smartnode.GetCustomKeyPath(), cfg.Smartnode.GetCustomKeyPasswordFilePath())
+}
+
+// checkForAndRecoverCustomMinipoolKeys loads the custom keystores that belong to
+// pubkeys in pubkeyMap, removes those pubkeys from it, and returns the keys
+// without storing them.
+func checkForAndRecoverCustomMinipoolKeys(cfg *config.RocketPoolConfig, pubkeyMap map[types.ValidatorPubkey]bool) ([]wallet.ValidatorKey, error) {
+	keys := []wallet.ValidatorKey{}
 
 	// Load custom validator keys
 	customKeyDir := cfg.Smartnode.GetCustomKeyPath()
@@ -426,13 +457,12 @@ func checkForAndRecoverCustomMinipoolKeys(cfg *config.RocketPoolConfig, pubkeyMa
 					return nil, fmt.Errorf("private keystore file %s claims to be for validator %s but it's for validator %s", file.Name(), keystore.Pubkey.Hex(), reconstructedPubkey.Hex())
 				}
 
-				// Store the key
-				if !testOnly {
-					err = w.StoreValidatorKey(privateKey, keystore.Path)
-					if err != nil {
-						return nil, fmt.Errorf("error storing private keystore for %s: %w", reconstructedPubkey.Hex(), err)
-					}
-				}
+				// Keep the key; it is stored once every key has been found
+				keys = append(keys, wallet.ValidatorKey{
+					PublicKey:      reconstructedPubkey,
+					PrivateKey:     privateKey,
+					DerivationPath: keystore.Path,
+				})
 
 				// Remove the pubkey from pending minipools to handle
 				delete(pubkeyMap, reconstructedPubkey)
@@ -440,7 +470,7 @@ func checkForAndRecoverCustomMinipoolKeys(cfg *config.RocketPoolConfig, pubkeyMa
 		}
 	}
 
-	return pubkeyMap, nil
+	return keys, nil
 
 }
 
