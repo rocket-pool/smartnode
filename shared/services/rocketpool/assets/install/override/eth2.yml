@@ -6,3 +6,13 @@
 services:
   eth2:
     x-rp-comment: Add your customizations below this line
+#
+# Common examples (uncomment and adjust to use):
+#
+# Publish an additional port on the host:
+#    ports:
+#      - "127.0.0.1:5052:5052"
+#
+# Set an environment variable for the beacon node:
+#    environment:
+#      - EXAMPLE_VARIABLE=value
