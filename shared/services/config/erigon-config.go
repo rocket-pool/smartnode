@@ -9,7 +9,7 @@ import (
 // Constants
 const (
 	erigonEventLogInterval   int    = 1000
-	erigonStopSignal         string = "SIGINT"
+	erigonStopSignal         string = "SIGTERM"
 	defaultErigonTorrentPort uint16 = 42069
 )
 
