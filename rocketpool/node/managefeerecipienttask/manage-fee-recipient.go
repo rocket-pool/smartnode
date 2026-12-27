@@ -126,11 +126,12 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 
 	// If minipools + megapool and not on the smoothing pool we need to split fee recipients
 	// The Fee distributor will be the global fee recipient and we override the fee recipient for megapool validator keys
-	if feeRecipientInfo.HasMegapoolValidators && feeRecipientInfo.HasMinipools && !feeRecipientInfo.IsInSmoothingPool {
+	// The overrides outlive a change of the global fee recipient, so they have to follow the node into the smoothing pool
+	if feeRecipientInfo.HasMegapoolValidators && feeRecipientInfo.HasMinipools {
 		// Get the megapool pubkeys
 		pubkeys := state.MegapoolToPubkeysMap[feeRecipientInfo.MegapoolAddress]
 		// Override megapool validator fee recipients
-		err = rpsvc.UpdateFeeRecipientPerKey(pubkeys, feeRecipientInfo.MegapoolAddress, m.Cfg)
+		err = rpsvc.UpdateFeeRecipientPerKey(pubkeys, getMegapoolFeeRecipient(feeRecipientInfo), m.Cfg)
 		if err != nil {
 			return err
 		}
@@ -140,4 +141,13 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	logger.Println("Successfully checked for the correct fee recipient, you are now validating safely.")
 
 	return nil
+}
+
+// Get the fee recipient for the megapool validators.
+// It has to remain the smoothing pool until the opt-out cooldown is over.
+func getMegapoolFeeRecipient(info *feerecipient.Details) common.Address {
+	if info.IsInSmoothingPool || info.IsInOptOutCooldown {
+		return info.SmoothingPoolAddress
+	}
+	return info.MegapoolAddress
 }

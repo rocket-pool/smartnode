@@ -2,13 +2,19 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
 
+	"github.com/rocket-pool/smartnode/bindings/megapool"
+	"github.com/rocket-pool/smartnode/bindings/minipool"
 	"github.com/rocket-pool/smartnode/bindings/node"
 	"github.com/rocket-pool/smartnode/bindings/rewards"
 	rocketpoolapi "github.com/rocket-pool/smartnode/bindings/rocketpool"
+	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 	"github.com/rocket-pool/smartnode/rocketpool/validator"
@@ -174,6 +180,17 @@ func setSmoothingPoolStatus(c *cli.Command, status bool, t *snroute.TransactOpts
 			return nil, err
 		}
 
+		// Move the megapool validators that have their own fee recipient while the validator client is still running
+		pubkeys, err := getMegapoolPubkeysWithFeeRecipient(rp, nodeAccount.Address)
+		if err != nil {
+			return nil, err
+		}
+		err = rocketpool.UpdateFeeRecipientPerKey(pubkeys, *smoothingPoolContract.Address, cfg)
+		// Without a keymanager token there is no keymanager that could have set any
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("Error setting the fee recipient of your megapool validators to the Smoothing Pool: [%w]\nYou have not been opted into the Smoothing Pool.", err)
+		}
+
 		err = rocketpool.UpdateGlobalFeeRecipientFile(*smoothingPoolContract.Address, cfg)
 		if err != nil {
 			return nil, err
@@ -206,6 +223,34 @@ func setSmoothingPoolStatus(c *cli.Command, status bool, t *snroute.TransactOpts
 	// Return response
 	return &response, nil
 
+}
+
+// Get the pubkeys of the megapool validators that don't use the global fee recipient.
+// These only exist on nodes that also have minipools.
+func getMegapoolPubkeysWithFeeRecipient(rp *rocketpoolapi.RocketPool, nodeAddress common.Address) ([]types.ValidatorPubkey, error) {
+	minipoolCount, err := minipool.GetNodeMinipoolCount(rp, nodeAddress, nil)
+	if err != nil {
+		return nil, err
+	}
+	if minipoolCount == 0 {
+		return nil, nil
+	}
+	deployed, err := megapool.GetMegapoolDeployed(rp, nodeAddress, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !deployed {
+		return nil, nil
+	}
+	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(rp, nodeAddress, nil)
+	if err != nil {
+		return nil, err
+	}
+	mp, err := megapool.NewMegaPoolV1(rp, megapoolAddress, nil)
+	if err != nil {
+		return nil, err
+	}
+	return mp.GetMegapoolPubkeys(nil)
 }
 
 func GetSmoothingPoolBalance(rp *rocketpoolapi.RocketPool, ec *services.ExecutionClientManager) (*api.SmoothingRewardsResponse, error) {

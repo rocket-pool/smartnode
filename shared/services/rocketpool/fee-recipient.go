@@ -69,8 +69,10 @@ func UpdateGlobalFeeRecipientFile(feeRecipient common.Address, cfg *config.Rocke
 
 }
 
-// Iterates pubkeys making keymanager API calls updating the fee recipient
-func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress common.Address, cfg *config.RocketPoolConfig) error {
+// Iterates pubkeys making keymanager API calls updating the fee recipient.
+// The validator client persists these overrides, and they take precedence over the global fee recipient.
+// Keys the validator client hasn't loaded can't propose, so they are skipped.
+func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, feeRecipient common.Address, cfg *config.RocketPoolConfig) error {
 	if len(pubkeys) == 0 {
 		return nil
 	}
@@ -125,6 +127,9 @@ func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress c
 			defer func() {
 				_ = resp.Body.Close()
 			}()
+			if resp.StatusCode == http.StatusNotFound {
+				return nil
+			}
 
 			type FeeRecipientResp struct {
 				Data struct {
@@ -138,10 +143,10 @@ func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress c
 				return fmt.Errorf("error to unmarshall fee recipient body %w", err)
 			}
 
-			if !strings.EqualFold(frResp.Data.Ethaddress, megapoolAddress.Hex()) {
+			if !strings.EqualFold(frResp.Data.Ethaddress, feeRecipient.Hex()) {
 				fmt.Printf("updating fee recipient for key: %s old recipient %s\n", pubkey.Hex(), frResp.Data.Ethaddress)
 				postBody := map[string]string{
-					"ethaddress": megapoolAddress.Hex(),
+					"ethaddress": feeRecipient.Hex(),
 				}
 				jsonBody, err := json.Marshal(postBody)
 				if err != nil {
