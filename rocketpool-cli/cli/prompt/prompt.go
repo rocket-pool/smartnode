@@ -5,6 +5,7 @@ package prompt
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -24,7 +25,15 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 
 	// Get valid user input
 	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan(); !regexp.MustCompile(expectedFormat).MatchString(scanner.Text()); scanner.Scan() {
+	format := regexp.MustCompile(expectedFormat)
+	for {
+		// Once stdin is exhausted or errors, every further Scan fails, so asking again would loop forever
+		if !scanner.Scan() {
+			exitNoInput(scanner.Err())
+		}
+		if format.MatchString(scanner.Text()) {
+			break
+		}
 		fmt.Println("")
 		fmt.Println(incorrectFormatPrompt)
 	}
@@ -39,25 +48,36 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 func PromptPassword(initialPrompt string, expectedFormat string, incorrectFormatPrompt string) string {
 	fmt.Println(initialPrompt)
 
-	var input string
-	var init bool
-	for !init || !regexp.MustCompile(expectedFormat).MatchString(input) {
-		if init {
-			fmt.Println("")
-			fmt.Println(incorrectFormatPrompt)
-		} else {
-			init = true
-		}
-
-		if bytes, err := term.ReadPassword(syscall.Stdin); err != nil {
+	format := regexp.MustCompile(expectedFormat)
+	for {
+		bytes, err := term.ReadPassword(syscall.Stdin)
+		if err != nil {
+			// Retrying can only help if there is a terminal to read from
+			if !term.IsTerminal(syscall.Stdin) {
+				exitNoInput(err)
+			}
 			fmt.Println(fmt.Errorf("Could not read password: %w", err))
-		} else {
-			input = string(bytes)
+			continue
 		}
-	}
-	fmt.Println("")
 
-	return input
+		input := string(bytes)
+		if format.MatchString(input) {
+			fmt.Println("")
+			return input
+		}
+
+		fmt.Println("")
+		fmt.Println(incorrectFormatPrompt)
+	}
+}
+
+// Give up on a prompt that can no longer be answered
+func exitNoInput(err error) {
+	if err == nil {
+		err = io.EOF
+	}
+	fmt.Fprintf(os.Stderr, "Could not read an answer from stdin (%s). Run the command in an interactive terminal, or pass --yes if it supports it.\n", err)
+	os.Exit(1)
 }
 
 // Prompt for confirmation
