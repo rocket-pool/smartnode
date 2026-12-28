@@ -107,7 +107,7 @@ func (param *Parameter) Deserialize(serializedParams map[string]string, network 
 	case ParameterType_String:
 		if param.Regex != "" {
 			regex := regexp.MustCompile(param.Regex)
-			if param.Value != "" && !regex.MatchString(value) {
+			if value != "" && !regex.MatchString(value) {
 				return fmt.Errorf("cannot deserialize parameter [%s]: value [%s] did not match the expected format", param.ID, value)
 			}
 		}
