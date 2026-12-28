@@ -2,9 +2,8 @@ package node
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
+	"slices"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
@@ -19,6 +18,7 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 	"github.com/rocket-pool/smartnode/rocketpool/validator"
 	"github.com/rocket-pool/smartnode/shared/services"
+	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 	"github.com/rocket-pool/smartnode/shared/services/wallet"
 	"github.com/rocket-pool/smartnode/shared/types/api"
@@ -181,34 +181,23 @@ func setSmoothingPoolStatus(c *cli.Command, status bool, t *snroute.TransactOpts
 		}
 
 		// Move the megapool validators that have their own fee recipient while the validator client is still running
-		pubkeys, err := getMegapoolPubkeysWithFeeRecipient(rp, nodeAccount.Address)
-		if err != nil {
-			return nil, err
-		}
-		err = rocketpool.UpdateFeeRecipientPerKey(pubkeys, *smoothingPoolContract.Address, cfg)
-		// Without a keymanager token there is no keymanager that could have set any
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("Error setting the fee recipient of your megapool validators to the Smoothing Pool: [%w]\nYou have not been opted into the Smoothing Pool.", err)
-		}
-
-		err = rocketpool.UpdateGlobalFeeRecipientFile(*smoothingPoolContract.Address, cfg)
+		megapoolAddress, pubkeys, err := getMegapoolPubkeysWithFeeRecipient(rp, nodeAccount.Address)
 		if err != nil {
 			return nil, err
 		}
 
-		// Restart the VC
-		err = validator.RestartValidator(cfg, bc, nil, d)
+		err = updateFeeRecipientsForSmoothingPoolJoin(
+			cfg,
+			*smoothingPoolContract.Address,
+			distributor,
+			megapoolAddress,
+			pubkeys,
+			func() error {
+				return validator.RestartValidator(cfg, bc, nil, d)
+			},
+		)
 		if err != nil {
-			// Set the fee recipient back to the node distributor
-			err2 := rocketpool.UpdateGlobalFeeRecipientFile(distributor, cfg)
-			if err2 != nil {
-				return nil, fmt.Errorf("***WARNING***\nError restarting validator: [%s]\nError setting fee recipient back to your node's distributor: [%w]\nYour node now has the Smoothing Pool as its fee recipient, even though you aren't opted in!\nPlease visit the Rocket Pool Discord server for help with these errors, so it can be set back to your node's distributor.", err.Error(), err2)
-			}
-
-			// Restart the VC but don't pay attention to the errors, since a restart error got us here in the first place
-			_ = validator.RestartValidator(cfg, bc, nil, d)
-
-			return nil, fmt.Errorf("Error restarting validator after updating the fee recipient to the Smoothing Pool: [%w]\nYour fee recipient has been set back to your node's distributor contract.\nYou have not been opted into the Smoothing Pool.", err)
+			return nil, err
 		}
 	}
 
@@ -225,32 +214,96 @@ func setSmoothingPoolStatus(c *cli.Command, status bool, t *snroute.TransactOpts
 
 }
 
-// Get the pubkeys of the megapool validators that don't use the global fee recipient.
+// Update per-key megapool overrides and the global fee recipient file to the Smoothing Pool,
+// then restart the validator client, rolling both back if a later step fails.
+func updateFeeRecipientsForSmoothingPoolJoin(
+	cfg *config.RocketPoolConfig,
+	smoothingPoolAddress common.Address,
+	distributor common.Address,
+	megapoolAddress common.Address,
+	pubkeys []types.ValidatorPubkey,
+	restartValidator func() error,
+) error {
+	if err := rocketpool.UpdateFeeRecipientPerKey(pubkeys, smoothingPoolAddress, cfg); err != nil {
+		return fmt.Errorf("Error setting the fee recipient of your megapool validators to the Smoothing Pool: [%w]\nYou have not been opted into the Smoothing Pool.", err)
+	}
+
+	if err := rocketpool.UpdateGlobalFeeRecipientFile(smoothingPoolAddress, cfg); err != nil {
+		if len(pubkeys) > 0 {
+			if rollbackErr := rocketpool.UpdateFeeRecipientPerKey(pubkeys, megapoolAddress, cfg); rollbackErr != nil {
+				return fmt.Errorf("***WARNING***\nError updating global fee recipient file: [%s]\nError setting megapool validator fee recipients back to your megapool: [%w]\nYour megapool validators may still have the Smoothing Pool as their fee recipient, even though you aren't opted in!\nPlease visit the Rocket Pool Discord server for help with these errors, so they can be set back to your megapool.", err.Error(), rollbackErr)
+			}
+		}
+		return err
+	}
+
+	// Restart the VC
+	if err := restartValidator(); err != nil {
+		// Roll back per-key overrides while the VC may still be running, and restore the global fee recipient file
+		var megapoolRollbackErr error
+		if len(pubkeys) > 0 {
+			megapoolRollbackErr = rocketpool.UpdateFeeRecipientPerKey(pubkeys, megapoolAddress, cfg)
+		}
+		globalRollbackErr := rocketpool.UpdateGlobalFeeRecipientFile(distributor, cfg)
+		if globalRollbackErr != nil && megapoolRollbackErr != nil {
+			return fmt.Errorf("***WARNING***\nError restarting validator: [%s]\nError setting fee recipient back to your node's distributor: [%s]\nError setting megapool validator fee recipients back to your megapool: [%w]\nYour node and megapool validators may still have the Smoothing Pool as their fee recipient, even though you aren't opted in!\nPlease visit the Rocket Pool Discord server for help with these errors, so they can be set back.", err.Error(), globalRollbackErr.Error(), megapoolRollbackErr)
+		}
+		if globalRollbackErr != nil {
+			return fmt.Errorf("***WARNING***\nError restarting validator: [%s]\nError setting fee recipient back to your node's distributor: [%w]\nYour node now has the Smoothing Pool as its fee recipient, even though you aren't opted in!\nPlease visit the Rocket Pool Discord server for help with these errors, so it can be set back to your node's distributor.", err.Error(), globalRollbackErr)
+		}
+
+		// Restart the VC but don't pay attention to the errors, since a restart error got us here in the first place
+		_ = restartValidator()
+
+		if megapoolRollbackErr != nil {
+			return fmt.Errorf("***WARNING***\nError restarting validator: [%s]\nYour global fee recipient has been set back to your node's distributor contract, but setting megapool validator fee recipients back to your megapool failed: [%w]\nYour megapool validators may still have the Smoothing Pool as their fee recipient, even though you aren't opted in!\nPlease visit the Rocket Pool Discord server for help with these errors, so they can be set back to your megapool.", err.Error(), megapoolRollbackErr)
+		}
+
+		if len(pubkeys) > 0 {
+			return fmt.Errorf("Error restarting validator after updating the fee recipient to the Smoothing Pool: [%w]\nYour fee recipients have been set back to your node's distributor and megapool contracts.\nYou have not been opted into the Smoothing Pool.", err)
+		}
+		return fmt.Errorf("Error restarting validator after updating the fee recipient to the Smoothing Pool: [%w]\nYour fee recipient has been set back to your node's distributor contract.\nYou have not been opted into the Smoothing Pool.", err)
+	}
+
+	return nil
+}
+
+// Get the megapool address and pubkeys of the megapool validators that don't use the global fee recipient.
 // These only exist on nodes that also have minipools.
-func getMegapoolPubkeysWithFeeRecipient(rp *rocketpoolapi.RocketPool, nodeAddress common.Address) ([]types.ValidatorPubkey, error) {
+func getMegapoolPubkeysWithFeeRecipient(rp *rocketpoolapi.RocketPool, nodeAddress common.Address) (common.Address, []types.ValidatorPubkey, error) {
 	minipoolCount, err := minipool.GetNodeMinipoolCount(rp, nodeAddress, nil)
 	if err != nil {
-		return nil, err
+		return common.Address{}, nil, err
 	}
 	if minipoolCount == 0 {
-		return nil, nil
+		return common.Address{}, nil, nil
 	}
 	deployed, err := megapool.GetMegapoolDeployed(rp, nodeAddress, nil)
 	if err != nil {
-		return nil, err
+		return common.Address{}, nil, err
 	}
 	if !deployed {
-		return nil, nil
+		return common.Address{}, nil, nil
 	}
 	megapoolAddress, err := megapool.GetMegapoolExpectedAddress(rp, nodeAddress, nil)
 	if err != nil {
-		return nil, err
+		return common.Address{}, nil, err
 	}
 	mp, err := megapool.NewMegaPoolV1(rp, megapoolAddress, nil)
 	if err != nil {
-		return nil, err
+		return common.Address{}, nil, err
 	}
-	return mp.GetMegapoolPubkeys(nil)
+	pubkeys, err := mp.GetMegapoolPubkeys(nil)
+	if err != nil {
+		return common.Address{}, nil, err
+	}
+	return megapoolAddress, filterNonZeroPubkeys(pubkeys), nil
+}
+
+func filterNonZeroPubkeys(pubkeys []types.ValidatorPubkey) []types.ValidatorPubkey {
+	return slices.DeleteFunc(pubkeys, func(pk types.ValidatorPubkey) bool {
+		return pk == (types.ValidatorPubkey{})
+	})
 }
 
 func GetSmoothingPoolBalance(rp *rocketpoolapi.RocketPool, ec *services.ExecutionClientManager) (*api.SmoothingRewardsResponse, error) {

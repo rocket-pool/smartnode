@@ -149,6 +149,7 @@ type keymanagerTestServer struct {
 	loaded    map[string]bool
 	overrides map[string]string
 	global    common.Address
+	onRequest func(method, pubkey string)
 }
 
 func (s *keymanagerTestServer) recipient(pubkey string) string {
@@ -164,7 +165,14 @@ func (s *keymanagerTestServer) start(t *testing.T, cfg *config.RocketPoolConfig)
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /eth/v1/validator/{pubkey}/feerecipient", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer token" {
+			http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
 		pubkey := r.PathValue("pubkey")
+		if s.onRequest != nil {
+			s.onRequest(http.MethodGet, pubkey)
+		}
 		if !s.loaded[pubkey] {
 			http.Error(w, `{"message":"validator not found"}`, http.StatusNotFound)
 			return
@@ -172,7 +180,14 @@ func (s *keymanagerTestServer) start(t *testing.T, cfg *config.RocketPoolConfig)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"pubkey": pubkey, "ethaddress": s.recipient(pubkey)}})
 	})
 	mux.HandleFunc("POST /eth/v1/validator/{pubkey}/feerecipient", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer token" {
+			http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
 		pubkey := r.PathValue("pubkey")
+		if s.onRequest != nil {
+			s.onRequest(http.MethodPost, pubkey)
+		}
 		if !s.loaded[pubkey] {
 			http.Error(w, `{"message":"validator not found"}`, http.StatusNotFound)
 			return
@@ -235,17 +250,24 @@ func TestMegapoolFeeRecipientFollowsSmoothingPool(t *testing.T) {
 		inSmoothingPool  bool
 		finalizedEpoch   uint64
 		global, megapool common.Address
+		seedOverride     *common.Address
 	}{
-		{"never joined", false, 102, distributor, megapool},
-		{"joined", true, 102, smoothingPool, smoothingPool},
-		{"opted out, cooling down", false, 100, smoothingPool, smoothingPool},
-		{"opted out", false, 101, distributor, megapool},
+		{name: "never joined", inSmoothingPool: false, finalizedEpoch: 102, global: distributor, megapool: megapool},
+		{name: "joined", inSmoothingPool: true, finalizedEpoch: 102, global: smoothingPool, megapool: smoothingPool},
+		{name: "opted out, cooling down", inSmoothingPool: false, finalizedEpoch: 100, global: smoothingPool, megapool: smoothingPool},
+		{name: "opted out, cooling down recovers stale megapool override", inSmoothingPool: false, finalizedEpoch: 100, global: smoothingPool, megapool: smoothingPool, seedOverride: &megapool},
+		{name: "opted out", inSmoothingPool: false, finalizedEpoch: 101, global: distributor, megapool: megapool},
 	} {
 		// The global fee recipient is already up to date, so the validator client isn't restarted
 		if err := rpsvc.UpdateGlobalFeeRecipientFile(step.global, cfg); err != nil {
 			t.Fatal(err)
 		}
+		vc.lock.Lock()
 		vc.global = step.global
+		if step.seedOverride != nil {
+			vc.overrides[loadedHex] = step.seedOverride.Hex()
+		}
+		vc.lock.Unlock()
 		snapshot := &state.NetworkStateIndex{
 			NetworkState: &state.NetworkState{
 				BeaconConfig:   beaconConfig,
@@ -273,5 +295,107 @@ func TestMegapoolFeeRecipientFollowsSmoothingPool(t *testing.T) {
 		if got := vc.recipient(loadedHex); common.HexToAddress(got) != step.megapool {
 			t.Fatalf("%s: megapool validator proposes to %s, want %s", step.name, got, step.megapool.Hex())
 		}
+	}
+}
+
+func TestManageFeeRecipientUpdatesPerKeyBeforeRestart(t *testing.T) {
+	nodeAddress := common.HexToAddress("0x1111111111111111111111111111111111111111")
+	distributor := common.HexToAddress("0x2222222222222222222222222222222222222222")
+	megapool := common.HexToAddress("0x3333333333333333333333333333333333333333")
+	smoothingPool := common.HexToAddress("0x4444444444444444444444444444444444444444")
+	loaded := types.ValidatorPubkey{2}
+	loadedHex := "0x" + loaded.Hex()
+
+	for _, tt := range []struct {
+		name           string
+		initialFile    bool
+		wantBeforeRest bool
+	}{
+		{name: "existing global file updates per-key before restart", initialFile: true, wantBeforeRest: true},
+		{name: "missing global file updates per-key after restart", initialFile: false, wantBeforeRest: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg, err := config.NewRocketPoolConfig(dir, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Smartnode.DataPath.Value = dir
+			if err := os.MkdirAll(filepath.Dir(cfg.Smartnode.GetGlobalFeeRecipientFilePath()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tt.initialFile {
+				if err := rpsvc.UpdateGlobalFeeRecipientFile(distributor, cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			marker := filepath.Join(dir, "restarted")
+			restartScript := filepath.Join(dir, "restart.sh")
+			if err := os.WriteFile(restartScript, []byte("#!/bin/sh\ntouch \""+marker+"\"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cfg.Native.ValidatorRestartCommand.Value = restartScript
+
+			var sawRequestAfterRestart bool
+			var sawRequestBeforeRestart bool
+			var mu sync.Mutex
+			vc := &keymanagerTestServer{
+				loaded:    map[string]bool{loadedHex: true},
+				overrides: map[string]string{loadedHex: megapool.Hex()},
+				global:    distributor,
+				onRequest: func(_, _ string) {
+					_, statErr := os.Stat(marker)
+					mu.Lock()
+					defer mu.Unlock()
+					if statErr == nil {
+						sawRequestAfterRestart = true
+					} else {
+						sawRequestBeforeRestart = true
+					}
+				},
+			}
+			vc.start(t, cfg)
+
+			snapshot := &state.NetworkStateIndex{
+				NetworkState: &state.NetworkState{
+					NetworkDetails: &rpstate.NetworkDetails{SmoothingPoolAddress: smoothingPool},
+				},
+				NodeDetailsByAddress: map[common.Address]*rpstate.NativeNodeDetails{nodeAddress: {
+					NodeAddress:                      nodeAddress,
+					FeeDistributorAddress:            distributor,
+					MegapoolAddress:                  megapool,
+					MegapoolValidatorCount:           1,
+					MinipoolCount:                    big.NewInt(1),
+					SmoothingPoolRegistrationState:   true,
+					SmoothingPoolRegistrationChanged: big.NewInt(0),
+				}},
+				MegapoolToPubkeysMap: map[common.Address][]types.ValidatorPubkey{megapool: {loaded}},
+			}
+			task := &Task{Services: rptask.Services{
+				Cfg:    cfg,
+				Wallet: feeRecipientTestWallet{address: nodeAddress},
+				BC:     feeRecipientTestBeacon{},
+			}}
+			if err := task.Run(snapshot); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("expected validator restart to run: %v", err)
+			}
+			if got := vc.recipient(loadedHex); common.HexToAddress(got) != smoothingPool {
+				t.Fatalf("megapool override = %s, want %s", got, smoothingPool.Hex())
+			}
+			_, correct, err := rpsvc.CheckFeeRecipientFile(smoothingPool, cfg)
+			if err != nil || !correct {
+				t.Fatalf("global fee recipient file not updated to smoothing pool (correct=%v, err=%v)", correct, err)
+			}
+			if tt.wantBeforeRest && (sawRequestAfterRestart || !sawRequestBeforeRestart) {
+				t.Fatalf("expected keymanager requests before restart only (before=%v, after=%v)", sawRequestBeforeRestart, sawRequestAfterRestart)
+			}
+			if !tt.wantBeforeRest && (!sawRequestAfterRestart || sawRequestBeforeRestart) {
+				t.Fatalf("expected keymanager requests after restart only (before=%v, after=%v)", sawRequestBeforeRestart, sawRequestAfterRestart)
+			}
+		})
 	}
 }
