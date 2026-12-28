@@ -54,8 +54,8 @@ func proposeOneTimeSpend(invoiceIDFlag string, recipientFlag string, amountFlag 
 	}
 
 	// Get the custom message
-	var message string
-	if customMessageFlag == "" {
+	message := customMessageFlag
+	if message == "" {
 		message = prompt.Prompt("Please enter a custom message for this one-time spend (no blank spaces):", "^\\S*$", "Invalid message")
 	}
 	if message == "" {
