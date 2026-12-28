@@ -27,13 +27,12 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 	scanner := bufio.NewScanner(os.Stdin)
 	format := regexp.MustCompile(expectedFormat)
 	for {
-		more := scanner.Scan()
+		// Once stdin is exhausted or errors, every further Scan fails, so asking again would loop forever
+		if !scanner.Scan() {
+			exitNoInput(scanner.Err())
+		}
 		if format.MatchString(scanner.Text()) {
 			break
-		}
-		// Once stdin is exhausted, every further Scan fails, so asking again would loop forever
-		if !more {
-			exitNoInput(scanner.Err())
 		}
 		fmt.Println("")
 		fmt.Println(incorrectFormatPrompt)
@@ -49,29 +48,27 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 func PromptPassword(initialPrompt string, expectedFormat string, incorrectFormatPrompt string) string {
 	fmt.Println(initialPrompt)
 
-	var input string
-	var init bool
-	for !init || !regexp.MustCompile(expectedFormat).MatchString(input) {
-		if init {
-			fmt.Println("")
-			fmt.Println(incorrectFormatPrompt)
-		} else {
-			init = true
-		}
-
-		if bytes, err := term.ReadPassword(syscall.Stdin); err != nil {
+	format := regexp.MustCompile(expectedFormat)
+	for {
+		bytes, err := term.ReadPassword(syscall.Stdin)
+		if err != nil {
 			// Retrying can only help if there is a terminal to read from
-			if !term.IsTerminal(syscall.Stdin) && !regexp.MustCompile(expectedFormat).MatchString(input) {
+			if !term.IsTerminal(syscall.Stdin) {
 				exitNoInput(err)
 			}
 			fmt.Println(fmt.Errorf("Could not read password: %w", err))
-		} else {
-			input = string(bytes)
+			continue
 		}
-	}
-	fmt.Println("")
 
-	return input
+		input := string(bytes)
+		if format.MatchString(input) {
+			fmt.Println("")
+			return input
+		}
+
+		fmt.Println("")
+		fmt.Println(incorrectFormatPrompt)
+	}
 }
 
 // Give up on a prompt that can no longer be answered

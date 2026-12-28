@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -16,7 +17,7 @@ const helperEnv = "PROMPT_TEST_HELPER"
 // The prompts read os.Stdin and may exit the process, so each case runs this
 // test binary again and calls them from here.
 func TestMain(m *testing.M) {
-	switch os.Getenv(helperEnv) {
+	switch helper := os.Getenv(helperEnv); helper {
 	case "":
 		os.Exit(m.Run())
 	case "confirm":
@@ -25,6 +26,11 @@ func TestMain(m *testing.M) {
 		fmt.Printf("answer=%q\n", Prompt("Fee?", `^\d*$`, "Invalid"))
 	case "password":
 		fmt.Printf("answer=%q\n", PromptPassword("Password?", `^.+$`, "Invalid"))
+	case "password-optional":
+		fmt.Printf("answer=%q\n", PromptPassword("Password?", `^.*$`, ""))
+	default:
+		fmt.Fprintf(os.Stderr, "unknown helper %q\n", helper)
+		os.Exit(2)
 	}
 	os.Exit(0)
 }
@@ -41,8 +47,12 @@ func TestPromptsWhenStdinEnds(t *testing.T) {
 		{name: "only an invalid answer", helper: "confirm", input: "maybe\n", wantExit: 1, want: "Could not read an answer"},
 		{name: "answer", helper: "confirm", input: "y\n", want: "answer=true"},
 		{name: "answer without a newline", helper: "confirm", input: "y", want: "answer=true"},
-		{name: "prompt that accepts a blank answer", helper: "optional", want: `answer=""`},
+		{name: "optional prompt with blank line", helper: "optional", input: "\n", want: `answer=""`},
+		{name: "optional prompt with no input", helper: "optional", wantExit: 1, want: "Could not read an answer"},
+		{name: "optional prompt with invalid answer then EOF", helper: "optional", input: "maybe\n", wantExit: 1, want: "Could not read an answer"},
+		{name: "optional prompt with scanner error", helper: "optional", input: strings.Repeat("a", bufio.MaxScanTokenSize+1), wantExit: 1, want: "Could not read an answer"},
 		{name: "password without a terminal", helper: "password", wantExit: 1, want: "Could not read an answer"},
+		{name: "optional password without a terminal", helper: "password-optional", wantExit: 1, want: "Could not read an answer"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
