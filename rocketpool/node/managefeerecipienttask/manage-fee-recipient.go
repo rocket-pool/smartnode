@@ -96,6 +96,23 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 		return fmt.Errorf("error validating fee recipient files: %w", err)
 	}
 
+	// If minipools + megapool, we split fee recipients via per-key overrides for megapool validator keys.
+	// The overrides outlive a change of the global fee recipient, so they have to follow the node into and out of the smoothing pool.
+	updatePerKey := func() error {
+		if !feeRecipientInfo.HasMegapoolValidators || !feeRecipientInfo.HasMinipools {
+			return nil
+		}
+		pubkeys := state.MegapoolToPubkeysMap[feeRecipientInfo.MegapoolAddress]
+		return rpsvc.UpdateFeeRecipientPerKey(pubkeys, getMegapoolFeeRecipient(feeRecipientInfo), m.Cfg)
+	}
+
+	// When the global fee recipient file already exists, update per-key overrides while the VC is still running
+	// so we don't race the VC restarting its keymanager API and reloading keystores.
+	var perKeyErr error
+	if fileExists {
+		perKeyErr = updatePerKey()
+	}
+
 	if !fileExists || !correctAddress {
 		logger.Printlnf("WARNING: Fee recipient files did not contain the correct fee recipient of %s, regenerating...", correctFeeRecipient.Hex())
 		// Regenerate the fee recipient files
@@ -124,20 +141,24 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 
 	}
 
-	// If minipools + megapool and not on the smoothing pool we need to split fee recipients
-	// The Fee distributor will be the global fee recipient and we override the fee recipient for megapool validator keys
-	if feeRecipientInfo.HasMegapoolValidators && feeRecipientInfo.HasMinipools && !feeRecipientInfo.IsInSmoothingPool {
-		// Get the megapool pubkeys
-		pubkeys := state.MegapoolToPubkeysMap[feeRecipientInfo.MegapoolAddress]
-		// Override megapool validator fee recipients
-		err = rpsvc.UpdateFeeRecipientPerKey(pubkeys, feeRecipientInfo.MegapoolAddress, m.Cfg)
-		if err != nil {
-			return err
-		}
+	if !fileExists {
+		perKeyErr = updatePerKey()
+	}
+	if perKeyErr != nil {
+		return perKeyErr
 	}
 
 	// Log & return
 	logger.Println("Successfully checked for the correct fee recipient, you are now validating safely.")
 
 	return nil
+}
+
+// Get the fee recipient for the megapool validators.
+// It has to remain the smoothing pool until the opt-out cooldown is over.
+func getMegapoolFeeRecipient(info *feerecipient.Details) common.Address {
+	if info.IsInSmoothingPool || info.IsInOptOutCooldown {
+		return info.SmoothingPoolAddress
+	}
+	return info.MegapoolAddress
 }
