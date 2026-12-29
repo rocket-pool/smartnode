@@ -6,6 +6,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/rocket-pool/smartnode/bindings/megapool"
@@ -68,6 +69,7 @@ func GetAllMegapoolValidators(rp *rocketpool.RocketPool, contracts *NetworkContr
 	// Capture values from contracts before launching goroutines
 	multicallerAddress := contracts.Multicaller.ContractAddress
 	megapoolManagerContract := contracts.RocketMegapoolManager
+	storageContract := contracts.RocketStorage
 
 	megapoolValidatorsCount, err := megapool.GetValidatorCount(rp, opts)
 	if err != nil {
@@ -97,7 +99,12 @@ func GetAllMegapoolValidators(rp *rocketpool.RocketPool, contracts *NetworkContr
 			}
 			responses, err := mc.Execute(true, opts)
 			if err != nil {
-				return fmt.Errorf("error executing megapool validator multicall: %w", err)
+				// A megapool pinned to an expired delegate makes the manager's getValidatorInfo fail for its validators
+				// (see getMegapoolValidatorsFromMegapools), so read this batch from the megapools directly
+				if directErr := getMegapoolValidatorsFromMegapools(rp, multicallerAddress, storageContract, i, m, validators, opts); directErr != nil {
+					return fmt.Errorf("error executing megapool validator multicall: %w (reading the batch from the megapools directly also failed: %s)", err, directErr.Error())
+				}
+				return nil
 			}
 			for idx, response := range responses {
 				if !response.Status {
@@ -116,6 +123,78 @@ func GetAllMegapoolValidators(rp *rocketpool.RocketPool, contracts *NetworkContr
 	}
 
 	return validators, nil
+}
+
+// Get the megapool validators with global indices [start, end) from their megapools instead of the manager.
+// The manager's getValidatorInfo reads the megapool with a static call. A megapool pinned to an expired
+// delegate upgrades itself on every call, which can't happen inside a static call, so the manager's call fails
+// (and uses up the gas of the whole multicall) for all of that megapool's validators. A direct call to the
+// megapool still works. The megapool address and validator ID come from the manager's validator set entry.
+func getMegapoolValidatorsFromMegapools(rp *rocketpool.RocketPool, multicallerAddress common.Address, storageContract *rocketpool.Contract, start int, end int, validators []megapool.MegapoolValidatorInfo, opts *bind.CallOpts) error {
+	mc, err := multicall.NewMultiCaller(rp.Client, multicallerAddress)
+	if err != nil {
+		return err
+	}
+	entries := make([]*big.Int, end-start)
+	for index := start; index < end; index++ {
+		key := crypto.Keccak256Hash([]byte("megapool.validator.set"), common.LeftPadBytes(big.NewInt(int64(index)).Bytes(), 32))
+		err = mc.AddCall(storageContract, &entries[index-start], "getUint", [32]byte(key))
+		if err != nil {
+			return fmt.Errorf("error adding validator set entry call for global index %d: %w", index, err)
+		}
+	}
+	_, err = mc.FlexibleCall(true, opts)
+	if err != nil {
+		return fmt.Errorf("error getting megapool validator set entries: %w", err)
+	}
+
+	mc, err = multicall.NewMultiCaller(rp.Client, multicallerAddress)
+	if err != nil {
+		return err
+	}
+	megapoolContracts := make(map[common.Address]*rocketpool.Contract)
+	var dummy *big.Int
+	for index := start; index < end; index++ {
+		entry := entries[index-start]
+		if entry == nil || entry.Sign() == 0 {
+			return fmt.Errorf("megapool validator set entry for global index %d is empty", index)
+		}
+		// The entry is (uint160(megapool) << 96) | validatorId
+		megapoolAddress := common.BigToAddress(new(big.Int).Rsh(entry, 96))
+		contract, exists := megapoolContracts[megapoolAddress]
+		if !exists {
+			mp, err := megapool.NewMegaPoolV1(rp, megapoolAddress, opts)
+			if err != nil {
+				return fmt.Errorf("error creating megapool contract for %s: %w", megapoolAddress.Hex(), err)
+			}
+			contract = mp.GetContract()
+			megapoolContracts[megapoolAddress] = contract
+		}
+		validators[index].MegapoolAddress = megapoolAddress
+		validators[index].ValidatorId = uint32(entry.Uint64())
+		err = mc.AddCall(contract, &dummy, "getValidatorInfoAndPubkey", validators[index].ValidatorId)
+		if err != nil {
+			return fmt.Errorf("error adding validator info call for global index %d: %w", index, err)
+		}
+	}
+	responses, err := mc.Execute(true, opts)
+	if err != nil {
+		return fmt.Errorf("error executing megapool validator multicall: %w", err)
+	}
+	for k, response := range responses {
+		index := start + k
+		if !response.Status {
+			return fmt.Errorf("megapool validator call failed for global index %d", index)
+		}
+		validator, err := unpackValidatorInfoAndPubkey(megapoolContracts[validators[index].MegapoolAddress], response.ReturnDataRaw)
+		if err != nil {
+			return fmt.Errorf("error unpacking validator info for global index %d: %w", index, err)
+		}
+		validator.MegapoolAddress = validators[index].MegapoolAddress
+		validator.ValidatorId = validators[index].ValidatorId
+		validators[index] = validator
+	}
+	return nil
 }
 
 // Manually unpack a getValidatorInfo response (nested structs don't work with UnpackIntoInterface)
