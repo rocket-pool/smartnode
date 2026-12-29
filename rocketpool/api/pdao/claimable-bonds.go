@@ -81,7 +81,11 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 	if err != nil {
 		return nil, fmt.Errorf("error getting Beacon config: %w", err)
 	}
-	intervalSize := big.NewInt(int64(cfg.Geth.EventLogInterval))
+	eventLogInterval, err := cfg.GetEventLogInterval()
+	if err != nil {
+		return nil, err
+	}
+	intervalSize := big.NewInt(int64(eventLogInterval))
 	verifierAddresses := cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
 
 	// Newest proposals are scanned first. An unreadable window is skipped so
