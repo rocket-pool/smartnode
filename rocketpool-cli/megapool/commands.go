@@ -229,10 +229,6 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						Name:  "validator-id",
 						Usage: "The validator id to exit",
 					},
-					&cli.BoolFlag{
-						Name:  "express",
-						Usage: "Exit the validator from the express queue",
-					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 

@@ -94,11 +94,6 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				Usage:     "Generate and save the rewards tree file for the provided interval.\nNote that this is an asynchronous process, so it will return before the file is generated.\nYou will need to use `rocketpool service logs api` to follow its progress.",
 				UsageText: "rocketpool network generate-rewards-tree",
 				Flags: []cli.Flag{
-					&cli.StringFlag{
-						Name:    "execution-client-url",
-						Aliases: []string{"e"},
-						Usage:   "The URL of a separate execution client you want to use for generation (ignore this flag to use your primary execution client). Use this if your primary client is not an archive node, and you need to provide a separate archive node URL.",
-					},
 					&cli.Uint64Flag{
 						Name:  "index",
 						Usage: "The index of the rewards interval you want to generate the tree for",
