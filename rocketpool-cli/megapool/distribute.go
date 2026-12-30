@@ -92,8 +92,7 @@ func distribute(yes bool) error {
 	// Distribute
 	response, err := rp.DistributeMegapool()
 	if err != nil {
-		fmt.Printf("Could not distribute megapool rewards: %s. \n", err)
-		return nil
+		return fmt.Errorf("could not distribute megapool rewards: %w", err)
 	}
 
 	// Log and wait for the transaction
