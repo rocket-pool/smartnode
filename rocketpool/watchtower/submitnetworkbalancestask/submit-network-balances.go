@@ -638,15 +638,18 @@ func (t *Task) getMinipoolBalanceDetails(mpd *rpstate.NativeMinipoolDetails, sta
 		}
 	}
 
-	// "Broken" LEBs with the Redstone delegates report their total balance minus their node deposit balance
-	if mpd.DepositType == rptypes.Variable && mpd.Version == 2 {
-		brokenBalance := new(big.Int).Set(mpd.Balance.BigInt())
-		brokenBalance.Add(brokenBalance, units.NewGwei(validator.Balance).ToWei().BigInt())
-		brokenBalance.Sub(brokenBalance, mpd.NodeRefundBalance.BigInt())
-		brokenBalance.Sub(brokenBalance, mpd.NodeDepositBalance.BigInt())
+	// "Broken" LEBs rolled back to a pre-Atlas delegate cannot use the on-chain
+	// calculateUserShare (which reads userDepositBalanceLegacy == MaxUint256 and returns
+	// the entire balance). Emulate the v3 RocketMinipoolDelegate.calculateUserShare math
+	// off-chain so toggling between v2 and v3 produces an identical user balance across
+	// all states (active, slashed, user-distributed, and finalised).
+	if mpd.DepositType == rptypes.Variable && (mpd.Version == 1 || mpd.Version == 2) {
+		totalBalance := new(big.Int).Set(mpd.Balance.BigInt())
+		totalBalance.Add(totalBalance, units.NewGwei(validator.Balance).ToWei().BigInt())
+		totalBalance.Sub(totalBalance, mpd.NodeRefundBalance.BigInt())
 		return validatorBalanceDetails{
 			IsStaking:   (validator.Exists && validator.ActivationEpoch < blockEpoch && validator.ExitEpoch > blockEpoch),
-			UserBalance: brokenBalance,
+			UserBalance: calculateV3VariableUserShare(totalBalance, mpd.NodeDepositBalance.BigInt(), mpd.NodeFee.BigInt(), mpd.PenaltyRate.BigInt()),
 		}
 	}
 
@@ -670,6 +673,66 @@ func (t *Task) getMinipoolBalanceDetails(mpd *rpstate.NativeMinipoolDetails, sta
 		UserBalance: userBalance.BigInt(),
 	}
 
+}
+
+var (
+	minipoolCalcBase         = units.NewEth(1).ToWei().BigInt()
+	minipoolRewardsThreshold = units.NewEth(8).ToWei().BigInt()
+	minipoolTotalCapital     = units.NewEth(32).ToWei().BigInt()
+)
+
+// calculateV3VariableUserShare mirrors RocketMinipoolDelegate (v3) calculateUserShare
+// for a bond-reduced Variable minipool rolled back to a legacy delegate,
+// where userCapital = 32 ETH - nodeCapital.
+func calculateV3VariableUserShare(totalBalance, nodeCapital, nodeFee, penaltyRate *big.Int) *big.Int {
+	if totalBalance.Sign() <= 0 {
+		return big.NewInt(0)
+	}
+	if nodeCapital.Cmp(minipoolTotalCapital) >= 0 {
+		return big.NewInt(0)
+	}
+	userCapital := new(big.Int).Sub(minipoolTotalCapital, nodeCapital)
+
+	var nodeShare *big.Int
+	if totalBalance.Cmp(minipoolRewardsThreshold) < 0 {
+		// Sub-8 ETH balance is treated as skimmed rewards (no penalty applied, matching v3)
+		nodeShare = calculateV3NodeRewards(nodeCapital, userCapital, nodeFee, totalBalance)
+	} else {
+		nodeShare = big.NewInt(0)
+		if totalBalance.Cmp(minipoolTotalCapital) > 0 {
+			rewards := new(big.Int).Sub(totalBalance, minipoolTotalCapital)
+			nodeShare = new(big.Int).Add(nodeCapital, calculateV3NodeRewards(nodeCapital, userCapital, nodeFee, rewards))
+		} else if totalBalance.Cmp(userCapital) > 0 {
+			nodeShare = new(big.Int).Sub(totalBalance, userCapital)
+		}
+
+		if penaltyRate.Sign() > 0 {
+			penaltyAmount := new(big.Int).Mul(nodeShare, penaltyRate)
+			penaltyAmount.Quo(penaltyAmount, minipoolCalcBase)
+			if penaltyAmount.Cmp(nodeShare) > 0 {
+				penaltyAmount.Set(nodeShare)
+			}
+			nodeShare.Sub(nodeShare, penaltyAmount)
+		}
+	}
+
+	if nodeShare.Cmp(totalBalance) >= 0 {
+		return big.NewInt(0)
+	}
+	return new(big.Int).Sub(totalBalance, nodeShare)
+}
+
+// calculateV3NodeRewards mirrors RocketMinipoolDelegate (v3) calculateNodeRewards.
+func calculateV3NodeRewards(nodeCapital, userCapital, nodeFee, rewards *big.Int) *big.Int {
+	capital := new(big.Int).Add(userCapital, nodeCapital)
+	nodePortion := new(big.Int).Mul(rewards, nodeCapital)
+	nodePortion.Quo(nodePortion, capital)
+
+	userPortion := new(big.Int).Sub(rewards, nodePortion)
+	commission := new(big.Int).Mul(userPortion, nodeFee)
+	commission.Quo(commission, minipoolCalcBase)
+
+	return new(big.Int).Add(nodePortion, commission)
 }
 
 // Calculate the total ETH balance and the rETH rate
