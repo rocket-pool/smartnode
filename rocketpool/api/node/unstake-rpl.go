@@ -65,19 +65,6 @@ func canNodeUnstakeRpl(c *cli.Command, amountWei units.Wei) (*api.CanNodeUnstake
 		return err
 	})
 
-	// Get gas estimate
-	wg.Go(func() error {
-		opts, err := w.GetNodeAccountTransactor()
-		if err != nil {
-			return err
-		}
-		gasLimits, err := node.EstimateUnstakeGas(rp, amountWei, opts)
-		if err == nil {
-			response.GasLimits = gasLimits
-		}
-		return err
-	})
-
 	// Wait for data
 	if err := wg.Wait(); err != nil {
 		return nil, err
@@ -89,6 +76,20 @@ func canNodeUnstakeRpl(c *cli.Command, amountWei units.Wei) (*api.CanNodeUnstake
 
 	// Update & return response
 	response.CanUnstake = !response.InsufficientBalance && !response.HasDifferentRPLWithdrawalAddress
+	if !response.CanUnstake {
+		return &response, nil
+	}
+
+	// Get gas estimate (it reverts when the checks above fail, which would hide their reasons)
+	opts, err := w.GetNodeAccountTransactor()
+	if err != nil {
+		return nil, err
+	}
+	gasLimits, err := node.EstimateUnstakeGas(rp, amountWei, opts)
+	if err != nil {
+		return nil, err
+	}
+	response.GasLimits = gasLimits
 	return &response, nil
 
 }
