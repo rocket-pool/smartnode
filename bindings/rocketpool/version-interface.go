@@ -3,6 +3,7 @@ package rocketpool
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -27,17 +28,31 @@ const (
 	]`
 )
 
-var versionAbi *abi.ABI
+// The parsed version interface ABI, shared by all callers. It is parsed once:
+// the network state loader creates version contracts from several goroutines.
+var (
+	versionAbiOnce sync.Once
+	versionAbi     *abi.ABI
+	versionAbiErr  error
+)
+
+func getVersionAbi() (*abi.ABI, error) {
+	versionAbiOnce.Do(func() {
+		abiParsed, err := abi.JSON(strings.NewReader(rocketVersionInterfaceAbiString))
+		if err != nil {
+			versionAbiErr = fmt.Errorf("error parsing version interface JSON: %w", err)
+			return
+		}
+		versionAbi = &abiParsed
+	})
+	return versionAbi, versionAbiErr
+}
 
 // Get the version of the given contract
 func GetContractVersion(rp *RocketPool, contractAddress common.Address, opts *bind.CallOpts) (uint8, error) {
-	if versionAbi == nil {
-		// Parse ABI using the hardcoded string until the contract is deployed
-		abiParsed, err := abi.JSON(strings.NewReader(rocketVersionInterfaceAbiString))
-		if err != nil {
-			return 0, fmt.Errorf("error parsing version interface JSON: %w", err)
-		}
-		versionAbi = &abiParsed
+	versionAbi, err := getVersionAbi()
+	if err != nil {
+		return 0, err
 	}
 
 	// Create contract
@@ -59,13 +74,9 @@ func GetContractVersion(rp *RocketPool, contractAddress common.Address, opts *bi
 
 // Get the rocketVersion contract binding at the given address
 func GetRocketVersionContractForAddress(rp *RocketPool, address common.Address) (*Contract, error) {
-	if versionAbi == nil {
-		// Parse ABI using the hardcoded string until the contract is deployed
-		abiParsed, err := abi.JSON(strings.NewReader(rocketVersionInterfaceAbiString))
-		if err != nil {
-			return nil, fmt.Errorf("error parsing version interface JSON: %w", err)
-		}
-		versionAbi = &abiParsed
+	versionAbi, err := getVersionAbi()
+	if err != nil {
+		return nil, err
 	}
 
 	return &Contract{
