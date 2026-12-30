@@ -493,6 +493,10 @@ func (cfg *SmartnodeConfig) GetValidatorKeychainPathInCLI() string {
 	return filepath.Join(cfg.DataPath.Value.(string), "validators")
 }
 
+func (cfg *SmartnodeConfig) GetCustomKeyPathInCLI() string {
+	return filepath.Join(cfg.DataPath.Value.(string), "custom-keys")
+}
+
 func (cfg *SmartnodeConfig) GetWatchtowerStatePath() string {
 	if cfg.parent.IsNativeMode {
 		return filepath.Join(cfg.DataPath.Value.(string), WatchtowerFolder, "state.yml")
