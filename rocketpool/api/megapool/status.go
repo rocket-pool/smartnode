@@ -238,8 +238,8 @@ func getValidatorMapAndBalances(c *cli.Command) (*api.MegapoolValidatorMapAndRew
 	totalBeaconBalanceWei := units.NewGwei(totalBeaconBalance).ToWei()
 	totalEffectiveBeaconBalanceWei := units.NewGwei(totalEffectiveBeaconBalance).ToWei()
 
-	// Get the node share of CL rewards
-	nodeShareOfCLBalance := units.Wei{}
+	// Get the node share of the CL balance: the node bond plus its share of any skimmable rewards
+	nodeShareOfCLBalance := status.Megapool.NodeBond
 	if totalBeaconBalanceWei.Cmp(totalEffectiveBeaconBalanceWei) > 0 {
 		toBeSkimmed := totalBeaconBalanceWei.Sub(totalEffectiveBeaconBalanceWei)
 		rewards, err := calculateRewards(c, toBeSkimmed)
@@ -247,7 +247,6 @@ func getValidatorMapAndBalances(c *cli.Command) (*api.MegapoolValidatorMapAndRew
 			return &response, fmt.Errorf("Error calculating the rewards split for amount %s: %w", toBeSkimmed.String(), err)
 		}
 		nodeShareOfCLBalance = nodeShareOfCLBalance.Add(rewards.RewardSplit.NodeRewards)
-		nodeShareOfCLBalance = nodeShareOfCLBalance.Add(status.Megapool.NodeBond)
 	}
 	response.TotalBeaconBalance = totalBeaconBalanceWei
 	response.NodeShareOfCLBalance = nodeShareOfCLBalance
