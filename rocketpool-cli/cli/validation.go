@@ -178,24 +178,13 @@ func ValidatePercentage(name, value string) (units.Ratio, error) {
 
 // Validate a token type
 func ValidateTokenType(name, value string) (string, error) {
-	// Check if this is a token address
-	// This was taken from the Ethereum library: https://github.com/ethereum/go-ethereum/blob/master/common/types.go
+	// Check if this is a token address. It must be a full 20-byte address:
+	// accepting shorter or longer hex would let common.HexToAddress silently
+	// pad or truncate it into a different token contract.
 	if strings.HasPrefix(value, "0x") {
-		// Remove the 0x prefix
-		val := value[2:]
-
-		// Zero pad if it's an odd number of chars
-		if len(val)%2 == 1 {
-			val = "0" + val
+		if !common.IsHexAddress(value) {
+			return "", fmt.Errorf("Invalid %s '%s' - token address must be 0x followed by 40 hex characters", name, value)
 		}
-
-		// Attempt parsing
-		_, err := hex.DecodeString(val)
-		if err != nil {
-			return "", fmt.Errorf("Invalid %s '%s' - could not parse address: %w", name, value, err)
-		}
-
-		// If it passes, return the original value
 		return value, nil
 	}
 
