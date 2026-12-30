@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -436,8 +437,11 @@ func canSendHandler(ctx snroute.Context) {
 		response.WriteErrorResponse(ctx.Writer, err)
 		return
 	}
-	token := ctx.Request.URL.Query().Get("token")
-	to := common.HexToAddress(ctx.Request.URL.Query().Get("to"))
+	token, to, err := parseSendParams(ctx.Request)
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	resp, err := canNodeSend(ctx.Command(), amount, token, to)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
@@ -448,8 +452,11 @@ func sendHandler(ctx snroute.WriteContext) {
 		response.WriteErrorResponse(ctx.Writer, err)
 		return
 	}
-	token := ctx.Request.FormValue("token")
-	to := common.HexToAddress(ctx.Request.FormValue("to"))
+	token, to, err := parseSendParams(ctx.Request)
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	opts, err := ctx.Transactor()
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)
@@ -460,8 +467,11 @@ func sendHandler(ctx snroute.WriteContext) {
 }
 
 func sendAllHandler(ctx snroute.WriteContext) {
-	token := ctx.Request.FormValue("token")
-	to := common.HexToAddress(ctx.Request.FormValue("to"))
+	token, to, err := parseSendParams(ctx.Request)
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	opts, err := ctx.Transactor()
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)
@@ -469,4 +479,23 @@ func sendAllHandler(ctx snroute.WriteContext) {
 	}
 	resp, err := nodeSendAllTokens(ctx.Command(), token, to, opts)
 	response.WriteResponse(ctx.Writer, resp, err)
+}
+
+// Read the token and recipient of a send. common.HexToAddress never fails: it
+// pads or truncates malformed hex into some other address and turns a missing
+// value into the zero address, so a bad request would send funds there.
+func parseSendParams(r *http.Request) (string, common.Address, error) {
+	token := r.FormValue("token")
+	if strings.HasPrefix(token, "0x") && !common.IsHexAddress(token) {
+		return "", common.Address{}, fmt.Errorf("invalid token address '%s': must be 0x followed by 40 hex characters", token)
+	}
+	rawTo := r.FormValue("to")
+	if !common.IsHexAddress(rawTo) {
+		return "", common.Address{}, fmt.Errorf("invalid recipient address '%s'", rawTo)
+	}
+	to := common.HexToAddress(rawTo)
+	if to == (common.Address{}) {
+		return "", common.Address{}, fmt.Errorf("sending to the zero address is prohibited for safety")
+	}
+	return token, to, nil
 }
