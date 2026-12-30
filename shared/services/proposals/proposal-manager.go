@@ -2,6 +2,7 @@ package proposals
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -15,6 +16,16 @@ import (
 	"github.com/rocket-pool/smartnode/shared/units"
 )
 
+const (
+	maxCachedBlocks    = 4
+	maxCachedNodeTrees = 16
+)
+
+type nodeTreeCacheKey struct {
+	blockNumber uint32
+	nodeIndex   uint64
+}
+
 type ProposalManager struct {
 	viSnapshotMgr  *VotingInfoSnapshotManager
 	networkTreeMgr *NetworkTreeManager
@@ -26,6 +37,13 @@ type ProposalManager struct {
 	cfg       *config.RocketPoolConfig
 	rp        *rocketpool.RocketPool
 	bc        beacon.Client
+
+	cacheMu          sync.Mutex
+	snapshotCache    map[uint32]*VotingInfoSnapshot
+	networkTreeCache map[uint32]*NetworkVotingTree
+	nodeTreeCache    map[nodeTreeCacheKey]*NodeVotingTree
+	depthPerRound    uint64
+	hasDepthPerRound bool
 }
 
 func NewProposalManager(log *log.ColorLogger, cfg *config.RocketPoolConfig, rp *rocketpool.RocketPool, bc beacon.Client) (*ProposalManager, error) {
@@ -53,11 +71,14 @@ func NewProposalManager(log *log.ColorLogger, cfg *config.RocketPoolConfig, rp *
 		nodeTreeMgr:    nodeMgr,
 		stateMgr:       stateMgr,
 
-		log:       log,
-		logPrefix: logPrefix,
-		cfg:       cfg,
-		rp:        rp,
-		bc:        bc,
+		log:              log,
+		logPrefix:        logPrefix,
+		cfg:              cfg,
+		rp:               rp,
+		bc:               bc,
+		snapshotCache:    make(map[uint32]*VotingInfoSnapshot),
+		networkTreeCache: make(map[uint32]*NetworkVotingTree),
+		nodeTreeCache:    make(map[nodeTreeCacheKey]*NodeVotingTree),
 	}, nil
 }
 
@@ -99,10 +120,15 @@ func (m *ProposalManager) GetPollardForProposal(blockNumber uint32) ([]*types.Vo
 }
 
 func (m *ProposalManager) GetVotingInfoSnapshot(blockNumber uint32) (*VotingInfoSnapshot, error) {
+	if cached := m.getCachedSnapshot(blockNumber); cached != nil {
+		return cached, nil
+	}
+
 	snapshot, err := m.viSnapshotMgr.LoadFromDisk(blockNumber)
 	if err != nil {
 		m.logMessage("Loading voting info snapshot for block %d failed: %s; regenerating snapshot.", blockNumber, err.Error())
 	} else if snapshot != nil {
+		m.cacheSnapshot(blockNumber, snapshot)
 		return snapshot, nil
 	}
 
@@ -116,15 +142,21 @@ func (m *ProposalManager) GetVotingInfoSnapshot(blockNumber uint32) (*VotingInfo
 	if err != nil {
 		return nil, fmt.Errorf("error saving voting info snapshot for block %d: %w", blockNumber, err)
 	}
+	m.cacheSnapshot(blockNumber, snapshot)
 	return snapshot, nil
 }
 
 func (m *ProposalManager) GetNetworkTree(blockNumber uint32, snapshot *VotingInfoSnapshot) (*NetworkVotingTree, error) {
+	if cached := m.getCachedNetworkTree(blockNumber); cached != nil {
+		return cached, nil
+	}
+
 	// Try to load the network tree from disk
 	tree, err := m.networkTreeMgr.LoadFromDisk(blockNumber)
 	if err != nil {
 		m.logMessage("Loading network tree for block %d failed: %s; regenerating tree.", blockNumber, err.Error())
 	} else if tree != nil {
+		m.cacheNetworkTree(blockNumber, tree)
 		return tree, nil
 	}
 
@@ -138,7 +170,7 @@ func (m *ProposalManager) GetNetworkTree(blockNumber uint32, snapshot *VotingInf
 	}
 
 	// Get the depth per round
-	depthPerRound, err := protocol.GetDepthPerRound(m.rp, nil)
+	depthPerRound, err := m.getDepthPerRound()
 	if err != nil {
 		return nil, err
 	}
@@ -149,15 +181,21 @@ func (m *ProposalManager) GetNetworkTree(blockNumber uint32, snapshot *VotingInf
 	if err != nil {
 		return nil, fmt.Errorf("error saving tree for block %d: %w", blockNumber, err)
 	}
+	m.cacheNetworkTree(blockNumber, tree)
 	return tree, nil
 }
 
 func (m *ProposalManager) GetNodeTree(blockNumber uint32, nodeIndex uint64, snapshot *VotingInfoSnapshot) (*NodeVotingTree, error) {
+	if cached := m.getCachedNodeTree(blockNumber, nodeIndex); cached != nil {
+		return cached, nil
+	}
+
 	// Try to load the node tree from disk
 	tree, err := m.nodeTreeMgr.LoadFromDisk(blockNumber, nodeIndex)
 	if err != nil {
 		m.logMessage("Loading node tree for block %d, node index %d failed: %s; regenerating tree.", blockNumber, nodeIndex, err.Error())
 	} else if tree != nil {
+		m.cacheNodeTree(blockNumber, nodeIndex, tree)
 		return tree, nil
 	}
 
@@ -171,7 +209,7 @@ func (m *ProposalManager) GetNodeTree(blockNumber uint32, nodeIndex uint64, snap
 	}
 
 	// Get the depth per round
-	depthPerRound, err := protocol.GetDepthPerRound(m.rp, nil)
+	depthPerRound, err := m.getDepthPerRound()
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +221,109 @@ func (m *ProposalManager) GetNodeTree(blockNumber uint32, nodeIndex uint64, snap
 	if err != nil {
 		return nil, fmt.Errorf("error saving tree for block %d, node index %d: %w", blockNumber, nodeIndex, err)
 	}
+	m.cacheNodeTree(blockNumber, nodeIndex, tree)
 	return tree, nil
+}
+
+// getNodeTreeInMemory returns the node tree for challenge defense without
+// reading from or writing compressed tree files to disk. Under challenge spam
+// targeting many distinct node trees, writing each tree with best-effort zstd
+// compression and re-sorting the checksum table is both slow and a disk DoS.
+func (m *ProposalManager) getNodeTreeInMemory(blockNumber uint32, nodeIndex uint64, snapshot *VotingInfoSnapshot) (*NodeVotingTree, error) {
+	if cached := m.getCachedNodeTree(blockNumber, nodeIndex); cached != nil {
+		return cached, nil
+	}
+	if snapshot == nil {
+		var err error
+		snapshot, err = m.GetVotingInfoSnapshot(blockNumber)
+		if err != nil {
+			return nil, err
+		}
+	}
+	depthPerRound, err := m.getDepthPerRound()
+	if err != nil {
+		return nil, err
+	}
+	treeIndex := getTreeNodeIndexFromRPNodeIndex(snapshot, nodeIndex)
+	tree := m.nodeTreeMgr.CreateNodeVotingTree(snapshot, nodeIndex, treeIndex, depthPerRound)
+	m.cacheNodeTree(blockNumber, nodeIndex, tree)
+	return tree, nil
+}
+
+func (m *ProposalManager) getDepthPerRound() (uint64, error) {
+	m.cacheMu.Lock()
+	if m.hasDepthPerRound {
+		d := m.depthPerRound
+		m.cacheMu.Unlock()
+		return d, nil
+	}
+	m.cacheMu.Unlock()
+
+	depthPerRound, err := protocol.GetDepthPerRound(m.rp, nil)
+	if err != nil {
+		return 0, err
+	}
+
+	m.cacheMu.Lock()
+	m.depthPerRound = depthPerRound
+	m.hasDepthPerRound = true
+	m.cacheMu.Unlock()
+	return depthPerRound, nil
+}
+
+func (m *ProposalManager) getCachedSnapshot(blockNumber uint32) *VotingInfoSnapshot {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	return m.snapshotCache[blockNumber]
+}
+
+func (m *ProposalManager) cacheSnapshot(blockNumber uint32, snapshot *VotingInfoSnapshot) {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	if m.snapshotCache == nil {
+		m.snapshotCache = make(map[uint32]*VotingInfoSnapshot)
+	}
+	if _, exists := m.snapshotCache[blockNumber]; !exists && len(m.snapshotCache) >= maxCachedBlocks {
+		clear(m.snapshotCache)
+	}
+	m.snapshotCache[blockNumber] = snapshot
+}
+
+func (m *ProposalManager) getCachedNetworkTree(blockNumber uint32) *NetworkVotingTree {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	return m.networkTreeCache[blockNumber]
+}
+
+func (m *ProposalManager) cacheNetworkTree(blockNumber uint32, tree *NetworkVotingTree) {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	if m.networkTreeCache == nil {
+		m.networkTreeCache = make(map[uint32]*NetworkVotingTree)
+	}
+	if _, exists := m.networkTreeCache[blockNumber]; !exists && len(m.networkTreeCache) >= maxCachedBlocks {
+		clear(m.networkTreeCache)
+	}
+	m.networkTreeCache[blockNumber] = tree
+}
+
+func (m *ProposalManager) getCachedNodeTree(blockNumber uint32, nodeIndex uint64) *NodeVotingTree {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	return m.nodeTreeCache[nodeTreeCacheKey{blockNumber: blockNumber, nodeIndex: nodeIndex}]
+}
+
+func (m *ProposalManager) cacheNodeTree(blockNumber uint32, nodeIndex uint64, tree *NodeVotingTree) {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	if m.nodeTreeCache == nil {
+		m.nodeTreeCache = make(map[nodeTreeCacheKey]*NodeVotingTree)
+	}
+	key := nodeTreeCacheKey{blockNumber: blockNumber, nodeIndex: nodeIndex}
+	if _, exists := m.nodeTreeCache[key]; !exists && len(m.nodeTreeCache) >= maxCachedNodeTrees {
+		clear(m.nodeTreeCache)
+	}
+	m.nodeTreeCache[key] = tree
 }
 
 // Get the artifacts required for voting on a proposal: the node's total delegated voting power, the node index, and a Merkle proof for the node's
@@ -247,8 +387,8 @@ func (m *ProposalManager) GetArtifactsForChallengeResponse(blockNumber uint32, c
 		}
 		tree = networkTree.VotingTree
 	} else {
-		// This is a node in a node tree
-		nodeTree, err := m.GetNodeTree(blockNumber, *rpNodeIndex, snapshot)
+		// This is a node in a node tree; build in memory to avoid disk/compression DoS during challenge bursts
+		nodeTree, err := m.getNodeTreeInMemory(blockNumber, *rpNodeIndex, snapshot)
 		if err != nil {
 			return types.VotingTreeNode{}, nil, err
 		}
