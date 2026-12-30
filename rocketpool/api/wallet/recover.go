@@ -332,15 +332,8 @@ func recoverPubkeys(cfg *config.RocketPoolConfig, pubkeys []types.ValidatorPubke
 	// Recover conventionally generated keys across the full search limit so
 	// subsequent derivable keys are still found even when an earlier key is missing.
 	derivedKeys := []wallet.ValidatorKey{}
-	bucketStart := uint(0)
-	for {
-		if len(pubkeyMap) == 0 || bucketStart >= searchLimit {
-			break
-		}
-		bucketEnd := bucketStart + bucketSize
-		if bucketEnd > searchLimit {
-			bucketEnd = searchLimit
-		}
+	for bucketStart := uint(0); len(pubkeyMap) > 0 && bucketStart < searchLimit; bucketStart += bucketSize {
+		bucketEnd := min(bucketStart+bucketSize, searchLimit)
 
 		// Get the keys for this bucket
 		keys, err := w.GetValidatorKeys(bucketStart, bucketEnd-bucketStart)
@@ -356,9 +349,6 @@ func recoverPubkeys(cfg *config.RocketPoolConfig, pubkeys []types.ValidatorPubke
 				activeRecovery.setKeysFound(keysTotal - len(pubkeyMap))
 			}
 		}
-
-		// Run another iteration with the next bucket
-		bucketStart = bucketEnd
 	}
 
 	result := keyRecoveryResult{
