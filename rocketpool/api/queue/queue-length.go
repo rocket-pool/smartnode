@@ -32,27 +32,32 @@ func getQueueDetails(c *cli.Command) (*api.GetQueueDetailsResponse, error) {
 
 	//
 	wg.Go(func() error {
+		var err error
 		response.ExpressLength, err = deposit.GetExpressQueueLength(rp, nil)
 		return err
 	})
 
 	//
 	wg.Go(func() error {
+		var err error
 		response.StandardLength, err = deposit.GetStandardQueueLength(rp, nil)
 		return err
 	})
 
 	wg.Go(func() error {
+		var err error
 		response.TotalLength, err = deposit.GetTotalQueueLength(rp, nil)
 		return err
 	})
 
 	wg.Go(func() error {
+		var err error
 		response.QueueIndex, err = deposit.GetQueueIndex(rp, nil)
 		return err
 	})
 
 	wg.Go(func() error {
+		var err error
 		response.ExpressRate, err = protocol.GetExpressQueueRate(rp, nil)
 		return err
 	})

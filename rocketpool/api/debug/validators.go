@@ -172,6 +172,7 @@ func getMinipoolBalanceDetails(rp *rocketpool.RocketPool, minipoolAddress common
 		return err
 	})
 	wg.Go(func() error {
+		var err error
 		nodeFee, err = mp.GetNodeFee(opts)
 		return err
 	})

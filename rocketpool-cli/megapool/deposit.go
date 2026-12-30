@@ -63,6 +63,7 @@ func nodeMegapoolDeposit(count uint64, expressTickets int64, yes bool) error {
 		return nil
 	})
 	wg.Go(func() error {
+		var err error
 		queueDetails, err = rp.GetQueueDetails()
 		if err != nil {
 			return err
@@ -72,6 +73,7 @@ func nodeMegapoolDeposit(count uint64, expressTickets int64, yes bool) error {
 
 	// Get the megapool status
 	wg.Go(func() error {
+		var err error
 		status, err = rp.MegapoolStatus(false)
 		if err != nil {
 			return err
