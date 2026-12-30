@@ -90,9 +90,17 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 			return err
 		}
 		if !canWithdraw.CanWithdraw {
+			fmt.Println("Cannot withdraw unstaked RPL:")
+			if canWithdraw.InsufficientBalance {
+				fmt.Println("The node has no unstaking RPL.")
+			}
+			if canWithdraw.UnstakingPeriodActive {
+				fmt.Println("The unstaking period has not passed.")
+			}
 			if canWithdraw.HasDifferentRPLWithdrawalAddress {
 				fmt.Println("The RPL withdrawal address has been set, and is not the node address. RPL can only be withdrawn from the RPL withdrawal address.")
 			}
+			return nil
 		}
 
 		// Assign max fees

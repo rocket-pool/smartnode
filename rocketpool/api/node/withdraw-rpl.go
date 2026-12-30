@@ -53,7 +53,7 @@ func canNodeWithdrawRpl(c *cli.Command) (*api.CanNodeWithdrawRplResponse, error)
 	var rplUnstaking units.Wei
 	var currentTime uint64
 	var rplLastUnstakedTime uint64
-	var unstakingPeriod time.Duration
+	var unstakingPeriod *big.Int
 	var isRPLWithdrawalAddressSet bool
 	var rplWithdrawalAddress common.Address
 
@@ -80,10 +80,10 @@ func canNodeWithdrawRpl(c *cli.Command) (*api.CanNodeWithdrawRplResponse, error)
 		return err
 	})
 
-	// Get withdrawal delay
+	// Get unstaking period
 	wg.Go(func() error {
 		var err error
-		unstakingPeriod, err = protocol.GetRewardsClaimIntervalTime(rp, nil)
+		unstakingPeriod, err = protocol.GetNodeUnstakingPeriod(rp, nil)
 		return err
 	})
 
@@ -121,8 +121,10 @@ func canNodeWithdrawRpl(c *cli.Command) (*api.CanNodeWithdrawRplResponse, error)
 
 	// Check data
 
-	response.InsufficientBalance = rplUnstaking.IsPositive()
-	response.UnstakingPeriodActive = ((currentTime - rplLastUnstakedTime) < uint64(unstakingPeriod.Seconds()))
+	// Mirror RocketNodeStaking._withdrawUnstakingRPL: nothing is withdrawable while
+	// block.timestamp - lastUnstakeTime <= unstakingPeriod, or when no RPL is unstaking
+	response.InsufficientBalance = !rplUnstaking.IsPositive()
+	response.UnstakingPeriodActive = ((currentTime - rplLastUnstakedTime) <= unstakingPeriod.Uint64())
 	response.HasDifferentRPLWithdrawalAddress = (isRPLWithdrawalAddressSet && nodeAccount.Address != rplWithdrawalAddress)
 
 	// Update & return response
