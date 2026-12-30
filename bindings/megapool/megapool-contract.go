@@ -149,23 +149,28 @@ const (
 )
 
 // The decoded ABI for megapools
-var megapoolV1Abi *abi.ABI
+var (
+	megapoolV1AbiOnce sync.Once
+	megapoolV1Abi     *abi.ABI
+	megapoolV1AbiErr  error
+)
+
+func getMegapoolV1Abi() (*abi.ABI, error) {
+	megapoolV1AbiOnce.Do(func() {
+		megapoolV1Abi, megapoolV1AbiErr = rocketpool.DecodeAbi(megapoolV1EncodedAbi)
+	})
+	return megapoolV1Abi, megapoolV1AbiErr
+}
 
 // Create new megapool contract
 func NewMegaPoolV1(rp *rocketpool.RocketPool, address common.Address, opts *bind.CallOpts) (Megapool, error) {
-
-	var contract *rocketpool.Contract
-	var err error
-	if megapoolV1Abi == nil {
-		// Get contract
-		contract, err = createMegapoolContractFromEncodedAbi(rp, address, megapoolV1EncodedAbi)
-	} else {
-		contract, err = createMegapoolContractFromAbi(rp, address, megapoolV1Abi)
+	decodedAbi, err := getMegapoolV1Abi()
+	if err != nil {
+		return nil, fmt.Errorf("error decoding megapool %s ABI: %w", address, err)
 	}
+	contract, err := createMegapoolContractFromAbi(rp, address, decodedAbi)
 	if err != nil {
 		return nil, err
-	} else if megapoolV1Abi == nil {
-		megapoolV1Abi = contract.ABI
 	}
 
 	// Create and return
@@ -697,23 +702,6 @@ func (mp *megapoolV1) StakeWithoutProof(validatorId uint32, opts *bind.TransactO
 
 // Create a megapool contract directly from its ABI
 func createMegapoolContractFromAbi(rp *rocketpool.RocketPool, address common.Address, abi *abi.ABI) (*rocketpool.Contract, error) {
-	// Create and return
-	return &rocketpool.Contract{
-		Contract: bind.NewBoundContract(address, *abi, rp.Client, rp.Client, rp.Client),
-		Address:  &address,
-		ABI:      abi,
-		Client:   rp.Client,
-	}, nil
-}
-
-// Create a megapool contract directly from its ABI, encoded in string form
-func createMegapoolContractFromEncodedAbi(rp *rocketpool.RocketPool, address common.Address, encodedAbi string) (*rocketpool.Contract, error) {
-	// Decode ABI
-	abi, err := rocketpool.DecodeAbi(encodedAbi)
-	if err != nil {
-		return nil, fmt.Errorf("error decoding megapool %s ABI: %w", address, err)
-	}
-
 	// Create and return
 	return &rocketpool.Contract{
 		Contract: bind.NewBoundContract(address, *abi, rp.Client, rp.Client, rp.Client),

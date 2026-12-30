@@ -1,6 +1,9 @@
 package megapool
 
 import (
+	"fmt"
+	"sync"
+
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
@@ -23,23 +26,28 @@ const (
 )
 
 // The decoded ABI for v2 megapools
-var megapoolV2Abi *abi.ABI
+var (
+	megapoolV2AbiOnce sync.Once
+	megapoolV2Abi     *abi.ABI
+	megapoolV2AbiErr  error
+)
+
+func getMegapoolV2Abi() (*abi.ABI, error) {
+	megapoolV2AbiOnce.Do(func() {
+		megapoolV2Abi, megapoolV2AbiErr = rocketpool.DecodeAbi(megapoolV2EncodedAbi)
+	})
+	return megapoolV2Abi, megapoolV2AbiErr
+}
 
 // Create new megapool contract
 func NewMegaPoolV2(rp *rocketpool.RocketPool, address common.Address, opts *bind.CallOpts) (MegapoolV2, error) {
-
-	var contract *rocketpool.Contract
-	var err error
-	if megapoolV2Abi == nil {
-		// Get contract
-		contract, err = createMegapoolContractFromEncodedAbi(rp, address, megapoolV2EncodedAbi)
-	} else {
-		contract, err = createMegapoolContractFromAbi(rp, address, megapoolV2Abi)
+	decodedAbi, err := getMegapoolV2Abi()
+	if err != nil {
+		return nil, fmt.Errorf("error decoding megapool %s ABI: %w", address, err)
 	}
+	contract, err := createMegapoolContractFromAbi(rp, address, decodedAbi)
 	if err != nil {
 		return nil, err
-	} else if megapoolV2Abi == nil {
-		megapoolV2Abi = contract.ABI
 	}
 
 	// Create and return
