@@ -768,6 +768,7 @@ type CanNotifyFinalBalanceResponse struct {
 	APIResponse
 	CanExit       bool            `json:"canExit"`
 	InvalidStatus bool            `json:"invalidStatus"`
+	AlreadyExited bool            `json:"alreadyExited"`
 	GasLimits     gaslimit.Limits `json:"gasLimits"`
 }
 type NotifyFinalBalanceResponse struct {
