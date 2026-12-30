@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/core/types"
@@ -47,23 +48,28 @@ type minipool_v3 struct {
 }
 
 // The decoded ABI for v3 minipools
-var minipoolV3Abi *abi.ABI
+var (
+	minipoolV3AbiOnce sync.Once
+	minipoolV3Abi     *abi.ABI
+	minipoolV3AbiErr  error
+)
+
+func getMinipoolV3Abi() (*abi.ABI, error) {
+	minipoolV3AbiOnce.Do(func() {
+		minipoolV3Abi, minipoolV3AbiErr = rocketpool.DecodeAbi(minipoolV3EncodedAbi)
+	})
+	return minipoolV3Abi, minipoolV3AbiErr
+}
 
 // Create new minipool contract
 func newMinipool_v3(rp *rocketpool.RocketPool, address common.Address, opts *bind.CallOpts) (Minipool, error) {
-
-	var contract *rocketpool.Contract
-	var err error
-	if minipoolV3Abi == nil {
-		// Get contract
-		contract, err = createMinipoolContractFromEncodedAbi(rp, address, minipoolV3EncodedAbi)
-	} else {
-		contract, err = createMinipoolContractFromAbi(rp, address, minipoolV3Abi)
+	decodedAbi, err := getMinipoolV3Abi()
+	if err != nil {
+		return nil, fmt.Errorf("error decoding minipool %s ABI: %w", address, err)
 	}
+	contract, err := createMinipoolContractFromAbi(rp, address, decodedAbi)
 	if err != nil {
 		return nil, err
-	} else if minipoolV3Abi == nil {
-		minipoolV3Abi = contract.ABI
 	}
 
 	// Create and return

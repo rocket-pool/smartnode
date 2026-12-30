@@ -50,16 +50,16 @@ func getVersionAbi() (*abi.ABI, error) {
 
 // Get the version of the given contract
 func GetContractVersion(rp *RocketPool, contractAddress common.Address, opts *bind.CallOpts) (uint8, error) {
-	versionAbi, err := getVersionAbi()
+	parsedAbi, err := getVersionAbi()
 	if err != nil {
 		return 0, err
 	}
 
 	// Create contract
 	contract := &Contract{
-		Contract: bind.NewBoundContract(contractAddress, *versionAbi, rp.Client, rp.Client, rp.Client),
+		Contract: bind.NewBoundContract(contractAddress, *parsedAbi, rp.Client, rp.Client, rp.Client),
 		Address:  &contractAddress,
-		ABI:      versionAbi,
+		ABI:      parsedAbi,
 		Client:   rp.Client,
 	}
 
@@ -74,15 +74,15 @@ func GetContractVersion(rp *RocketPool, contractAddress common.Address, opts *bi
 
 // Get the rocketVersion contract binding at the given address
 func GetRocketVersionContractForAddress(rp *RocketPool, address common.Address) (*Contract, error) {
-	versionAbi, err := getVersionAbi()
+	parsedAbi, err := getVersionAbi()
 	if err != nil {
 		return nil, err
 	}
 
 	return &Contract{
-		Contract: bind.NewBoundContract(address, *versionAbi, rp.Client, rp.Client, rp.Client),
+		Contract: bind.NewBoundContract(address, *parsedAbi, rp.Client, rp.Client, rp.Client),
 		Address:  &address,
-		ABI:      versionAbi,
+		ABI:      parsedAbi,
 		Client:   rp.Client,
 	}, nil
 }
