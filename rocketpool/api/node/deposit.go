@@ -91,6 +91,7 @@ func canNodeDeposits(c *cli.Command, count uint64, amountWei units.Wei, minNodeF
 	var status api.MegapoolDetails
 	// Check credit balance
 	wg1.Go(func() error {
+		var err error
 		creditBalanceWei, err = node.GetNodeCreditAndBalance(rp, nodeAccount.Address, nil)
 		if err == nil {
 			response.CreditBalance = creditBalanceWei
@@ -119,6 +120,7 @@ func canNodeDeposits(c *cli.Command, count uint64, amountWei units.Wei, minNodeF
 	})
 
 	wg1.Go(func() error {
+		var err error
 		status, err = services.GetNodeMegapoolDetails(rp, bc, nodeAccount.Address, nil, false)
 		if err != nil {
 			return err
