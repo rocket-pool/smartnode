@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/shopspring/decimal"
 
 	rptypes "github.com/rocket-pool/smartnode/bindings/types"
@@ -321,6 +322,17 @@ func parseNodeWei(r *http.Request, name string) (units.Wei, error) {
 }
 
 // Parse an exact decimal value
+// Read a required, nonzero address param. common.HexToAddress never fails: it
+// pads or truncates malformed hex into some other address and turns a missing
+// value into the zero address.
+func parseNodeAddress(r *http.Request, name string) (common.Address, error) {
+	raw := r.FormValue(name)
+	if !common.IsHexAddress(raw) || common.HexToAddress(raw) == (common.Address{}) {
+		return common.Address{}, fmt.Errorf("invalid %s '%s': a nonzero address is required", name, raw)
+	}
+	return common.HexToAddress(raw), nil
+}
+
 func parseNodeDecimal(r *http.Request, name string) (decimal.Decimal, error) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {

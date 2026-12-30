@@ -35,7 +35,7 @@ func getBondRequirement(c *cli.Command, numValidators uint64) (*api.GetBondRequi
 func getBondRequirementHandler(ctx snroute.Context) {
 	numValidators, err := strconv.ParseUint(ctx.Request.URL.Query().Get("numValidators"), 10, 64)
 	if err != nil {
-		response.WriteErrorResponse(ctx.Writer, fmt.Errorf("invalid numValidators: %ctx.Writer", err))
+		response.WriteErrorResponse(ctx.Writer, fmt.Errorf("invalid numValidators: %w", err))
 		return
 	}
 	resp, err := getBondRequirement(ctx.Command(), numValidators)
