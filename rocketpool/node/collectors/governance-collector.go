@@ -70,7 +70,6 @@ func (collector *GovernanceCollector) Collect(channel chan<- prometheus.Metric) 
 
 	// Sync
 	var wg errgroup.Group
-	var err error
 	var onchainProposals []protocol.ProtocolDaoProposalDetails
 	onchainPending := float64(0)
 	onchainPhase1 := float64(0)
@@ -79,6 +78,7 @@ func (collector *GovernanceCollector) Collect(channel chan<- prometheus.Metric) 
 
 	// Get onchain proposals
 	wg.Go(func() error {
+		var err error
 		onchainProposals, err = protocol.GetProposals(collector.rp, nil)
 		if err != nil {
 			return fmt.Errorf("error fetching onchain proposals: %w", err)
@@ -95,7 +95,7 @@ func (collector *GovernanceCollector) Collect(channel chan<- prometheus.Metric) 
 				onchainClosed++
 			}
 		}
-		return err
+		return nil
 	})
 
 	// Wait for data
