@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -65,6 +66,9 @@ func GetAllMegapoolValidators(rp *rocketpool.RocketPool, contracts *NetworkContr
 	if contracts.RocketMegapoolManager == nil {
 		return nil, fmt.Errorf("RocketMegapoolManager contract is nil")
 	}
+	if contracts.RocketStorage == nil {
+		return nil, fmt.Errorf("RocketStorage contract is nil")
+	}
 
 	// Capture values from contracts before launching goroutines
 	multicallerAddress := contracts.Multicaller.ContractAddress
@@ -125,19 +129,41 @@ func GetAllMegapoolValidators(rp *rocketpool.RocketPool, contracts *NetworkContr
 	return validators, nil
 }
 
+var validatorIdMask = big.NewInt(math.MaxUint32)
+
+func megapoolValidatorSetKey(index int) common.Hash {
+	return crypto.Keccak256Hash([]byte("megapool.validator.set"), common.LeftPadBytes(big.NewInt(int64(index)).Bytes(), 32))
+}
+
+func decodeMegapoolValidatorSetEntry(entry *big.Int) (common.Address, uint32, error) {
+	if entry == nil || entry.Sign() <= 0 || entry.BitLen() > 256 {
+		return common.Address{}, 0, fmt.Errorf("invalid megapool validator set entry: %v", entry)
+	}
+	// The entry is (uint160(megapool) << 96) | validatorId
+	megapoolAddress := common.BigToAddress(new(big.Int).Rsh(entry, 96))
+	if megapoolAddress == (common.Address{}) {
+		return common.Address{}, 0, fmt.Errorf("megapool validator set entry has zero megapool address: %v", entry)
+	}
+	validatorId := uint32(new(big.Int).And(entry, validatorIdMask).Uint64())
+	return megapoolAddress, validatorId, nil
+}
+
 // Get the megapool validators with global indices [start, end) from their megapools instead of the manager.
 // The manager's getValidatorInfo reads the megapool with a static call. A megapool pinned to an expired
 // delegate upgrades itself on every call, which can't happen inside a static call, so the manager's call fails
-// (and uses up the gas of the whole multicall) for all of that megapool's validators. A direct call to the
-// megapool still works. The megapool address and validator ID come from the manager's validator set entry.
+// (and burns almost all remaining gas in the multicall) for all of that megapool's validators. A direct call to
+// the megapool still works. The megapool address and validator ID come from the manager's validator set entry.
 func getMegapoolValidatorsFromMegapools(rp *rocketpool.RocketPool, multicallerAddress common.Address, storageContract *rocketpool.Contract, start int, end int, validators []megapool.MegapoolValidatorInfo, opts *bind.CallOpts) error {
+	if storageContract == nil {
+		return fmt.Errorf("RocketStorage contract is nil")
+	}
 	mc, err := multicall.NewMultiCaller(rp.Client, multicallerAddress)
 	if err != nil {
 		return err
 	}
 	entries := make([]*big.Int, end-start)
 	for index := start; index < end; index++ {
-		key := crypto.Keccak256Hash([]byte("megapool.validator.set"), common.LeftPadBytes(big.NewInt(int64(index)).Bytes(), 32))
+		key := megapoolValidatorSetKey(index)
 		err = mc.AddCall(storageContract, &entries[index-start], "getUint", [32]byte(key))
 		if err != nil {
 			return fmt.Errorf("error adding validator set entry call for global index %d: %w", index, err)
@@ -155,12 +181,10 @@ func getMegapoolValidatorsFromMegapools(rp *rocketpool.RocketPool, multicallerAd
 	megapoolContracts := make(map[common.Address]*rocketpool.Contract)
 	var dummy *big.Int
 	for index := start; index < end; index++ {
-		entry := entries[index-start]
-		if entry == nil || entry.Sign() == 0 {
-			return fmt.Errorf("megapool validator set entry for global index %d is empty", index)
+		megapoolAddress, validatorId, err := decodeMegapoolValidatorSetEntry(entries[index-start])
+		if err != nil {
+			return fmt.Errorf("megapool validator set entry for global index %d: %w", index, err)
 		}
-		// The entry is (uint160(megapool) << 96) | validatorId
-		megapoolAddress := common.BigToAddress(new(big.Int).Rsh(entry, 96))
 		contract, exists := megapoolContracts[megapoolAddress]
 		if !exists {
 			mp, err := megapool.NewMegaPoolV1(rp, megapoolAddress, opts)
@@ -171,8 +195,8 @@ func getMegapoolValidatorsFromMegapools(rp *rocketpool.RocketPool, multicallerAd
 			megapoolContracts[megapoolAddress] = contract
 		}
 		validators[index].MegapoolAddress = megapoolAddress
-		validators[index].ValidatorId = uint32(entry.Uint64())
-		err = mc.AddCall(contract, &dummy, "getValidatorInfoAndPubkey", validators[index].ValidatorId)
+		validators[index].ValidatorId = validatorId
+		err = mc.AddCall(contract, &dummy, "getValidatorInfoAndPubkey", validatorId)
 		if err != nil {
 			return fmt.Errorf("error adding validator info call for global index %d: %w", index, err)
 		}
