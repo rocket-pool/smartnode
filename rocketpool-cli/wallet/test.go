@@ -120,18 +120,18 @@ func testRecovery(mnemonic, addressFlag string, skipValidatorKeyRecovery bool, d
 		}
 
 		// Log & return
-		fmt.Println("The node wallet was successfully found - recovery is possible.")
+		if !skipValidatorKeyRecovery && len(response.MissingValidatorKeys) > 0 {
+			color.YellowPrintln("The node wallet was found, but not all validator keys could be recovered.")
+		} else {
+			fmt.Println("The node wallet was successfully found - recovery is possible.")
+		}
 		fmt.Printf("Derivation path: %s\n", response.DerivationPath)
 		fmt.Printf("Wallet index:    %d\n", response.Index)
 		fmt.Printf("Node account:    %s\n", response.AccountAddress.Hex())
 		if !skipValidatorKeyRecovery {
-			if len(response.ValidatorKeys) > 0 {
-				fmt.Println("Validator keys:")
-				for _, key := range response.ValidatorKeys {
-					fmt.Println(key.Hex())
-				}
-			} else {
-				fmt.Println("No validator keys were found.")
+			printRecoveredValidatorKeys(cfg, response.ValidatorKeys, response.CustomValidatorKeys, response.MissingValidatorKeys, true)
+			if len(response.MissingValidatorKeys) > 0 {
+				return fmt.Errorf("%d validator key(s) could not be recovered", len(response.MissingValidatorKeys))
 			}
 		}
 
@@ -167,16 +167,16 @@ func testRecovery(mnemonic, addressFlag string, skipValidatorKeyRecovery bool, d
 		}
 
 		// Log & return
-		fmt.Println("The node wallet was successfully found - recovery is possible.")
+		if !skipValidatorKeyRecovery && len(response.MissingValidatorKeys) > 0 {
+			color.YellowPrintln("The node wallet was found, but not all validator keys could be recovered.")
+		} else {
+			fmt.Println("The node wallet was successfully found - recovery is possible.")
+		}
 		fmt.Printf("Node account: %s\n", response.AccountAddress.Hex())
 		if !skipValidatorKeyRecovery {
-			if len(response.ValidatorKeys) > 0 {
-				fmt.Println("Validator keys:")
-				for _, key := range response.ValidatorKeys {
-					fmt.Println(key.Hex())
-				}
-			} else {
-				fmt.Println("No validator keys were found.")
+			printRecoveredValidatorKeys(cfg, response.ValidatorKeys, response.CustomValidatorKeys, response.MissingValidatorKeys, true)
+			if len(response.MissingValidatorKeys) > 0 {
+				return fmt.Errorf("%d validator key(s) could not be recovered", len(response.MissingValidatorKeys))
 			}
 		}
 	}

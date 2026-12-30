@@ -9,7 +9,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/types/api"
 )
 
-func rebuildWallet(c *cli.Command) (*api.RebuildWalletResponse, error) {
+func rebuildWallet(c *cli.Command, allowPartial bool) (*api.RebuildWalletResponse, error) {
 
 	// Get services
 	if err := services.RequireNodeWallet(c); err != nil {
@@ -41,10 +41,13 @@ func rebuildWallet(c *cli.Command) (*api.RebuildWalletResponse, error) {
 	}
 
 	// Recover validator keys
-	response.ValidatorKeys, err = recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, false)
+	res, err := recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, false, allowPartial)
 	if err != nil {
 		return nil, err
 	}
+	response.ValidatorKeys = res.recovered
+	response.CustomValidatorKeys = res.custom
+	response.MissingValidatorKeys = res.missing
 
 	// Save wallet
 	if err := w.Save(); err != nil {
@@ -57,8 +60,9 @@ func rebuildWallet(c *cli.Command) (*api.RebuildWalletResponse, error) {
 }
 
 func rebuildHandler(ctx snroute.WriteContext) {
+	allowPartial := ctx.Request.FormValue("allowPartial") == "true"
 	resp, err := withRecoveryLock("wallet rebuild", func() (*api.RebuildWalletResponse, error) {
-		return rebuildWallet(ctx.Command())
+		return rebuildWallet(ctx.Command(), allowPartial)
 	})
 	response.WriteResponse(ctx.Writer, resp, err)
 }

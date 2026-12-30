@@ -75,10 +75,13 @@ func testRecoverWalletWithParams(c *cli.Command, mnemonic string, skipValidatorK
 	response.AccountAddress = nodeAccount.Address
 
 	if !skipValidatorKeyRecovery {
-		response.ValidatorKeys, err = recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, true)
+		res, err := recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, true, false)
 		if err != nil {
 			return nil, err
 		}
+		response.ValidatorKeys = res.recovered
+		response.CustomValidatorKeys = res.custom
+		response.MissingValidatorKeys = res.missing
 	}
 
 	// Return response
@@ -173,10 +176,13 @@ func testSearchAndRecoverWalletWithParams(c *cli.Command, mnemonic string, addre
 	response.AccountAddress = nodeAccount.Address
 
 	if !skipValidatorKeyRecovery {
-		response.ValidatorKeys, err = recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, true)
+		res, err := recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, true, false)
 		if err != nil {
 			return nil, err
 		}
+		response.ValidatorKeys = res.recovered
+		response.CustomValidatorKeys = res.custom
+		response.MissingValidatorKeys = res.missing
 	}
 
 	// Return response

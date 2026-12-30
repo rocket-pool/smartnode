@@ -38,7 +38,7 @@ const (
 	bucketLimit    uint = 2000
 )
 
-func recoverWalletWithParams(c *cli.Command, mnemonic string, skipValidatorKeyRecovery bool, derivationPath string, walletIndex uint) (*api.RecoverWalletResponse, error) {
+func recoverWalletWithParams(c *cli.Command, mnemonic string, skipValidatorKeyRecovery bool, allowPartial bool, derivationPath string, walletIndex uint) (*api.RecoverWalletResponse, error) {
 
 	// Get services
 	w, err := services.GetWallet(c)
@@ -94,10 +94,13 @@ func recoverWalletWithParams(c *cli.Command, mnemonic string, skipValidatorKeyRe
 	response.AccountAddress = nodeAccount.Address
 
 	if !skipValidatorKeyRecovery {
-		response.ValidatorKeys, err = recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, false)
+		res, err := recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, false, allowPartial)
 		if err != nil {
 			return nil, err
 		}
+		response.ValidatorKeys = res.recovered
+		response.CustomValidatorKeys = res.custom
+		response.MissingValidatorKeys = res.missing
 	}
 
 	// Save wallet
@@ -110,7 +113,7 @@ func recoverWalletWithParams(c *cli.Command, mnemonic string, skipValidatorKeyRe
 
 }
 
-func searchAndRecoverWalletWithParams(c *cli.Command, mnemonic string, address common.Address, skipValidatorKeyRecovery bool) (*api.SearchAndRecoverWalletResponse, error) {
+func searchAndRecoverWalletWithParams(c *cli.Command, mnemonic string, address common.Address, skipValidatorKeyRecovery bool, allowPartial bool) (*api.SearchAndRecoverWalletResponse, error) {
 
 	// Get services
 	w, err := services.GetWallet(c)
@@ -195,10 +198,13 @@ func searchAndRecoverWalletWithParams(c *cli.Command, mnemonic string, address c
 	response.AccountAddress = nodeAccount.Address
 
 	if !skipValidatorKeyRecovery {
-		response.ValidatorKeys, err = recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, false)
+		res, err := recoverNodeKeys(c, rp, bc, nodeAccount.Address, w, false, allowPartial)
 		if err != nil {
 			return nil, err
 		}
+		response.ValidatorKeys = res.recovered
+		response.CustomValidatorKeys = res.custom
+		response.MissingValidatorKeys = res.missing
 	}
 
 	// Save wallet
@@ -211,40 +217,71 @@ func searchAndRecoverWalletWithParams(c *cli.Command, mnemonic string, address c
 
 }
 
-func recoverNodeKeys(c *cli.Command, rp *rocketpool.RocketPool, bc beacon.Client, nodeAddress common.Address, w wallet.Wallet, testOnly bool) ([]types.ValidatorPubkey, error) {
+type keyRecoveryResult struct {
+	recovered []types.ValidatorPubkey
+	derived   []types.ValidatorPubkey
+	custom    []types.ValidatorPubkey
+	missing   []types.ValidatorPubkey
+}
+
+func sortPubkeys(pubkeys []types.ValidatorPubkey) {
+	sort.Slice(pubkeys, func(i, j int) bool {
+		return bytes.Compare(pubkeys[i][:], pubkeys[j][:]) < 0
+	})
+}
+
+func filterActiveValidatorPubkeys(pubkeys []types.ValidatorPubkey, statuses map[types.ValidatorPubkey]beacon.ValidatorStatus) []types.ValidatorPubkey {
+	filtered := make([]types.ValidatorPubkey, 0, len(pubkeys))
+	for _, pubkey := range pubkeys {
+		status, ok := statuses[pubkey]
+		if ok && status.Exists {
+			switch status.Status {
+			case beacon.ValidatorState_ExitedUnslashed,
+				beacon.ValidatorState_ExitedSlashed,
+				beacon.ValidatorState_WithdrawalPossible,
+				beacon.ValidatorState_WithdrawalDone:
+				continue
+			}
+		}
+		filtered = append(filtered, pubkey)
+	}
+	return filtered
+}
+
+func recoverNodeKeys(c *cli.Command, rp *rocketpool.RocketPool, bc beacon.Client, nodeAddress common.Address, w wallet.Wallet, testOnly bool, allowPartial bool) (keyRecoveryResult, error) {
 	cfg, err := services.GetConfig(c)
 	if err != nil {
-		return nil, err
+		return keyRecoveryResult{}, err
 	}
 
 	// Get node's validating pubkeys
 	pubkeys, err := minipool.GetNodeValidatingMinipoolPubkeys(rp, nodeAddress, nil)
 	if err != nil {
-		return nil, err
+		return keyRecoveryResult{}, err
 	}
 
 	// Check if the node has a megapool
 	megapoolDeployed, err := megapool.GetMegapoolDeployed(rp, nodeAddress, nil)
 	if err != nil {
-		return nil, err
+		return keyRecoveryResult{}, err
 	}
 
 	if megapoolDeployed {
 		// Get the megapool address
 		megapoolAddress, err := megapool.GetMegapoolExpectedAddress(rp, nodeAddress, nil)
 		if err != nil {
-			return nil, err
+			return keyRecoveryResult{}, err
 		}
 
 		// Load the megapool
 		mp, err := megapool.NewMegaPoolV1(rp, megapoolAddress, nil)
 		if err != nil {
-			return nil, err
+			return keyRecoveryResult{}, err
 		}
 
 		megapoolPubkeys, err := mp.GetMegapoolPubkeys(nil)
 		if err != nil {
-			return nil, err
+			return keyRecoveryResult{}, err
 		}
 
 		pubkeys = append(pubkeys, megapoolPubkeys...)
@@ -252,40 +289,29 @@ func recoverNodeKeys(c *cli.Command, rp *rocketpool.RocketPool, bc beacon.Client
 
 	// Remove zero pubkeys
 	zeroPubkey := types.ValidatorPubkey{}
-	filteredPubkeys := []types.ValidatorPubkey{}
+	nonZeroPubkeys := make([]types.ValidatorPubkey, 0, len(pubkeys))
 	for _, pubkey := range pubkeys {
 		if !bytes.Equal(pubkey[:], zeroPubkey[:]) {
-			filteredPubkeys = append(filteredPubkeys, pubkey)
+			nonZeroPubkeys = append(nonZeroPubkeys, pubkey)
 		}
 	}
-	pubkeys = filteredPubkeys
+	pubkeys = nonZeroPubkeys
 
-	// Get validator statuses by pubkeys
-	statuses, err := bc.GetValidatorStatuses(pubkeys, nil)
-	if err != nil {
-		return nil, fmt.Errorf("error getting validator statuses: %w", err)
-	}
-
-	// Filter out inactive validators
-	filteredPubkeys = []types.ValidatorPubkey{}
-	for _, pubkey := range pubkeys {
-		if statuses[pubkey].Status == beacon.ValidatorState_ActiveOngoing ||
-			statuses[pubkey].Status == beacon.ValidatorState_ActiveExiting ||
-			statuses[pubkey].Status == beacon.ValidatorState_PendingInitialized ||
-			statuses[pubkey].Status == beacon.ValidatorState_PendingQueued {
-			filteredPubkeys = append(filteredPubkeys, pubkey)
+	// Filter out exited and withdrawn validators while keeping active, pending,
+	// slashed-active, and not-yet-on-beacon-chain (e.g. prelaunch/prestake) keys.
+	if len(pubkeys) > 0 {
+		statuses, err := bc.GetValidatorStatuses(pubkeys, nil)
+		if err != nil {
+			return keyRecoveryResult{}, fmt.Errorf("error getting validator statuses: %w", err)
 		}
+		pubkeys = filterActiveValidatorPubkeys(pubkeys, statuses)
 	}
 
-	if err := recoverPubkeys(cfg, pubkeys, w, testOnly, bucketLimit); err != nil {
-		return nil, err
-	}
-
-	return pubkeys, nil
+	return recoverPubkeys(cfg, pubkeys, w, testOnly, allowPartial, bucketLimit)
 
 }
 
-func recoverPubkeys(cfg *config.RocketPoolConfig, pubkeys []types.ValidatorPubkey, w wallet.Wallet, testOnly bool, searchLimit uint) error {
+func recoverPubkeys(cfg *config.RocketPoolConfig, pubkeys []types.ValidatorPubkey, w wallet.Wallet, testOnly bool, allowPartial bool, searchLimit uint) (keyRecoveryResult, error) {
 	pubkeyMap := map[types.ValidatorPubkey]bool{}
 	for _, pubkey := range pubkeys {
 		pubkeyMap[pubkey] = true
@@ -295,24 +321,21 @@ func recoverPubkeys(cfg *config.RocketPoolConfig, pubkeys []types.ValidatorPubke
 	keysTotal := len(pubkeyMap)
 	activeRecovery.setKeysTotal(keysTotal)
 
-	// Nothing is written until every key has been found, so a failed key lookup
+	// Nothing is written until key discovery completes, so a failed key lookup
 	// leaves no partial set of validator keys on disk.
 	customKeys, err := checkForAndRecoverCustomMinipoolKeys(cfg, pubkeyMap)
 	if err != nil {
-		return fmt.Errorf("error checking for or recovering custom validator keys: %w", err)
+		return keyRecoveryResult{}, fmt.Errorf("error checking for or recovering custom validator keys: %w", err)
 	}
 	activeRecovery.setKeysFound(keysTotal - len(pubkeyMap))
 
-	// Recover conventionally generated keys
+	// Recover conventionally generated keys across the full search limit so
+	// subsequent derivable keys are still found even when an earlier key is missing.
 	derivedKeys := []wallet.ValidatorKey{}
 	bucketStart := uint(0)
 	for {
-		if len(pubkeyMap) == 0 {
-			// All keys recovered!
+		if len(pubkeyMap) == 0 || bucketStart >= searchLimit {
 			break
-		}
-		if bucketStart >= searchLimit {
-			return missingKeysError(pubkeyMap, cfg, testOnly, searchLimit)
 		}
 		bucketEnd := bucketStart + bucketSize
 		if bucketEnd > searchLimit {
@@ -322,7 +345,7 @@ func recoverPubkeys(cfg *config.RocketPoolConfig, pubkeys []types.ValidatorPubke
 		// Get the keys for this bucket
 		keys, err := w.GetValidatorKeys(bucketStart, bucketEnd-bucketStart)
 		if err != nil {
-			return err
+			return keyRecoveryResult{}, err
 		}
 		for _, validatorKey := range keys {
 			_, exists := pubkeyMap[validatorKey.PublicKey]
@@ -338,41 +361,81 @@ func recoverPubkeys(cfg *config.RocketPoolConfig, pubkeys []types.ValidatorPubke
 		bucketStart = bucketEnd
 	}
 
-	// Every key was found: write them all
+	result := keyRecoveryResult{
+		recovered: make([]types.ValidatorPubkey, 0, len(derivedKeys)+len(customKeys)),
+		derived:   make([]types.ValidatorPubkey, 0, len(derivedKeys)),
+		custom:    make([]types.ValidatorPubkey, 0, len(customKeys)),
+		missing:   make([]types.ValidatorPubkey, 0, len(pubkeyMap)),
+	}
+	for _, key := range derivedKeys {
+		result.derived = append(result.derived, key.PublicKey)
+		result.recovered = append(result.recovered, key.PublicKey)
+	}
+	for _, key := range customKeys {
+		result.custom = append(result.custom, key.PublicKey)
+		result.recovered = append(result.recovered, key.PublicKey)
+	}
+	for pubkey := range pubkeyMap {
+		result.missing = append(result.missing, pubkey)
+	}
+	sortPubkeys(result.derived)
+	sortPubkeys(result.custom)
+	sortPubkeys(result.recovered)
+	sortPubkeys(result.missing)
+
+	if len(result.missing) > 0 && !testOnly && !allowPartial {
+		return result, missingKeysError(result, cfg, searchLimit)
+	}
+
+	// Write all discovered keys (all keys in strict mode, or all found keys in partial mode)
 	if !testOnly {
 		for _, key := range customKeys {
 			if err := w.StoreValidatorKey(key.PrivateKey, key.DerivationPath); err != nil {
-				return fmt.Errorf("error storing private keystore for %s: %w", key.PublicKey.Hex(), err)
+				return keyRecoveryResult{}, fmt.Errorf("error storing private keystore for %s: %w", key.PublicKey.Hex(), err)
 			}
 		}
 		for _, key := range derivedKeys {
 			if err := w.SaveValidatorKey(key); err != nil {
-				return fmt.Errorf("error recovering validator keys: %w", err)
+				return keyRecoveryResult{}, fmt.Errorf("error recovering validator keys: %w", err)
 			}
 		}
 	}
 
-	return nil
+	return result, nil
 }
 
-// missingKeysError lists the validator keys that could not be recovered and
-// explains how keys that the node wallet does not derive can be provided.
-func missingKeysError(missing map[types.ValidatorPubkey]bool, cfg *config.RocketPoolConfig, testOnly bool, searchLimit uint) error {
-	pubkeys := make([]string, 0, len(missing))
-	for pubkey := range missing {
-		pubkeys = append(pubkeys, pubkey.Hex())
-	}
-	sort.Strings(pubkeys)
+// missingKeysError reports which validator keys were found vs. missing, explains
+// why externally created keys (such as solo-migrated validators) cannot be derived
+// from the node wallet mnemonic, and tells the user how to proceed.
+func missingKeysError(result keyRecoveryResult, cfg *config.RocketPoolConfig, searchLimit uint) error {
+	var b strings.Builder
 
-	header := fmt.Sprintf("%d validator key(s) were not found in the custom keys or among the first %d keys derived from the node wallet, so no validator keys were written:", len(pubkeys), searchLimit)
-	if testOnly {
-		header = fmt.Sprintf("%d validator key(s) were not found in the custom keys or among the first %d keys derived from the node wallet:", len(pubkeys), searchLimit)
+	fmt.Fprintf(&b, "%d validator key(s) were not found in the custom keys or among the first %d keys derived from the node wallet, so no validator keys were written.\n", len(result.missing), searchLimit)
+
+	if len(result.derived) > 0 {
+		fmt.Fprintf(&b, "\nDerived validator keys found (%d):\n", len(result.derived))
+		for _, pubkey := range result.derived {
+			fmt.Fprintf(&b, "  %s\n", pubkey.Hex())
+		}
+	}
+	if len(result.custom) > 0 {
+		fmt.Fprintf(&b, "\nCustom validator keys found (%d):\n", len(result.custom))
+		for _, pubkey := range result.custom {
+			fmt.Fprintf(&b, "  %s\n", pubkey.Hex())
+		}
 	}
 
-	return fmt.Errorf("%s\n%s\n"+
-		"Keys that were not created by this node wallet (for example a solo validator migrated to a minipool) cannot be recovered from its mnemonic. "+
-		"Put their keystore files in %s and run this command again; you will be prompted for their passwords.",
-		header, strings.Join(pubkeys, "\n"), cfg.Smartnode.GetCustomKeyPathInCLI())
+	fmt.Fprintf(&b, "\nMissing validator keys (%d):\n", len(result.missing))
+	for _, pubkey := range result.missing {
+		fmt.Fprintf(&b, "  %s\n", pubkey.Hex())
+	}
+
+	fmt.Fprintf(&b, "\nDid you migrate a solo validator to a minipool? Keys that were not created by this node wallet cannot be recovered from its mnemonic; you must manage them manually and keep them securely backed up.\n"+
+		"To recover all keys, put their EIP-2335 keystore files in %s and run this command again (you will be prompted for their passwords).\n"+
+		"Alternatively, re-run with --allow-partial-recover to save the keys that were found (you can re-import solo-migrated minipool keys afterwards with `rocketpool minipool import-key`).",
+		cfg.Smartnode.GetCustomKeyPathInCLI())
+
+	return errors.New(b.String())
 }
 
 // checkForAndRecoverCustomMinipoolKeys loads the custom keystores that belong to
@@ -490,10 +553,11 @@ func checkForAndRecoverCustomMinipoolKeys(cfg *config.RocketPoolConfig, pubkeyMa
 func recoverHandler(ctx snroute.WriteContext) {
 	mnemonic := ctx.Request.FormValue("mnemonic")
 	skipRecovery := ctx.Request.FormValue("skipValidatorKeyRecovery") == "true"
+	allowPartial := ctx.Request.FormValue("allowPartial") == "true"
 	derivationPath := ctx.Request.FormValue("derivationPath")
 	walletIndex, _ := strconv.ParseUint(ctx.Request.FormValue("walletIndex"), 10, 64)
 	resp, err := withRecoveryLock("wallet recover", func() (*api.RecoverWalletResponse, error) {
-		return recoverWalletWithParams(ctx.Command(), mnemonic, skipRecovery, derivationPath, uint(walletIndex))
+		return recoverWalletWithParams(ctx.Command(), mnemonic, skipRecovery, allowPartial, derivationPath, uint(walletIndex))
 	})
 	response.WriteResponse(ctx.Writer, resp, err)
 }
@@ -502,8 +566,9 @@ func searchAndRecoverHandler(ctx snroute.WriteContext) {
 	mnemonic := ctx.Request.FormValue("mnemonic")
 	address := common.HexToAddress(ctx.Request.FormValue("address"))
 	skipRecovery := ctx.Request.FormValue("skipValidatorKeyRecovery") == "true"
+	allowPartial := ctx.Request.FormValue("allowPartial") == "true"
 	resp, err := withRecoveryLock("wallet recover --address", func() (*api.SearchAndRecoverWalletResponse, error) {
-		return searchAndRecoverWalletWithParams(ctx.Command(), mnemonic, address, skipRecovery)
+		return searchAndRecoverWalletWithParams(ctx.Command(), mnemonic, address, skipRecovery, allowPartial)
 	})
 	response.WriteResponse(ctx.Writer, resp, err)
 }

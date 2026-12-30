@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
 
-func rebuildWallet(yes bool) error {
+func rebuildWallet(allowPartial bool, yes bool) error {
 
 	// Get RP client
 	rp, err := rocketpool.NewClient().WithReady()
@@ -42,11 +43,15 @@ func rebuildWallet(yes bool) error {
 	}
 
 	// Explain what this does and confirm
-	if !confirmRecoveryOperation(yes, "You are about to rebuild your validator keystores.", []string{
+	effects := []string{
 		"Re-derive the validator keys for every validator on this node from your existing node wallet",
 		"Regenerate the validator keystores for all supported Validator Clients, overwriting the current ones",
 		"Leave your node wallet and mnemonic phrase untouched",
-	}) {
+	}
+	if allowPartial {
+		effects = append(effects, "Save all validator keys that can be found even if some are missing (--allow-partial-recover was set)")
+	}
+	if !confirmRecoveryOperation(yes, "You are about to rebuild your validator keystores.", effects) {
 		return nil
 	}
 
@@ -75,22 +80,19 @@ func rebuildWallet(yes bool) error {
 
 	// Rebuild wallet
 	stopProgress := startRecoveryProgressReporter(rp)
-	response, err := rp.RebuildWallet()
+	response, err := rp.RebuildWallet(allowPartial)
 	stopProgress()
 	if err != nil {
 		return err
 	}
 
 	// Log & return
-	fmt.Println("The node wallet was successfully rebuilt.")
-	if len(response.ValidatorKeys) > 0 {
-		fmt.Println("Validator keys:")
-		for _, key := range response.ValidatorKeys {
-			fmt.Println(key.Hex())
-		}
+	if len(response.MissingValidatorKeys) > 0 {
+		color.YellowPrintln("The node wallet was partially rebuilt, but some validator keys could not be found (--allow-partial-recover).")
 	} else {
-		fmt.Println("No validator keys were found.")
+		fmt.Println("The node wallet was successfully rebuilt.")
 	}
+	printRecoveredValidatorKeys(cfg, response.ValidatorKeys, response.CustomValidatorKeys, response.MissingValidatorKeys, false)
 	return nil
 
 }
