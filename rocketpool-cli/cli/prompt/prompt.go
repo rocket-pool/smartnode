@@ -17,6 +17,10 @@ import (
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
 )
 
+// Shared by every prompt: a new scanner per prompt would drop what the previous one had already
+// buffered, such as the answers to the next prompts when they are piped in
+var scanner = bufio.NewScanner(os.Stdin)
+
 // Prompt for user input
 func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt string) string {
 
@@ -24,7 +28,6 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 	fmt.Println(initialPrompt)
 
 	// Get valid user input
-	scanner := bufio.NewScanner(os.Stdin)
 	format := regexp.MustCompile(expectedFormat)
 	for {
 		// Once stdin is exhausted or errors, every further Scan fails, so asking again would loop forever

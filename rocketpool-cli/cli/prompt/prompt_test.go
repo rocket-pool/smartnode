@@ -22,6 +22,9 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	case "confirm":
 		fmt.Printf("answer=%t\n", Confirm("Continue?"))
+	case "two-confirms":
+		first := Confirm("First?")
+		fmt.Printf("answers=%t,%t\n", first, Confirm("Second?"))
 	case "optional":
 		fmt.Printf("answer=%q\n", Prompt("Fee?", `^\d*$`, "Invalid"))
 	case "password":
@@ -47,6 +50,7 @@ func TestPromptsWhenStdinEnds(t *testing.T) {
 		{name: "only an invalid answer", helper: "confirm", input: "maybe\n", wantExit: 1, want: "Could not read an answer"},
 		{name: "answer", helper: "confirm", input: "y\n", want: "answer=true"},
 		{name: "answer without a newline", helper: "confirm", input: "y", want: "answer=true"},
+		{name: "answers for two prompts", helper: "two-confirms", input: "y\nn\n", want: "answers=true,false"},
 		{name: "optional prompt with blank line", helper: "optional", input: "\n", want: `answer=""`},
 		{name: "optional prompt with no input", helper: "optional", wantExit: 1, want: "Could not read an answer"},
 		{name: "optional prompt with invalid answer then EOF", helper: "optional", input: "maybe\n", wantExit: 1, want: "Could not read an answer"},
