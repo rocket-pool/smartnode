@@ -61,7 +61,12 @@ func canNotifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot ui
 	}
 
 	// notifyFinalBalance reverts unless the validator is exiting and not yet exited
-	if !validatorInfo.Exiting || validatorInfo.Exited {
+	if validatorInfo.Exited {
+		response.AlreadyExited = true
+		response.CanExit = false
+		return &response, nil
+	}
+	if !validatorInfo.Exiting {
 		response.InvalidStatus = true
 		response.CanExit = false
 		return &response, nil
@@ -102,7 +107,7 @@ func canNotifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot ui
 
 	// Update & return response
 	response.GasLimits = gasLimits
-	response.CanExit = !response.InvalidStatus
+	response.CanExit = true
 	return &response, nil
 
 }

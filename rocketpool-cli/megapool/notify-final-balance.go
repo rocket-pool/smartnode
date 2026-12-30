@@ -236,8 +236,11 @@ func notifyFinalBalance(targets []finalBalanceTarget, slot uint64, yes bool, noS
 		if err != nil {
 			return fmt.Errorf("could not check notify-final-balance for id %d: %w", target.id, err)
 		}
+		if response.AlreadyExited {
+			return fmt.Errorf("cannot notify the final balance of validator id %d: its final balance was already notified", target.id)
+		}
 		if response.InvalidStatus {
-			return fmt.Errorf("cannot notify the final balance of validator id %d: it is not exiting on the megapool (run notify-validator-exit first) or its final balance was already notified", target.id)
+			return fmt.Errorf("cannot notify the final balance of validator id %d: it is not exiting on the megapool (run notify-validator-exit first)", target.id)
 		}
 		if !response.CanExit {
 			return fmt.Errorf("cannot notify the final balance of validator id %d", target.id)
