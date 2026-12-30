@@ -60,6 +60,13 @@ func canNotifyFinalBalance(c *cli.Command, validatorId uint32, withdrawalSlot ui
 		return nil, err
 	}
 
+	// notifyFinalBalance reverts unless the validator is exiting and not yet exited
+	if !validatorInfo.Exiting || validatorInfo.Exited {
+		response.InvalidStatus = true
+		response.CanExit = false
+		return &response, nil
+	}
+
 	validatorStatus, err := bc.GetValidatorStatus(types.ValidatorPubkey(validatorInfo.Pubkey), nil)
 	if err != nil {
 		return nil, fmt.Errorf("Error getting validator status from beacon chain: %w", err)
