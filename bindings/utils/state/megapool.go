@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"log"
 	"math"
 	"math/big"
 
@@ -105,6 +106,7 @@ func GetAllMegapoolValidators(rp *rocketpool.RocketPool, contracts *NetworkContr
 			if err != nil {
 				// A megapool pinned to an expired delegate makes the manager's getValidatorInfo fail for its validators
 				// (see getMegapoolValidatorsFromMegapools), so read this batch from the megapools directly
+				log.Printf("megapool validator multicall failed for global indices [%d, %d), falling back to direct megapool reads: %v", i, m, err)
 				if directErr := getMegapoolValidatorsFromMegapools(rp, multicallerAddress, storageContract, i, m, validators, opts); directErr != nil {
 					return fmt.Errorf("error executing megapool validator multicall: %w (reading the batch from the megapools directly also failed: %s)", err, directErr.Error())
 				}
