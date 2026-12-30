@@ -58,10 +58,11 @@ func GetProtocolDaoProposalDetails(rp *rocketpool.RocketPool, contracts *Network
 	}
 
 	details := protocol.ProtocolDaoProposalDetails{}
-	rawDetails := protocolDaoProposalDetailsRaw{}
-	details.ID = proposalID
+	rawDetails := protocolDaoProposalDetailsRaw{
+		ID: proposalID,
+	}
 
-	err := addProposalCalls(contracts, contracts.Multicaller, &rawDetails)
+	err := addProposalCalls(contracts, contracts.Multicaller, &rawDetails, true)
 	if err != nil {
 		return details, fmt.Errorf("error adding proposal calls: %w", err)
 	}
@@ -71,12 +72,16 @@ func GetProtocolDaoProposalDetails(rp *rocketpool.RocketPool, contracts *Network
 		return details, fmt.Errorf("error executing multicall: %w", err)
 	}
 
-	fixupPdaoProposalDetails(rp, &rawDetails, &details, opts)
+	fixupPdaoProposalDetails(rp, &rawDetails, &details, opts, true)
 
 	return details, nil
 }
 
-// Gets all Protocol DAO proposal details using the efficient multicall contract
+// Gets all Protocol DAO proposal details using the efficient multicall contract.
+// Unbounded dynamic fields (message and payload) are intentionally omitted here
+// because bulk callers (network state tasks, bond claims) do not inspect them,
+// and reading large dynamic storage entries in a single multicall can exceed the
+// eth_call gas cap.
 func GetAllProtocolDaoProposalDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts) ([]protocol.ProtocolDaoProposalDetails, error) {
 	opts := &bind.CallOpts{
 		BlockNumber: contracts.ElBlockNumber,
@@ -93,11 +98,11 @@ func GetAllProtocolDaoProposalDetails(rp *rocketpool.RocketPool, contracts *Netw
 	for i := range ids {
 		ids[i] = uint64(i + 1)
 	}
-	return getProposalDetails(rp, contracts, ids, opts)
+	return getProposalDetails(rp, contracts, ids, opts, false)
 }
 
 // Get the details of all protocol DAO proposals
-func getProposalDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts, ids []uint64, opts *bind.CallOpts) ([]protocol.ProtocolDaoProposalDetails, error) {
+func getProposalDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts, ids []uint64, opts *bind.CallOpts, includeDynamicFields bool) ([]protocol.ProtocolDaoProposalDetails, error) {
 	propDetailsRaw := make([]protocolDaoProposalDetailsRaw, len(ids))
 
 	// Get the details in batches
@@ -119,7 +124,7 @@ func getProposalDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts, 
 				details := &propDetailsRaw[j]
 				details.ID = id
 
-				err = addProposalCalls(contracts, mc, details)
+				err = addProposalCalls(contracts, mc, details, includeDynamicFields)
 				if err != nil {
 					return fmt.Errorf("error adding proposal calls: %w", err)
 				}
@@ -142,14 +147,14 @@ func getProposalDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts, 
 	for i := range propDetailsRaw {
 		rawDetails := &propDetailsRaw[i]
 		details := &props[i]
-		fixupPdaoProposalDetails(rp, rawDetails, details, opts)
+		fixupPdaoProposalDetails(rp, rawDetails, details, opts, includeDynamicFields)
 	}
 
 	return props, nil
 }
 
 // Get the details of a proposal
-func addProposalCalls(contracts *NetworkContracts, mc *multicall.MultiCaller, details *protocolDaoProposalDetailsRaw) error {
+func addProposalCalls(contracts *NetworkContracts, mc *multicall.MultiCaller, details *protocolDaoProposalDetailsRaw, includeDynamicFields bool) error {
 	id := big.NewInt(0).SetUint64(details.ID)
 	allErrors := make([]error, 0)
 	addCall := func(contract *rocketpool.Contract, out any, method string, args ...any) {
@@ -157,7 +162,9 @@ func addProposalCalls(contracts *NetworkContracts, mc *multicall.MultiCaller, de
 	}
 	addCall(contracts.RocketDAOProtocolProposal, &details.ProposerAddress, "getProposer", id)
 	addCall(contracts.RocketDAOProtocolProposal, &details.TargetBlock, "getProposalBlock", id)
-	addCall(contracts.RocketDAOProtocolProposal, &details.Message, "getMessage", id)
+	if includeDynamicFields {
+		addCall(contracts.RocketDAOProtocolProposal, &details.Message, "getMessage", id)
+	}
 	addCall(contracts.RocketDAOProtocolProposal, &details.VotingStartTime, "getStart", id)
 	addCall(contracts.RocketDAOProtocolProposal, &details.Phase1EndTime, "getPhase1End", id)
 	addCall(contracts.RocketDAOProtocolProposal, &details.Phase2EndTime, "getPhase2End", id)
@@ -173,7 +180,9 @@ func addProposalCalls(contracts *NetworkContracts, mc *multicall.MultiCaller, de
 	addCall(contracts.RocketDAOProtocolProposal, &details.IsExecuted, "getExecuted", id)
 	addCall(contracts.RocketDAOProtocolProposal, &details.IsVetoed, "getVetoed", id)
 	addCall(contracts.RocketDAOProtocolProposal, &details.VetoQuorum, "getProposalVetoQuorum", id)
-	addCall(contracts.RocketDAOProtocolProposal, &details.Payload, "getPayload", id)
+	if includeDynamicFields {
+		addCall(contracts.RocketDAOProtocolProposal, &details.Payload, "getPayload", id)
+	}
 	addCall(contracts.RocketDAOProtocolProposal, &details.State, "getState", id)
 	addCall(contracts.RocketDAOProtocolVerifier, &details.DefeatIndex, "getDefeatIndex", id)
 	addCall(contracts.RocketDAOProtocolVerifier, &details.ProposalBond, "getProposalBond", id)
@@ -188,12 +197,11 @@ func addProposalCalls(contracts *NetworkContracts, mc *multicall.MultiCaller, de
 }
 
 // Converts a raw proposal to a well-formatted one
-func fixupPdaoProposalDetails(rp *rocketpool.RocketPool, rawDetails *protocolDaoProposalDetailsRaw, details *protocol.ProtocolDaoProposalDetails, opts *bind.CallOpts) {
+func fixupPdaoProposalDetails(rp *rocketpool.RocketPool, rawDetails *protocolDaoProposalDetailsRaw, details *protocol.ProtocolDaoProposalDetails, opts *bind.CallOpts, includeDynamicFields bool) {
 	details.ID = rawDetails.ID
 	details.DAO = "protocol"
 	details.ProposerAddress = rawDetails.ProposerAddress
 	details.TargetBlock = uint32(rawDetails.TargetBlock.Uint64())
-	details.Message = rawDetails.Message
 	details.VotingStartTime = time.Unix(rawDetails.VotingStartTime.Int64(), 0)
 	details.Phase1EndTime = time.Unix(rawDetails.Phase1EndTime.Int64(), 0)
 	details.Phase2EndTime = time.Unix(rawDetails.Phase2EndTime.Int64(), 0)
@@ -209,16 +217,19 @@ func fixupPdaoProposalDetails(rp *rocketpool.RocketPool, rawDetails *protocolDao
 	details.IsExecuted = rawDetails.IsExecuted
 	details.IsVetoed = rawDetails.IsVetoed
 	details.VetoQuorum = units.NewWei(rawDetails.VetoQuorum)
-	details.Payload = rawDetails.Payload
 	details.State = types.ProtocolDaoProposalState(rawDetails.State)
 	details.DefeatIndex = rawDetails.DefeatIndex.Uint64()
 	details.ProposalBond = units.NewWei(rawDetails.ProposalBond)
 	details.ChallengeBond = units.NewWei(rawDetails.ChallengeBond)
 	details.ChallengeWindow = time.Second * time.Duration(rawDetails.ChallengeWindow.Uint64())
 
-	var err error
-	details.PayloadStr, details.MultiSettings, err = protocol.ParseProposalPayload(rp, rawDetails.Payload, opts)
-	if err != nil {
-		details.PayloadStr = fmt.Sprintf("<error decoding: %s>", err.Error())
+	if includeDynamicFields {
+		details.Message = rawDetails.Message
+		details.Payload = rawDetails.Payload
+		var err error
+		details.PayloadStr, details.MultiSettings, err = protocol.ParseProposalPayload(rp, rawDetails.Payload, opts)
+		if err != nil {
+			details.PayloadStr = fmt.Sprintf("<error decoding: %s>", err.Error())
+		}
 	}
 }

@@ -70,21 +70,19 @@ func (collector *GovernanceCollector) Collect(channel chan<- prometheus.Metric) 
 
 	// Sync
 	var wg errgroup.Group
-	var err error
-	var onchainProposals []protocol.ProtocolDaoProposalDetails
 	onchainPending := float64(0)
 	onchainPhase1 := float64(0)
 	onchainPhase2 := float64(0)
 	onchainClosed := float64(0)
 
-	// Get onchain proposals
+	// Get onchain proposal states (without fetching/decoding payloads)
 	wg.Go(func() error {
-		onchainProposals, err = protocol.GetProposals(collector.rp, nil)
+		states, err := protocol.GetProposalStates(collector.rp, nil)
 		if err != nil {
-			return fmt.Errorf("error fetching onchain proposals: %w", err)
+			return fmt.Errorf("error fetching onchain proposal states: %w", err)
 		}
-		for _, proposal := range onchainProposals {
-			switch proposal.State {
+		for _, state := range states {
+			switch state {
 			case types.ProtocolDaoProposalState_Pending:
 				onchainPending++
 			case types.ProtocolDaoProposalState_ActivePhase1:
@@ -95,7 +93,7 @@ func (collector *GovernanceCollector) Collect(channel chan<- prometheus.Metric) 
 				onchainClosed++
 			}
 		}
-		return err
+		return nil
 	})
 
 	// Wait for data

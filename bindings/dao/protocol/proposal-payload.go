@@ -9,10 +9,58 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/types"
+	abiutils "github.com/rocket-pool/smartnode/bindings/utils/abi"
 	strutils "github.com/rocket-pool/smartnode/bindings/utils/strings"
 )
 
-const proposalSettingMultiMethod = "proposalSettingMulti"
+const (
+	proposalSettingMultiMethod = "proposalSettingMulti"
+
+	// MaxProposalPayloadSize caps the raw byte size of a Protocol DAO proposal
+	// payload that ParseProposalPayload will attempt to decode.
+	MaxProposalPayloadSize = 64 * 1024
+
+	// MaxProposalDecodedBytes caps the total unpacked byte footprint across all
+	// arguments and elements (protecting against overlapping-offset ABI bombs).
+	MaxProposalDecodedBytes = 128 * 1024
+
+	// MaxProposalDecodedElements caps the total ABI values/elements traversed
+	// when decoding a Protocol DAO proposal payload.
+	MaxProposalDecodedElements = 4096
+
+	// maxMultiSettingValueBytes is the maximum ABI-encoded byte size of a
+	// uint256, bool, or address value in proposalSettingMulti.
+	maxMultiSettingValueBytes = 32
+)
+
+func parseProposalPayloadWithABI(contractABI *abi.ABI, payload []byte) (string, []DecodedProposalSetting, error) {
+	if len(payload) > MaxProposalPayloadSize {
+		return "", nil, fmt.Errorf("proposal payload exceeds maximum size (%d > %d bytes)", len(payload), MaxProposalPayloadSize)
+	}
+
+	method, err := contractABI.MethodById(payload)
+	if err != nil {
+		return "", nil, fmt.Errorf("error getting proposal payload method: %w", err)
+	}
+
+	args, err := abiutils.SafeUnpackValues(method.Inputs, payload[4:], abiutils.UnpackLimits{
+		MaxDecodedBytes: MaxProposalDecodedBytes,
+		MaxElements:     MaxProposalDecodedElements,
+	})
+	if err != nil {
+		return "", nil, fmt.Errorf("error getting proposal payload arguments: %w", err)
+	}
+
+	if method.RawName == proposalSettingMultiMethod {
+		settings, err := decodeProposalSettingMultiArgs(args)
+		if err != nil {
+			return "", nil, err
+		}
+		return FormatProposalSettingMulti(settings), settings, nil
+	}
+
+	return formatGenericProposalPayload(method, args), nil, nil
+}
 
 type DecodedProposalSetting struct {
 	Contract string                    `json:"contract"`
@@ -91,11 +139,21 @@ func formatGenericProposalPayload(method *abi.Method, args []any) string {
 }
 
 func decodeMultiSettingValue(settingType types.ProposalSettingType, data []byte) (string, error) {
+	if len(data) > maxMultiSettingValueBytes {
+		return "", fmt.Errorf("setting value exceeds %d bytes (%d bytes)", maxMultiSettingValueBytes, len(data))
+	}
 	switch settingType {
 	case types.ProposalSettingType_Uint256:
 		return new(big.Int).SetBytes(data).String(), nil
 	case types.ProposalSettingType_Bool:
-		return fmt.Sprint(new(big.Int).SetBytes(data).Sign() != 0), nil
+		nonZero := false
+		for _, b := range data {
+			if b != 0 {
+				nonZero = true
+				break
+			}
+		}
+		return fmt.Sprint(nonZero), nil
 	case types.ProposalSettingType_Address:
 		if len(data) >= common.AddressLength {
 			return common.BytesToAddress(data[len(data)-common.AddressLength:]).Hex(), nil
