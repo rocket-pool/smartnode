@@ -11,13 +11,31 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
+	abiutils "github.com/rocket-pool/smartnode/bindings/utils/abi"
 	strutils "github.com/rocket-pool/smartnode/bindings/utils/strings"
+)
+
+const (
+	// MaxProposalPayloadSize caps the raw byte size of a DAO proposal payload
+	// that GetProposalPayloadString will attempt to decode.
+	MaxProposalPayloadSize = 128 * 1024
+
+	// MaxProposalDecodedBytes caps the total unpacked byte footprint across all
+	// arguments and elements (protecting against overlapping-offset ABI bombs).
+	MaxProposalDecodedBytes = 128 * 1024
+
+	// MaxProposalDecodedElements caps the total ABI values/elements traversed
+	// when decoding a DAO proposal payload.
+	MaxProposalDecodedElements = 4096
 )
 
 // Get the string representation of a proposal payload
 var getProposalPayloadStringLock sync.Mutex
 
 func GetProposalPayloadString(rp *rocketpool.RocketPool, daoName string, payload []byte, opts *bind.CallOpts) (string, error) {
+	if len(payload) > MaxProposalPayloadSize {
+		return "", fmt.Errorf("proposal payload exceeds maximum size (%d > %d bytes)", len(payload), MaxProposalPayloadSize)
+	}
 
 	// Lock while getting proposal payload string
 	getProposalPayloadStringLock.Lock()
@@ -29,14 +47,25 @@ func GetProposalPayloadString(rp *rocketpool.RocketPool, daoName string, payload
 		return "", fmt.Errorf("error getting '%s' DAO contract ABI: %w", daoName, err)
 	}
 
+	return formatProposalPayloadWithABI(daoContractAbi, payload)
+}
+
+func formatProposalPayloadWithABI(daoContractAbi *abi.ABI, payload []byte) (string, error) {
+	if len(payload) > MaxProposalPayloadSize {
+		return "", fmt.Errorf("proposal payload exceeds maximum size (%d > %d bytes)", len(payload), MaxProposalPayloadSize)
+	}
+
 	// Get proposal payload method
 	method, err := daoContractAbi.MethodById(payload)
 	if err != nil {
 		return "", fmt.Errorf("error getting proposal payload method: %w", err)
 	}
 
-	// Get proposal payload argument values
-	args, err := method.Inputs.UnpackValues(payload[4:])
+	// Get proposal payload argument values with amplification protection
+	args, err := abiutils.SafeUnpackValues(method.Inputs, payload[4:], abiutils.UnpackLimits{
+		MaxDecodedBytes: MaxProposalDecodedBytes,
+		MaxElements:     MaxProposalDecodedElements,
+	})
 	if err != nil {
 		return "", fmt.Errorf("error getting proposal payload arguments: %w", err)
 	}
@@ -60,5 +89,4 @@ func GetProposalPayloadString(rp *rocketpool.RocketPool, daoName string, payload
 
 	// Build & return payload string
 	return strutils.Sanitize(fmt.Sprintf("%s(%s)", method.RawName, strings.Join(argStrs, ","))), nil
-
 }
