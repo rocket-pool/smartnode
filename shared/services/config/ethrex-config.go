@@ -61,7 +61,7 @@ func NewEthrexConfig(cfg *RocketPoolConfig) *EthrexConfig {
 		CacheSize: config.Parameter{
 			ID:                 "cache",
 			Name:               "RocksDB Block Cache Size",
-			Description:        "The amount of RAM (in MB) to allocate to Ethrex's RocksDB shared block cache. Set to 0 to let Ethrex automatically size the cache (40% of available RAM/cgroup limit, clamped to 512 MiB–12 GiB).",
+			Description:        "The amount of RAM (in MB) to allocate to Ethrex's RocksDB shared block cache (applies to RocksDB datadirs; new EthrexDB datadirs auto-size their own page cache). Set to 0 to let Ethrex automatically size the cache (40% of available RAM/cgroup limit, clamped to 512 MiB–12 GiB, capped at 8.5 GiB on 8–32 GiB hosts).",
 			Type:               config.ParameterType_Uint,
 			Default:            map[config.Network]interface{}{config.Network_All: uint64(0)},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Eth1},
