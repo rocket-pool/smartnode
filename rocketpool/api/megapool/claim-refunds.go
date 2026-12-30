@@ -64,6 +64,7 @@ func canClaimRefund(c *cli.Command) (*api.CanClaimRefundResponse, error) {
 	}
 	if refund.IsZero() {
 		response.CanClaim = false
+		return &response, nil
 	}
 
 	// Get gas estimate
