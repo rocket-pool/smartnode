@@ -97,6 +97,9 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 			if canWithdraw.UnstakingPeriodActive {
 				fmt.Println("The unstaking period has not passed.")
 			}
+			if canWithdraw.WithdrawalCooldownActive {
+				fmt.Println("The RPL withdrawal cooldown period has not passed.")
+			}
 			if canWithdraw.HasDifferentRPLWithdrawalAddress {
 				fmt.Println("The RPL withdrawal address has been set, and is not the node address. RPL can only be withdrawn from the RPL withdrawal address.")
 			}

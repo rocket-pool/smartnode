@@ -363,6 +363,7 @@ type CanNodeWithdrawRplResponse struct {
 	CanWithdraw                      bool            `json:"canWithdraw"`
 	InsufficientBalance              bool            `json:"insufficientBalance"`
 	UnstakingPeriodActive            bool            `json:"unstakingPeriodActive"`
+	WithdrawalCooldownActive         bool            `json:"withdrawalCooldownActive"`
 	HasDifferentRPLWithdrawalAddress bool            `json:"hasDifferentRPLWithdrawalAddress"`
 	GasLimits                        gaslimit.Limits `json:"gasLimits"`
 }

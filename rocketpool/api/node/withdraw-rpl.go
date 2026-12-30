@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
@@ -12,6 +13,7 @@ import (
 	node131 "github.com/rocket-pool/smartnode/bindings/legacy/v1.3.1/node"
 	"github.com/rocket-pool/smartnode/bindings/node"
 	"github.com/rocket-pool/smartnode/bindings/settings/protocol"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 
@@ -39,78 +41,75 @@ func canNodeWithdrawRpl(c *cli.Command) (*api.CanNodeWithdrawRplResponse, error)
 		return nil, err
 	}
 
-	// Response
-	response := api.CanNodeWithdrawRplResponse{}
-
 	// Get node account
 	nodeAccount, err := w.GetNodeAccount()
 	if err != nil {
 		return nil, err
 	}
 
+	// Pin all contract reads to a single block so currentTime matches the queried state
+	header, err := ec.HeaderByNumber(context.Background(), nil)
+	if err != nil {
+		return nil, err
+	}
+	callOpts := &bind.CallOpts{BlockNumber: header.Number}
+
 	// Data
 	var wg errgroup.Group
 	var rplUnstaking units.Wei
-	var currentTime uint64
 	var rplLastUnstakedTime uint64
+	var rplStakedTime uint64
 	var unstakingPeriod *big.Int
+	var withdrawalCooldown *big.Int
 	var isRPLWithdrawalAddressSet bool
 	var rplWithdrawalAddress common.Address
 
-	// Get RPL stake
+	// Get unstaking RPL balance
 	wg.Go(func() error {
 		var err error
-		rplUnstaking, err = node.GetNodeUnstakingRPL(rp, nodeAccount.Address, nil)
+		rplUnstaking, err = node.GetNodeUnstakingRPL(rp, nodeAccount.Address, callOpts)
 		return err
 	})
 
-	// Get current block
+	// Get RPL last unstaked time
 	wg.Go(func() error {
-		header, err := ec.HeaderByNumber(context.Background(), nil)
-		if err == nil {
-			currentTime = header.Time
-		}
+		var err error
+		rplLastUnstakedTime, err = node.GetNodeLastUnstakeTime(rp, nodeAccount.Address, callOpts)
 		return err
 	})
 
-	// Get RPL staked time
+	// Get RPL last staked time
 	wg.Go(func() error {
 		var err error
-		rplLastUnstakedTime, err = node.GetNodeLastUnstakeTime(rp, nodeAccount.Address, nil)
+		rplStakedTime, err = node.GetNodeRPLStakedTime(rp, nodeAccount.Address, callOpts)
 		return err
 	})
 
 	// Get unstaking period
 	wg.Go(func() error {
 		var err error
-		unstakingPeriod, err = protocol.GetNodeUnstakingPeriod(rp, nil)
+		unstakingPeriod, err = protocol.GetNodeUnstakingPeriod(rp, callOpts)
+		return err
+	})
+
+	// Get withdrawal cooldown
+	wg.Go(func() error {
+		var err error
+		withdrawalCooldown, err = protocol.GetWithdrawalCooldown(rp, callOpts)
 		return err
 	})
 
 	// Check if the RPL withdrawal address is set
 	wg.Go(func() error {
 		var err error
-		isRPLWithdrawalAddressSet, err = node.GetNodeRPLWithdrawalAddressIsSet(rp, nodeAccount.Address, nil)
+		isRPLWithdrawalAddressSet, err = node.GetNodeRPLWithdrawalAddressIsSet(rp, nodeAccount.Address, callOpts)
 		return err
 	})
 
 	// Get the RPL withdrawal address
 	wg.Go(func() error {
 		var err error
-		rplWithdrawalAddress, err = node.GetNodeRPLWithdrawalAddress(rp, nodeAccount.Address, nil)
-		return err
-	})
-
-	// Get gas estimate
-	wg.Go(func() error {
-		opts, err := w.GetNodeAccountTransactor()
-		if err != nil {
-			return err
-		}
-		gasLimits, err := node.EstimateWithdrawRPLGas(rp, opts)
-		if err == nil {
-			response.GasLimits = gasLimits
-		}
+		rplWithdrawalAddress, err = node.GetNodeRPLWithdrawalAddress(rp, nodeAccount.Address, callOpts)
 		return err
 	})
 
@@ -119,18 +118,87 @@ func canNodeWithdrawRpl(c *cli.Command) (*api.CanNodeWithdrawRplResponse, error)
 		return nil, err
 	}
 
-	// Check data
+	return buildCanNodeWithdrawRplResponse(canNodeWithdrawRplInput{
+		nodeAddress:               nodeAccount.Address,
+		rplUnstaking:              rplUnstaking,
+		currentTime:               header.Time,
+		rplLastUnstakedTime:       rplLastUnstakedTime,
+		unstakingPeriod:           unstakingPeriod,
+		rplStakedTime:             rplStakedTime,
+		withdrawalCooldown:        withdrawalCooldown,
+		isRPLWithdrawalAddressSet: isRPLWithdrawalAddressSet,
+		rplWithdrawalAddress:      rplWithdrawalAddress,
+	}, func() (gaslimit.Limits, error) {
+		opts, err := w.GetNodeAccountTransactor()
+		if err != nil {
+			return gaslimit.Limits{}, err
+		}
+		return node.EstimateWithdrawRPLGas(rp, opts)
+	})
 
-	// Mirror RocketNodeStaking._withdrawUnstakingRPL: nothing is withdrawable while
-	// block.timestamp - lastUnstakeTime <= unstakingPeriod, or when no RPL is unstaking
-	response.InsufficientBalance = !rplUnstaking.IsPositive()
-	response.UnstakingPeriodActive = ((currentTime - rplLastUnstakedTime) <= unstakingPeriod.Uint64())
-	response.HasDifferentRPLWithdrawalAddress = (isRPLWithdrawalAddressSet && nodeAccount.Address != rplWithdrawalAddress)
+}
 
-	// Update & return response
-	response.CanWithdraw = !response.InsufficientBalance && !response.UnstakingPeriodActive && !response.HasDifferentRPLWithdrawalAddress
+type canNodeWithdrawRplInput struct {
+	nodeAddress               common.Address
+	rplUnstaking              units.Wei
+	currentTime               uint64
+	rplLastUnstakedTime       uint64
+	unstakingPeriod           *big.Int
+	rplStakedTime             uint64
+	withdrawalCooldown        *big.Int
+	isRPLWithdrawalAddressSet bool
+	rplWithdrawalAddress      common.Address
+}
+
+func isUnstakingPeriodActive(currentTime, lastUnstakeTime uint64, unstakingPeriod *big.Int) bool {
+	if currentTime <= lastUnstakeTime {
+		return true
+	}
+	if unstakingPeriod == nil || unstakingPeriod.Sign() < 0 {
+		return false
+	}
+	if !unstakingPeriod.IsUint64() {
+		return true
+	}
+	return (currentTime - lastUnstakeTime) <= unstakingPeriod.Uint64()
+}
+
+func isWithdrawalCooldownActive(currentTime, rplStakedTime uint64, withdrawalCooldown *big.Int) bool {
+	if withdrawalCooldown == nil || withdrawalCooldown.Sign() <= 0 {
+		return false
+	}
+	if currentTime < rplStakedTime {
+		return true
+	}
+	if !withdrawalCooldown.IsUint64() {
+		return true
+	}
+	return (currentTime - rplStakedTime) < withdrawalCooldown.Uint64()
+}
+
+func buildCanNodeWithdrawRplResponse(input canNodeWithdrawRplInput, estimateGas func() (gaslimit.Limits, error)) (*api.CanNodeWithdrawRplResponse, error) {
+	response := api.CanNodeWithdrawRplResponse{}
+
+	// Mirror RocketNodeStaking._withdrawUnstakingRPL and _callerAllowedFor:
+	// withdrawal is blocked while block.timestamp - lastUnstakeTime <= unstakingPeriod,
+	// while block.timestamp - rplStakedTime < withdrawalCooldown, when no RPL is unstaking,
+	// or when an RPL withdrawal address is set and differs from the node address.
+	response.InsufficientBalance = !input.rplUnstaking.IsPositive()
+	response.UnstakingPeriodActive = isUnstakingPeriodActive(input.currentTime, input.rplLastUnstakedTime, input.unstakingPeriod)
+	response.WithdrawalCooldownActive = isWithdrawalCooldownActive(input.currentTime, input.rplStakedTime, input.withdrawalCooldown)
+	response.HasDifferentRPLWithdrawalAddress = input.isRPLWithdrawalAddressSet && input.nodeAddress != input.rplWithdrawalAddress
+
+	response.CanWithdraw = !response.InsufficientBalance && !response.UnstakingPeriodActive && !response.WithdrawalCooldownActive && !response.HasDifferentRPLWithdrawalAddress
+	if !response.CanWithdraw {
+		return &response, nil
+	}
+
+	gasLimits, err := estimateGas()
+	if err != nil {
+		return nil, err
+	}
+	response.GasLimits = gasLimits
 	return &response, nil
-
 }
 
 func nodeWithdrawRpl(c *cli.Command, t *snroute.TransactOpts) (*api.NodeWithdrawRplResponse, error) {
