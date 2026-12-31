@@ -512,30 +512,50 @@ func GetProposalPayloadString(rp *rocketpool.RocketPool, payload []byte, opts *b
 }
 
 func ParseProposalPayload(rp *rocketpool.RocketPool, payload []byte, opts *bind.CallOpts) (string, []DecodedProposalSetting, error) {
+	if len(payload) > MaxProposalPayloadSize {
+		return "", nil, fmt.Errorf("proposal payload exceeds maximum size (%d > %d bytes)", len(payload), MaxProposalPayloadSize)
+	}
+
 	rocketDAOProtocolProposals, err := getRocketDAOProtocolProposals(rp, nil)
 	if err != nil {
 		return "", nil, err
 	}
 
-	method, err := rocketDAOProtocolProposals.ABI.MethodById(payload)
+	return parseProposalPayloadWithABI(rocketDAOProtocolProposals.ABI, payload)
+}
+
+// Get the state of all Protocol DAO proposals without fetching payloads or other metadata
+func GetProposalStates(rp *rocketpool.RocketPool, opts *bind.CallOpts) ([]types.ProtocolDaoProposalState, error) {
+	proposalCount, err := GetTotalProposalCount(rp, opts)
 	if err != nil {
-		return "", nil, fmt.Errorf("error getting proposal payload method: %w", err)
+		return nil, err
 	}
 
-	args, err := method.Inputs.UnpackValues(payload[4:])
-	if err != nil {
-		return "", nil, fmt.Errorf("error getting proposal payload arguments: %w", err)
-	}
-
-	if method.RawName == proposalSettingMultiMethod {
-		settings, err := decodeProposalSettingMultiArgs(args)
-		if err != nil {
-			return "", nil, err
+	states := make([]types.ProtocolDaoProposalState, proposalCount)
+	for bsi := uint64(0); bsi < proposalCount; bsi += ProposalDetailsBatchSize {
+		psi := bsi
+		pei := bsi + ProposalDetailsBatchSize
+		if pei > proposalCount {
+			pei = proposalCount
 		}
-		return FormatProposalSettingMulti(settings), settings, nil
+
+		var wg errgroup.Group
+		for pi := psi; pi < pei; pi++ {
+			pi := pi
+			wg.Go(func() error {
+				state, err := GetProposalState(rp, pi+1, opts) // Proposals are 1-indexed
+				if err == nil {
+					states[pi] = state
+				}
+				return err
+			})
+		}
+		if err := wg.Wait(); err != nil {
+			return nil, err
+		}
 	}
 
-	return formatGenericProposalPayload(method, args), nil, nil
+	return states, nil
 }
 
 // Get the proposal's state
