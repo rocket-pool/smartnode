@@ -10,6 +10,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/rocket-pool/smartnode/bindings/logs"
@@ -151,6 +152,24 @@ func GetChallengeState(rp *rocketpool.RocketPool, proposalId uint64, index uint6
 	}
 	challengeState := types.ChallengeState(*state)
 	return challengeState, nil
+}
+
+// Get the time a challenge on a proposal and tree node index was submitted (the Unix epoch if there is none).
+// The verifier packs it into the challenge's storage word (state, timestamp, challenger) and has no getter for it;
+// defeatProposal requires block.timestamp > this + the proposal's challenge period.
+func GetChallengeTimestamp(rp *rocketpool.RocketPool, proposalId uint64, index uint64, opts *bind.CallOpts) (time.Time, error) {
+	key := crypto.Keccak256Hash(
+		[]byte("dao.protocol.proposal.challenge"),
+		common.LeftPadBytes(new(big.Int).SetUint64(proposalId).Bytes(), 32),
+		common.LeftPadBytes(new(big.Int).SetUint64(index).Bytes(), 32),
+	)
+	data, err := rp.RocketStorage.GetUint(opts, key)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("error getting proposal %d / index %d challenge data: %w", proposalId, index, err)
+	}
+	timestamp := new(big.Int).Rsh(data, 256-8-64)
+	timestamp.And(timestamp, new(big.Int).SetUint64(^uint64(0)))
+	return time.Unix(int64(timestamp.Uint64()), 0), nil
 }
 
 // Get the defeat index for a proposal

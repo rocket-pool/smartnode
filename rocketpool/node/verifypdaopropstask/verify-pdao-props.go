@@ -45,9 +45,10 @@ type networkTreeProvider interface {
 	GetNetworkTree(blockNumber uint32) (*proposals.NetworkVotingTree, error)
 }
 
-// challengeStateGetter checks the on-chain challenge state for a proposal index.
+// challengeStateGetter checks the on-chain challenge state and submission time for a proposal index.
 type challengeStateGetter interface {
 	GetChallengeState(proposalID uint64, index uint64) (types.ChallengeState, error)
+	GetChallengeTimestamp(proposalID uint64, index uint64) (time.Time, error)
 }
 
 // rootSubmissionEventProvider fetches RootSubmitted events from the chain.
@@ -117,6 +118,10 @@ type liveChallengeStateGetter struct {
 
 func (g *liveChallengeStateGetter) GetChallengeState(proposalID uint64, index uint64) (types.ChallengeState, error) {
 	return protocol.GetChallengeState(g.rp, proposalID, index, g.opts)
+}
+
+func (g *liveChallengeStateGetter) GetChallengeTimestamp(proposalID uint64, index uint64) (time.Time, error) {
+	return protocol.GetChallengeTimestamp(g.rp, proposalID, index, g.opts)
 }
 
 // liveRootSubmissionEventProvider fetches RootSubmitted events from the chain.
@@ -390,8 +395,13 @@ func getChallengeOrDefeatForProposal(
 				witness:         proof,
 			}, nil, nil
 		case types.ChallengeState_Challenged:
-			// Check if the proposal can be defeated
-			if slotTime.After(prop.CreatedTime.Add(prop.ChallengeWindow)) {
+			// Check if the proposal can be defeated: the verifier counts the challenge period from the
+			// challenge's own timestamp, not from the proposal's creation
+			challengeTime, err := stateGetter.GetChallengeTimestamp(prop.ID, newChallengedIndex)
+			if err != nil {
+				return nil, nil, fmt.Errorf("error getting challenge time for proposal %d, index %d: %w", prop.ID, newChallengedIndex, err)
+			}
+			if slotTime.After(challengeTime.Add(prop.ChallengeWindow)) {
 				return nil, &defeat{
 					proposalID:      prop.ID,
 					challengedIndex: newChallengedIndex,
