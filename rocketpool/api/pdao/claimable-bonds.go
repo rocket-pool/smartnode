@@ -1,6 +1,7 @@
 package pdao
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"math/big"
@@ -10,6 +11,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
+	psettings "github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/bindings/utils/state"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
@@ -87,6 +89,14 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 	}
 	intervalSize := big.NewInt(int64(eventLogInterval))
 	verifierAddresses := cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
+	maxBlockAge, err := psettings.GetProposalMaxBlockAge(rp, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error getting proposal max block age: %w", err)
+	}
+	headBlock, err := rp.Client.BlockNumber(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("error getting latest block number: %w", err)
+	}
 
 	// Newest proposals are scanned first. An unreadable window is skipped so
 	// the remaining proposals are still checked.
@@ -94,6 +104,8 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 		props,
 		nodeAccount.Address,
 		beaconCfg.SecondsPerSlot,
+		maxBlockAge,
+		headBlock,
 		func(prop *protocol.ProtocolDaoProposalDetails, startBlock, endBlock *big.Int) ([]protocol.ChallengeSubmitted, error) {
 			return protocol.GetChallengeSubmittedEvents(rp, []uint64{prop.ID}, intervalSize, startBlock, endBlock, verifierAddresses, nil)
 		},
@@ -242,6 +254,8 @@ func collectProposalChallenges(
 	props []protocol.ProtocolDaoProposalDetails,
 	nodeAccount common.Address,
 	secondsPerSlot uint64,
+	maxBlockAge uint64,
+	headBlock uint64,
 	scan func(prop *protocol.ProtocolDaoProposalDetails, startBlock, endBlock *big.Int) ([]protocol.ChallengeSubmitted, error),
 ) (map[uint64]*proposalInfo, []uint64, []uint64, error) {
 	propInfos := map[uint64]*proposalInfo{}
@@ -257,8 +271,7 @@ func collectProposalChallenges(
 		}
 
 		startBlock := big.NewInt(int64(prop.TargetBlock))
-		blockSpan := uint64(prop.ChallengeWindow.Seconds()) / secondsPerSlot
-		endBlock := big.NewInt(int64(uint64(prop.TargetBlock) + blockSpan))
+		endBlock := big.NewInt(int64(getChallengeScanEndBlock(prop, maxBlockAge, secondsPerSlot, headBlock)))
 
 		challengeEvents, err := scan(prop, startBlock, endBlock)
 		if err != nil {
@@ -297,6 +310,18 @@ func unrespondedChallengeRefundable(state types.ProtocolDaoProposalState) bool {
 	return state == types.ProtocolDaoProposalState_Destroyed ||
 		state == types.ProtocolDaoProposalState_Vetoed ||
 		state >= types.ProtocolDaoProposalState_QuorumNotMet
+}
+
+// getChallengeScanEndBlock returns the last block that can hold a challenge on
+// the proposal. Challenges can be made the whole time it is Pending (until
+// voting starts); the challenge period is only how long the proposer has to
+// answer each one, so the scan can't stop one challenge period after the
+// target block. The proposal
+// was created at most maxBlockAge blocks after its target block, and a slot
+// holds at most one block, so this never ends early.
+func getChallengeScanEndBlock(prop *protocol.ProtocolDaoProposalDetails, maxBlockAge uint64, secondsPerSlot uint64, headBlock uint64) uint64 {
+	pendingSlots := uint64(max(prop.VotingStartTime.Sub(prop.CreatedTime).Seconds(), 0))/secondsPerSlot + 1
+	return min(uint64(prop.TargetBlock)+maxBlockAge+pendingSlots, headBlock)
 }
 
 func proposalHasClaimableChallenges(prop *protocol.ProtocolDaoProposalDetails, isProposer bool) bool {
