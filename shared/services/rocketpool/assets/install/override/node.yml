@@ -6,3 +6,12 @@
 services:
   node:
     x-rp-comment: Add your customizations below this line
+    #
+    # Examples: remove the leading "# " from an example to use it, then restart with
+    # `rocketpool service start`. environment, volumes and ports entries are merged
+    # with the defaults; single values such as command replace them. Settings that
+    # `rocketpool service config` offers (client flags, ports) are best changed there.
+    #
+    # Add environment variables:
+    # environment:
+    #   - EXAMPLE_VARIABLE=value

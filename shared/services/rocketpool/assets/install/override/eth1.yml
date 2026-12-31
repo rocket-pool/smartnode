@@ -6,3 +6,23 @@
 services:
   eth1:
     x-rp-comment: Add your customizations below this line
+    #
+    # Examples: remove the leading "# " from an example to use it, then restart with
+    # `rocketpool service start`. environment, volumes and ports entries are merged
+    # with the defaults; single values such as command replace them. Settings that
+    # `rocketpool service config` offers (client flags, ports) are best changed there.
+    #
+    # Add environment variables:
+    # environment:
+    #   - EXAMPLE_VARIABLE=value
+
+# Keep the eth1clientdata volume in a folder of your choice instead of Docker's default
+# location. The folder must exist first, and data already in the old volume is not
+# moved for you. This block goes at the top level (no indentation):
+# volumes:
+#   eth1clientdata:
+#     driver: local
+#     driver_opts:
+#       type: none
+#       o: bind
+#       device: "/data/eth/eth1"
