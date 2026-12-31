@@ -197,7 +197,7 @@ func parseRecurringSpendParams(r *http.Request, skipStartTime bool) (string, com
 }
 
 func parseAddressList(r *http.Request, name string) ([]common.Address, error) {
-	raw := paramVal(r, name)
+	raw := strings.TrimSpace(paramVal(r, name))
 	if raw == "" {
 		return nil, fmt.Errorf("missing required parameter: %s", name)
 	}
@@ -205,14 +205,13 @@ func parseAddressList(r *http.Request, name string) ([]common.Address, error) {
 }
 
 func parseRawAddressList(raw string) ([]common.Address, error) {
+	if strings.TrimSpace(raw) == "" {
+		return []common.Address{}, nil
+	}
 	parts := strings.Split(raw, ",")
 	addresses := make([]common.Address, 0, len(parts))
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		addr, err := validateAddress("address", p)
+		addr, err := validateAddress("address", strings.TrimSpace(p))
 		if err != nil {
 			return nil, err
 		}
