@@ -151,7 +151,7 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 					} else {
 						// This is a challenged index that can be claimed
 						claimResult.RewardableIndices = append(claimResult.RewardableIndices, challengedIndex)
-						claimResult.RewardAmount = claimResult.RewardAmount.Add(propInfo.ChallengeBond)
+						claimResult.RewardAmount = claimResult.RewardAmount.Add(units.NewWei(afterBondBurn(propInfo.ChallengeBond.BigInt())))
 					}
 				}
 			}
@@ -164,6 +164,13 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 				// Ignore the root
 				if challengedIndex == 1 {
 					continue
+				}
+
+				// The contract splits the reward over every round to the defeat
+				// index (one challenge each), paid or not, so count them first
+				onDefeatPath := isRewardedIndex(propInfo.DefeatIndex, challengedIndex)
+				if onDefeatPath {
+					totalContributingChallenges++
 				}
 
 				// Make sure the prop and challenge are in the right states
@@ -189,14 +196,10 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 					claimResult.UnlockableIndices = append(claimResult.UnlockableIndices, challengedIndex)
 				}
 
-				// Check if this challenge contributed to the proposal's defeat
-				if isRewardedIndex(propInfo.DefeatIndex, challengedIndex) {
-					totalContributingChallenges++
-					if isOwnChallenge {
-						// Reward valid challenges from this node
-						rewardCount++
-						claimResult.RewardableIndices = append(claimResult.RewardableIndices, challengedIndex)
-					}
+				// Reward valid challenges from this node that contributed to the proposal's defeat
+				if onDefeatPath && isOwnChallenge {
+					rewardCount++
+					claimResult.RewardableIndices = append(claimResult.RewardableIndices, challengedIndex)
 				}
 			}
 
@@ -212,7 +215,7 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 				totalReward := big.NewInt(rewardCount)
 				totalReward.Mul(totalReward, propInfo.ProposalBond.BigInt())
 				totalReward.Div(totalReward, big.NewInt(totalContributingChallenges))
-				claimResult.RewardAmount = claimResult.RewardAmount.Add(units.NewWei(totalReward))
+				claimResult.RewardAmount = claimResult.RewardAmount.Add(units.NewWei(afterBondBurn(totalReward)))
 			}
 		}
 	}
@@ -315,6 +318,13 @@ func appendRootChallenge(propInfo *proposalInfo, proposalIDs *[]uint64, challeng
 	*proposalIDs = append(*proposalIDs, propInfo.ID)
 	*challengedIndices = append(*challengedIndices, 1)
 	propInfo.Challenges[1] = &challengeInfo{}
+}
+
+// What a bond claim pays out of amount after the verifier burns 20% of it
+// (RocketDAOProtocolVerifier bondBurnPercent)
+func afterBondBurn(amount *big.Int) *big.Int {
+	burn := new(big.Int).Div(amount, big.NewInt(5))
+	return burn.Sub(amount, burn)
 }
 
 // Check if a node was part of a proposal's defeat path
