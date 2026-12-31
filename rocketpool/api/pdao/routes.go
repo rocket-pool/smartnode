@@ -142,7 +142,10 @@ func parseNonNegativeWei(raw string) (units.Wei, error) {
 
 func parseOneTimeSpendParams(r *http.Request) (string, common.Address, *big.Int, string, error) {
 	invoiceID := paramVal(r, "invoiceId")
-	recipient := common.HexToAddress(paramVal(r, "recipient"))
+	recipient, err := parseAddressParam(r, "recipient")
+	if err != nil {
+		return "", common.Address{}, nil, "", err
+	}
 	amountStr := paramVal(r, "amount")
 	amount, ok := new(big.Int).SetString(amountStr, 10)
 	if !ok {
@@ -156,7 +159,10 @@ func parseOneTimeSpendParams(r *http.Request) (string, common.Address, *big.Int,
 // If skipStartTime is true, the startTime is omitted (for update operations).
 func parseRecurringSpendParams(r *http.Request, skipStartTime bool) (string, common.Address, *big.Int, time.Duration, time.Time, uint64, string, error) {
 	contractName := paramVal(r, "contractName")
-	recipient := common.HexToAddress(paramVal(r, "recipient"))
+	recipient, err := parseAddressParam(r, "recipient")
+	if err != nil {
+		return "", common.Address{}, nil, 0, time.Time{}, 0, "", err
+	}
 
 	amountStr := paramVal(r, "amountPerPeriod")
 	amount, ok := new(big.Int).SetString(amountStr, 10)
@@ -195,19 +201,37 @@ func parseAddressList(r *http.Request, name string) ([]common.Address, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("missing required parameter: %s", name)
 	}
-	return parseRawAddressList(raw), nil
+	return parseRawAddressList(raw)
 }
 
-func parseRawAddressList(raw string) []common.Address {
+func parseRawAddressList(raw string) ([]common.Address, error) {
 	parts := strings.Split(raw, ",")
 	addresses := make([]common.Address, 0, len(parts))
 	for _, p := range parts {
 		p = strings.TrimSpace(p)
-		if p != "" {
-			addresses = append(addresses, common.HexToAddress(p))
+		if p == "" {
+			continue
 		}
+		addr, err := validateAddress("address", p)
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, addr)
 	}
-	return addresses
+	return addresses, nil
+}
+
+// parseAddressParam reads a required, nonzero hex address. HexToAddress alone never fails: it maps a missing or
+// malformed value to the zero address or to a padded one nobody holds.
+func parseAddressParam(r *http.Request, name string) (common.Address, error) {
+	return validateAddress(name, paramVal(r, name))
+}
+
+func validateAddress(name string, raw string) (common.Address, error) {
+	if !common.IsHexAddress(raw) || common.HexToAddress(raw) == (common.Address{}) {
+		return common.Address{}, fmt.Errorf("invalid %s '%s': a nonzero address is required", name, raw)
+	}
+	return common.HexToAddress(raw), nil
 }
 
 func parseBatchSettings(r *http.Request) ([]api.PDAOBatchSetting, string, error) {

@@ -121,13 +121,21 @@ func proposeKickFromSecurityCouncil(c *cli.Command, address common.Address, bloc
 }
 
 func canProposeKickFromSecurityCouncilHandler(ctx snroute.Context) {
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	resp, err := canProposeKickFromSecurityCouncil(ctx.Command(), addr)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func proposeKickFromSecurityCouncilHandler(ctx snroute.WriteContext) {
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	blockNumber, err := parseUint32Param(ctx.Request, "blockNumber")
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)

@@ -135,17 +135,33 @@ func proposeReplaceMemberOfSecurityCouncil(c *cli.Command, existingMemberAddress
 }
 
 func canProposeReplaceMemberOfSecurityCouncilHandler(ctx snroute.Context) {
-	existing := common.HexToAddress(paramVal(ctx.Request, "existingAddress"))
+	existing, err := parseAddressParam(ctx.Request, "existingAddress")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	newID := paramVal(ctx.Request, "newId")
-	newAddr := common.HexToAddress(paramVal(ctx.Request, "newAddress"))
+	newAddr, err := parseAddressParam(ctx.Request, "newAddress")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	resp, err := canProposeReplaceMemberOfSecurityCouncil(ctx.Command(), existing, newID, newAddr)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func proposeReplaceMemberOfSecurityCouncilHandler(ctx snroute.WriteContext) {
-	existing := common.HexToAddress(paramVal(ctx.Request, "existingAddress"))
+	existing, err := parseAddressParam(ctx.Request, "existingAddress")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	newID := paramVal(ctx.Request, "newId")
-	newAddr := common.HexToAddress(paramVal(ctx.Request, "newAddress"))
+	newAddr, err := parseAddressParam(ctx.Request, "newAddress")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	blockNumber, err := parseUint32Param(ctx.Request, "blockNumber")
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)
