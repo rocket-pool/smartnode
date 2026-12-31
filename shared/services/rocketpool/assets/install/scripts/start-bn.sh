@@ -215,7 +215,7 @@ if [ "$CC_CLIENT" = "prysm" ]; then
         --eth1-header-req-limit 150 \
         --jwt-secret=/secrets/jwtsecret \
         --api-timeout 20s \
-        --enable-experimental-backfill \
+        --enable-backfill \
         --blob-storage-layout=by-epoch \
         $BN_ADDITIONAL_FLAGS"
 
