@@ -35,7 +35,7 @@ type Task struct {
 // Create notify final balance task
 const notifyFinalBalanceColor = color.FgHiMagenta
 
-var logger = log.NewColorLogger(notifyFinalBalanceColor)
+var logger = log.NewTaskLogger(notifyFinalBalanceColor, "notify-final-balance")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}
@@ -109,7 +109,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		logger.Printlnf("The validator id %d needs a final balance proof", candidate.id)
 		err := t.createFinalBalanceProof(t.RP, mp, state, candidate.id, status)
 		if err != nil {
-			logger.Printlnf("Error creating final balance proof for validator %d: %s", candidate.id, err)
+			logger.Errorlnf("Error creating final balance proof for validator %d: %s", candidate.id, err)
 		}
 	}
 

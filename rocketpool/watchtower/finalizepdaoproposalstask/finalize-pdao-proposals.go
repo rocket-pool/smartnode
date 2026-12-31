@@ -25,7 +25,7 @@ type Task struct {
 // Create finalize PDAO proposals task
 const finalizePdaoProposalsColor = color.FgMagenta
 
-var logger = log.NewColorLogger(finalizePdaoProposalsColor)
+var logger = log.NewTaskLogger(finalizePdaoProposalsColor, "finalize-pdao-proposals")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}

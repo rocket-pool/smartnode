@@ -44,14 +44,14 @@ type Task struct {
 // Create submit rewards Merkle Tree task
 const submitRewardsTreeColor = color.FgHiCyan
 
-var logger = log.NewColorLogger(submitRewardsTreeColor)
+var logger = log.NewTaskLogger(submitRewardsTreeColor, "submit-rewards-tree")
 
 // generationPrefix starts every log line about the task\'s work
 const generationPrefix = "[Merkle Tree]"
 
 const errorColor = color.FgRed
 
-var errLogger = log.NewColorLogger(errorColor)
+var errLogger = log.NewTaskLogger(errorColor, "submit-rewards-tree")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s, m: state.NewNetworkStateManager(s.RP, s.Cfg.Smartnode.GetStateManagerContracts(), s.BC, &logger)}
@@ -209,7 +209,7 @@ func (t *Task) isExistingRewardsFileValid(rewardsTreePath string, intervalsPasse
 	// The file already exists, attempt to read it
 	localRewardsFile, err := rprewards.ReadLocalRewardsFile(rewardsTreePath)
 	if err != nil {
-		logger.Printlnf("WARNING: failed to read %s: %s\nRegenerating file...\n", rewardsTreePath, err.Error())
+		logger.Warnlnf("WARNING: failed to read %s: %s\nRegenerating file...\n", rewardsTreePath, err.Error())
 		return false
 	}
 
@@ -256,7 +256,7 @@ func (t *Task) generateTreeImpl(rp *rocketpool.RocketPool, intervalsPassed time.
 
 	// Log
 	if uint64(intervalsPassed) > 1 {
-		logger.Printlnf("WARNING: %d intervals have passed since the last rewards checkpoint was submitted! Rolling them into one...", uint64(intervalsPassed))
+		logger.Warnlnf("WARNING: %d intervals have passed since the last rewards checkpoint was submitted! Rolling them into one...", uint64(intervalsPassed))
 	}
 	logger.Printlnf("Rewards checkpoint has passed, starting Merkle tree generation for interval %d in the background.\n%s Snapshot Beacon block = %d, EL block = %d, running from %s to %s", currentIndex, generationPrefix, snapshotBeaconBlock, elBlockIndex, startTime, endTime)
 
@@ -347,7 +347,7 @@ func (t *Task) submitRewardsSnapshot(index *big.Int, consensusBlock uint64, exec
 	// Skip submission if the period has already reached consensus.
 	currentRewardIndex, err := t.RP.GetRewardIndex(nil)
 	if err != nil {
-		logger.Printlnf("Could not get current reward index: %s.", err.Error())
+		logger.Errorlnf("Could not get current reward index: %s.", err.Error())
 		logger.Printlnf("Proceeding with submission.")
 	} else if index.Cmp(currentRewardIndex) < 0 {
 		logger.Printlnf("Rewards period %s has already reached consensus (current index is %s), skipping submission.", index.String(), currentRewardIndex.String())

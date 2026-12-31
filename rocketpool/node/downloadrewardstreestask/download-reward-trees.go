@@ -24,7 +24,7 @@ type Task struct {
 // Create manage fee recipient task
 const downloadRewardsTreesColor = color.FgGreen
 
-var logger = log.NewColorLogger(downloadRewardsTreesColor)
+var logger = log.NewTaskLogger(downloadRewardsTreesColor, "download-reward-trees")
 
 // New returns nil unless the user chose to download rewards files.
 func New(s *task.Services) task.Task {

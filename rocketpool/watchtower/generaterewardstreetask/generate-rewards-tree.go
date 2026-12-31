@@ -37,11 +37,11 @@ type Task struct {
 // Create generate rewards Merkle Tree task
 const generateRewardsTreeColor = color.FgHiCyan
 
-var logger = log.NewColorLogger(generateRewardsTreeColor)
+var logger = log.NewTaskLogger(generateRewardsTreeColor, "generate-rewards-tree")
 
 const errorColor = color.FgRed
 
-var errLogger = log.NewColorLogger(errorColor)
+var errLogger = log.NewTaskLogger(errorColor, "generate-rewards-tree")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}

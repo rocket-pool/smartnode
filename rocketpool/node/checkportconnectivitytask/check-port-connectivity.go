@@ -62,7 +62,7 @@ type Task struct {
 // Create check port connectivity task
 const checkPortConnectivityColor = color.FgHiYellow
 
-var logger = log.NewColorLogger(checkPortConnectivityColor)
+var logger = log.NewTaskLogger(checkPortConnectivityColor, "check-port-connectivity")
 
 // New returns nil when port connectivity alerts are off.
 func New(s *task.Services) task.Task {
@@ -124,10 +124,10 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 		}
 	} else {
 		if t.wasEth1PortOpen {
-			logger.Printlnf("WARNING: Execution client P2P port %d is not accessible from the internet.", ecP2PPort)
+			logger.Warnlnf("WARNING: Execution client P2P port %d is not accessible from the internet.", ecP2PPort)
 		}
 		if err := t.alertEth1P2PPortNotOpen(t.Cfg, ecP2PPort); err != nil {
-			logger.Printlnf("WARNING: Could not send Eth1P2PPortNotOpen alert: %s", err.Error())
+			logger.Warnlnf("WARNING: Could not send Eth1P2PPortNotOpen alert: %s", err.Error())
 		}
 	}
 	t.wasEth1PortOpen = ecOpen
@@ -146,10 +146,10 @@ func (t *Task) Run(_ *state.NetworkStateIndex) error {
 		}
 	} else {
 		if t.wasBeaconP2POpen {
-			logger.Printlnf("WARNING: Consensus client P2P port %d is not accessible from the internet.", ccP2PPort)
+			logger.Warnlnf("WARNING: Consensus client P2P port %d is not accessible from the internet.", ccP2PPort)
 		}
 		if err := t.alertBeaconP2PPortNotOpen(t.Cfg, ccP2PPort); err != nil {
-			logger.Printlnf("WARNING: Could not send BeaconP2PPortNotOpen alert: %s", err.Error())
+			logger.Warnlnf("WARNING: Could not send BeaconP2PPortNotOpen alert: %s", err.Error())
 		}
 	}
 	t.wasBeaconP2POpen = ccOpen

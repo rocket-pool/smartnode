@@ -26,7 +26,7 @@ type Task struct {
 // Create dissolve timed out megapool validators task
 const dissolveInvalidCredentialsColor = color.FgHiRed
 
-var logger = log.NewColorLogger(dissolveInvalidCredentialsColor)
+var logger = log.NewTaskLogger(dissolveInvalidCredentialsColor, "dissolve-invalid-credentials")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}
@@ -56,7 +56,7 @@ func (t *Task) dissolveInvalidCredentialValidators(state *state.NetworkStateInde
 			validatorFromState, err := t.BC.GetValidatorStatus(types.ValidatorPubkey(validator.Pubkey), nil)
 			if err != nil {
 				pubkey := types.BytesToValidatorPubkey(validator.Pubkey).String()
-				logger.Printlnf("error getting the beacon state for validator 0x%s on megapool %s: %s", pubkey, validator.MegapoolAddress, err)
+				logger.Errorlnf("error getting the beacon state for validator 0x%s on megapool %s: %s", pubkey, validator.MegapoolAddress, err)
 				continue
 			}
 			if !validatorFromState.Exists {
@@ -108,13 +108,13 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 
 	beaconState, slotTimestamp, err := services.GetHeadBeaconState(t.BC, t.RP.Client)
 	if err != nil {
-		logger.Printlnf("error getting the head beacon state: %v", err)
+		logger.Errorlnf("error getting the head beacon state: %v", err)
 		return
 	}
 
 	validatorProof, slotProof, err := services.GetValidatorProofFromState(t.BC, types.ValidatorPubkey(validator.Pubkey), beaconState)
 	if err != nil {
-		logger.Printlnf("error getting validator proof: %v", err)
+		logger.Errorlnf("error getting validator proof: %v", err)
 		return
 	}
 
@@ -134,5 +134,5 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	}
 
 	// Log
-	logger.Printlnf("Successfully dissolved megapool validator ID: %s from megapool %s. (Invalid credentials)", validator.ValidatorId, validator.MegapoolAddress)
+	logger.Printlnf("Successfully dissolved megapool validator ID: %d from megapool %s. (Invalid credentials)", validator.ValidatorId, validator.MegapoolAddress)
 }

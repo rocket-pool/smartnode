@@ -28,7 +28,7 @@ type Task struct {
 
 const challengeValidatorsExitingColor = color.FgHiBlue
 
-var logger = log.NewColorLogger(challengeValidatorsExitingColor)
+var logger = log.NewTaskLogger(challengeValidatorsExitingColor, "challenge-exit")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}

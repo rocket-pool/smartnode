@@ -76,7 +76,7 @@ type Task struct {
 
 const verifyPdaoPropsColor = color.FgYellow
 
-var logger = log.NewColorLogger(verifyPdaoPropsColor)
+var logger = log.NewTaskLogger(verifyPdaoPropsColor, "verify-pdao-props")
 
 // New returns nil unless the user opted into verifying proposals.
 func New(s *task.Services) task.Task {

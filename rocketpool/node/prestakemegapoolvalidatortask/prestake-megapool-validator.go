@@ -32,7 +32,7 @@ type Task struct {
 // Create prestake megapool validator task
 const prestakeMegapoolValidatorColor = color.FgHiGreen
 
-var logger = log.NewColorLogger(prestakeMegapoolValidatorColor)
+var logger = log.NewTaskLogger(prestakeMegapoolValidatorColor, "prestake-megapool-validator")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s, autoAssignmentDelay: s.Cfg.Smartnode.AutoAssignmentDelay.Value.(uint16)}
@@ -89,7 +89,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			// Call assign
 			err := t.assignDeposit()
 			if err != nil {
-				logger.Printlnf("error assigning the deposit: %v", err)
+				logger.Errorlnf("error assigning the deposit: %v", err)
 				return err
 			}
 		}

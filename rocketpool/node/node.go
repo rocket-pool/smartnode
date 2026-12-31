@@ -103,6 +103,9 @@ func run(c *cli.Command) error {
 	}
 
 	// Configure
+	if err := log.Configure(cfg.Smartnode.GetLogFormat(), cfg.Smartnode.GetLogLevel()); err != nil {
+		errorLog.Println(err)
+	}
 	configureHTTP()
 
 	// Print the current mode

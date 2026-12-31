@@ -30,7 +30,7 @@ type Task struct {
 // Create stake megapool validator task
 const defendChallengeExitColor = color.FgHiGreen
 
-var logger = log.NewColorLogger(defendChallengeExitColor)
+var logger = log.NewTaskLogger(defendChallengeExitColor, "defend-challenge-exit")
 
 func New(s *task.Services) task.Task {
 	t := &Task{Services: *s}
@@ -89,7 +89,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 			err := t.defendChallenge(t.RP, mp, validatorInfo[i].ValidatorId, types.ValidatorPubkey(validatorInfo[i].PubKey), exiting)
 			if err != nil {
-				logger.Printlnf("error defending the challenge: %v", err)
+				logger.Errorlnf("error defending the challenge: %v", err)
 			}
 		}
 

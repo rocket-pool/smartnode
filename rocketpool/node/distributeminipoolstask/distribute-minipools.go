@@ -33,7 +33,7 @@ type Task struct {
 // Create distribute minipools task
 const distributeMinipoolsColor = color.FgHiGreen
 
-var logger = log.NewColorLogger(distributeMinipoolsColor)
+var logger = log.NewTaskLogger(distributeMinipoolsColor, "distribute-minipools")
 
 // New returns nil when auto-distribute is off.
 func New(s *task.Services) task.Task {
@@ -48,7 +48,7 @@ func New(s *task.Services) task.Task {
 		return nil
 	}
 	if t.distributeThreshold.Cmp(t.eight) >= 0 {
-		logger.Printlnf("WARNING: Auto-distribute threshold is more than 8 ETH (%s ETH), reducing to 7.5 ETH for safety", t.distributeThreshold.ToEth())
+		logger.Warnlnf("WARNING: Auto-distribute threshold is more than 8 ETH (%s ETH), reducing to 7.5 ETH for safety", t.distributeThreshold.ToEth())
 		t.distributeThreshold = units.NewMilliEth(7500).ToWei()
 	}
 	return t
@@ -82,7 +82,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			continue
 		}
 		if alertErr := alerting.AlertMinipoolBalanceDistributed(t.Cfg, mpd.MinipoolAddress, err == nil); alertErr != nil {
-			logger.Printlnf("error alerting minipool balance distributed: %v", alertErr)
+			logger.Errorlnf("error alerting minipool balance distributed: %v", alertErr)
 		}
 		if err != nil {
 			logger.Println(fmt.Errorf("Could not distribute balance of minipool %s: %w", mpd.MinipoolAddress.Hex(), err))

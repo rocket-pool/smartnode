@@ -49,7 +49,7 @@ type Task struct {
 // Create check minipool exit requests task
 const checkMinipoolExitRequestsColor = color.FgHiCyan
 
-var logger = log.NewColorLogger(checkMinipoolExitRequestsColor)
+var logger = log.NewTaskLogger(checkMinipoolExitRequestsColor, "check-minipool-exit-requests")
 
 // New returns nil before Saturn 2.
 func New(s *task.Services) task.Task {
@@ -108,7 +108,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		status, err := t.BC.GetValidatorStatus(request.Pubkey, nil)
 		if err != nil {
-			logger.Printlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
+			logger.Errorlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
 			continue
 		}
 		if !status.Exists {
@@ -118,7 +118,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		validatorIndex, err := strconv.ParseUint(status.Index, 10, 64)
 		if err != nil {
-			logger.Printlnf("Error parsing validator index %s: %s", status.Index, err.Error())
+			logger.Errorlnf("Error parsing validator index %s: %s", status.Index, err.Error())
 			continue
 		}
 
@@ -139,7 +139,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			logger.Printlnf("Minipool %s (validator %d) belongs to this node; submitting a voluntary exit", minipoolDetails.MinipoolAddress.Hex(), validatorIndex)
 			err := t.exitOwnMinipool(minipoolDetails, status)
 			if err != nil {
-				logger.Printlnf("Error exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
+				logger.Errorlnf("Error exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
 			}
 			continue
 		}
@@ -162,7 +162,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			logger.Printlnf("Minipool %s (validator %d) uses delegate version %d; submitting ForceExit", minipoolDetails.MinipoolAddress.Hex(), validatorIndex, minipoolDetails.Version)
 			err := t.forceExitMinipool(minipoolDetails)
 			if err != nil {
-				logger.Printlnf("Error force-exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
+				logger.Errorlnf("Error force-exiting minipool %s: %s", minipoolDetails.MinipoolAddress.Hex(), err.Error())
 			}
 			continue
 		}
@@ -192,7 +192,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		err := t.proveDidNotExit(beaconState, state, validator)
 		// dont return if there was an error, just log it so we can continue with the next validator
 		if err != nil {
-			logger.Printlnf("Error proving validator %d did not exit: %s", validator.validatorIndex, err.Error())
+			logger.Errorlnf("Error proving validator %d did not exit: %s", validator.validatorIndex, err.Error())
 		}
 	}
 

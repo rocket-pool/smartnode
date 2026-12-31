@@ -24,7 +24,7 @@ type Task struct {
 // Create provision express tickets task
 const provisionExpressTicketsColor = color.FgMagenta
 
-var logger = log.NewColorLogger(provisionExpressTicketsColor)
+var logger = log.NewTaskLogger(provisionExpressTicketsColor, "provision-express-tickets")
 
 // New returns nil when auto-provision is off.
 func New(s *task.Services) task.Task {

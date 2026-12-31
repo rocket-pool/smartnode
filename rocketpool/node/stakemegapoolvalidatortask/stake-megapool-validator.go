@@ -113,7 +113,7 @@ type Task struct {
 // Create stake megapool validator task
 const stakeMegapoolValidatorColor = color.FgHiBlue
 
-var logger = log.NewColorLogger(stakeMegapoolValidatorColor)
+var logger = log.NewTaskLogger(stakeMegapoolValidatorColor, "stake-megapool-validator")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}
@@ -322,7 +322,7 @@ func (t *Task) submitStake(mp megapool.Megapool, beaconState eth2.BeaconState, s
 		err = t.stakeValidator(t.RP, beaconState, slotTimestamp, mp, validatorId, candidate.pubkey)
 	}
 	if err != nil {
-		logger.Printlnf("Error staking validator %d: %v", validatorId, err)
+		logger.Errorlnf("Error staking validator %d: %v", validatorId, err)
 	}
 	return err
 }

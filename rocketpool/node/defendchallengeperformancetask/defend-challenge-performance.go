@@ -65,7 +65,7 @@ func (c *megapoolPerformanceChallenge) getChallengedEpochs() []uint64 {
 // Create the performance challenge defense task
 const defendChallengePerformanceColor = color.FgHiBlue
 
-var logger = log.NewColorLogger(defendChallengePerformanceColor)
+var logger = log.NewTaskLogger(defendChallengePerformanceColor, "defend-challenge-performance")
 
 // New returns nil before Saturn 2.
 func New(s *task.Services) task.Task {
@@ -89,7 +89,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	// Settlement applies to challenges of either pool type, including those
 	// against other nodes. It must run even when this node has no megapool.
 	if err := t.settleChallengeBonds(t.NodeAddress, state.ElBlockNumber); err != nil {
-		logger.Printlnf("error checking performance challenge bonds: %v", err)
+		logger.Errorlnf("error checking performance challenge bonds: %v", err)
 	}
 
 	ownMegapool := common.Address{}
@@ -115,7 +115,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		if challenge.expired(timestamp) {
 			logger.Printlnf("Challenge %s: response deadline has passed; preparing finalisation.", challenge.challengeId)
 			if err := t.finaliseChallenge(challenge); err != nil {
-				logger.Printlnf("error finalising challenge %s: %v", challenge.challengeId, err)
+				logger.Errorlnf("error finalising challenge %s: %v", challenge.challengeId, err)
 			}
 			continue
 		}
@@ -126,7 +126,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// is simulated again to catch responses mined before submission.
 		status, err := megapool.GetPerformanceChallengeStatus(t.RP, challenge.challengeId, nil)
 		if err != nil {
-			logger.Printlnf("error reading challenge %s: %v", challenge.challengeId, err)
+			logger.Errorlnf("error reading challenge %s: %v", challenge.challengeId, err)
 			continue
 		}
 		if !status.CanDefend(t.NodeAddress, timestamp) {
@@ -140,7 +140,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			continue
 		}
 		if err := t.submitDefense(challenge, defense); err != nil {
-			logger.Printlnf("error defending challenge %s: %v", challenge.challengeId, err)
+			logger.Errorlnf("error defending challenge %s: %v", challenge.challengeId, err)
 		}
 	}
 	return nil
