@@ -17,6 +17,7 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 )
 
@@ -32,7 +33,13 @@ const defendChallengeExitColor = color.FgHiGreen
 var logger = log.NewColorLogger(defendChallengeExitColor)
 
 func New(s *task.Services) task.Task {
-	return &Task{Services: *s}
+	t := &Task{Services: *s}
+	// A locked validator blocks the megapool's distributions, and a correctly
+	// challenged one still needs its exit notified before the late-notify fine
+	// applies, so responses go out whatever the gas price. The node daemon's
+	// policy is always an AutoTxGas.
+	t.Gas = t.Gas.(rpgas.AutoTxGas).BypassingThreshold("NOTICE: Exit challenge responses bypass the automatic TX gas threshold, responding for safety.")
+	return t
 }
 
 // Prestake megapool validator

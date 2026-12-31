@@ -18,6 +18,7 @@ import (
 	log "github.com/rocket-pool/smartnode/shared/logger"
 	"github.com/rocket-pool/smartnode/shared/services"
 	"github.com/rocket-pool/smartnode/shared/services/beacon"
+	rpgas "github.com/rocket-pool/smartnode/shared/services/gas"
 	"github.com/rocket-pool/smartnode/shared/services/state"
 	"github.com/rocket-pool/smartnode/shared/types/eth2"
 )
@@ -34,7 +35,12 @@ const notifyValidatorExitColor = color.FgHiYellow
 var logger = log.NewColorLogger(notifyValidatorExitColor)
 
 func New(s *task.Services) task.Task {
-	return &Task{Services: *s}
+	t := &Task{Services: *s}
+	// A notification later than notify.threshold epochs before the withdrawable
+	// epoch is fined (late.notify.fine), so it can't wait for gas to come down.
+	// The node daemon's policy is always an AutoTxGas.
+	t.Gas = t.Gas.(rpgas.AutoTxGas).BypassingThreshold("NOTICE: Exit notifications bypass the automatic TX gas threshold, because a late notification is fined.")
+	return t
 }
 
 // Prestake megapool validator
