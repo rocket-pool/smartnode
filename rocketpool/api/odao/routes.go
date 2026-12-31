@@ -109,13 +109,26 @@ func parseWei(r *http.Request, name string) (units.Wei, error) {
 	return val, nil
 }
 
-func parseInviteParams(r *http.Request) (common.Address, string, string, error) {
-	addrStr := r.URL.Query().Get("address")
-	if addrStr == "" {
-		addrStr = r.FormValue("address")
+// parseAddress reads a required, nonzero hex address. HexToAddress alone never fails: it maps a malformed value
+// to the zero address and left-pads a truncated one into an address nobody holds.
+func parseAddress(r *http.Request, name string) (common.Address, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		raw = r.FormValue(name)
 	}
-	if addrStr == "" {
-		return common.Address{}, "", "", fmt.Errorf("missing required parameter: address")
+	if raw == "" {
+		return common.Address{}, fmt.Errorf("missing required parameter: %s", name)
+	}
+	if !common.IsHexAddress(raw) || common.HexToAddress(raw) == (common.Address{}) {
+		return common.Address{}, fmt.Errorf("invalid %s '%s': a nonzero address is required", name, raw)
+	}
+	return common.HexToAddress(raw), nil
+}
+
+func parseInviteParams(r *http.Request) (common.Address, string, string, error) {
+	addr, err := parseAddress(r, "address")
+	if err != nil {
+		return common.Address{}, "", "", err
 	}
 	memberId := r.URL.Query().Get("memberId")
 	if memberId == "" {
@@ -125,28 +138,25 @@ func parseInviteParams(r *http.Request) (common.Address, string, string, error) 
 	if memberUrl == "" {
 		memberUrl = r.FormValue("memberUrl")
 	}
-	return common.HexToAddress(addrStr), memberId, memberUrl, nil
+	return addr, memberId, memberUrl, nil
 }
 
 func parseKickParams(r *http.Request) (common.Address, units.Wei, error) {
-	addrStr := r.URL.Query().Get("address")
-	if addrStr == "" {
-		addrStr = r.FormValue("address")
-	}
-	if addrStr == "" {
-		return common.Address{}, units.Wei{}, fmt.Errorf("missing required parameter: address")
+	addr, err := parseAddress(r, "address")
+	if err != nil {
+		return common.Address{}, units.Wei{}, err
 	}
 	fine, err := parseWei(r, "fineAmountWei")
 	if err != nil {
 		return common.Address{}, units.Wei{}, err
 	}
-	return common.HexToAddress(addrStr), fine, nil
+	return addr, fine, nil
 }
 
 func parsePenaliseParams(r *http.Request) (common.Address, *big.Int, units.Wei, error) {
-	addrStr := r.URL.Query().Get("megapoolAddress")
-	if addrStr == "" {
-		addrStr = r.FormValue("megapoolAddress")
+	addr, err := parseAddress(r, "megapoolAddress")
+	if err != nil {
+		return common.Address{}, nil, units.Wei{}, err
 	}
 	blockStr := r.URL.Query().Get("block")
 	if blockStr == "" {
@@ -160,5 +170,5 @@ func parsePenaliseParams(r *http.Request) (common.Address, *big.Int, units.Wei, 
 	if err != nil {
 		return common.Address{}, nil, units.Wei{}, err
 	}
-	return common.HexToAddress(addrStr), block, amount, nil
+	return addr, block, amount, nil
 }

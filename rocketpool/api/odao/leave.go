@@ -1,8 +1,6 @@
 package odao
 
 import (
-	"fmt"
-
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
@@ -115,9 +113,9 @@ func canLeaveHandler(ctx snroute.Context) {
 }
 
 func leaveHandler(ctx snroute.WriteContext) {
-	bondRefundStr := ctx.Request.FormValue("bondRefundAddress")
-	if bondRefundStr == "" {
-		response.WriteErrorResponse(ctx.Writer, fmt.Errorf("missing required parameter: bondRefundAddress"))
+	bondRefundAddress, err := parseAddress(ctx.Request, "bondRefundAddress")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
 		return
 	}
 	opts, err := ctx.Transactor()
@@ -125,6 +123,6 @@ func leaveHandler(ctx snroute.WriteContext) {
 		response.WriteErrorResponse(ctx.Writer, err)
 		return
 	}
-	resp, err := leave(ctx.Command(), common.HexToAddress(bondRefundStr), opts)
+	resp, err := leave(ctx.Command(), bondRefundAddress, opts)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
