@@ -19,6 +19,30 @@ import (
 	"github.com/rocket-pool/smartnode/shared/units"
 )
 
+func isFinaliseOnly(mp api.MinipoolCloseDetails) bool {
+	return mp.MinipoolStatus != types.Dissolved && mp.Distributed && mp.Balance.Sub(mp.Refund).Cmp(units.NewEth(8).ToWei()) < 0
+}
+
+func formatCloseOption(mp api.MinipoolCloseDetails) string {
+	if mp.MinipoolStatus == types.Dissolved {
+		return fmt.Sprintf("%s (%.6f ETH will be returned)", mp.Address.Hex(), mp.Balance.ToEth().Truncate(6))
+	}
+	if isFinaliseOnly(mp) {
+		leftover := mp.Balance.Sub(mp.Refund)
+		switch {
+		case mp.Refund.IsZero() && leftover.IsPositive():
+			return fmt.Sprintf("%s (balance already distributed; ready to finalise, %s ETH leftover will go to rETH)", mp.Address.Hex(), leftover.ToEth())
+		case mp.Refund.IsZero():
+			return fmt.Sprintf("%s (balance already distributed; ready to finalise)", mp.Address.Hex())
+		case leftover.IsPositive():
+			return fmt.Sprintf("%s (balance already distributed; finalising sends your refund of %.6f ETH, %s ETH leftover will go to rETH)", mp.Address.Hex(), mp.Refund.ToEth().Truncate(6), leftover.ToEth())
+		default:
+			return fmt.Sprintf("%s (balance already distributed; finalising sends your refund of %.6f ETH)", mp.Address.Hex(), mp.Refund.ToEth().Truncate(6))
+		}
+	}
+	return fmt.Sprintf("%s (%.6f ETH available, %.6f ETH is yours plus a refund of %.6f ETH)", mp.Address.Hex(), mp.Balance.ToEth().Truncate(6), mp.NodeShare.ToEth().Truncate(6), mp.Refund.ToEth().Truncate(6))
+}
+
 func closeMinipools(minipool string, confirmSlashing, yes, bundle bool) error {
 
 	// Get RP client
@@ -154,13 +178,7 @@ func closeMinipools(minipool string, confirmSlashing, yes, bundle bool) error {
 		options := make([]string, len(closableMinipools)+1)
 		options[0] = "All available minipools"
 		for mi, minipool := range closableMinipools {
-			if minipool.MinipoolStatus == types.Dissolved {
-				options[mi+1] = fmt.Sprintf("%s (%.6f ETH will be returned)", minipool.Address.Hex(), minipool.Balance.ToEth().Truncate(6))
-			} else if minipool.Distributed {
-				options[mi+1] = fmt.Sprintf("%s (balance already distributed; finalising sends your refund of %.6f ETH)", minipool.Address.Hex(), minipool.Refund.ToEth().Truncate(6))
-			} else {
-				options[mi+1] = fmt.Sprintf("%s (%.6f ETH available, %.6f ETH is yours plus a refund of %.6f ETH)", minipool.Address.Hex(), minipool.Balance.ToEth().Truncate(6), minipool.NodeShare.ToEth().Truncate(6), minipool.Refund.ToEth().Truncate(6))
-			}
+			options[mi+1] = formatCloseOption(minipool)
 		}
 		selected, _ := prompt.Select("Please select a minipool to close:", options)
 
@@ -196,12 +214,22 @@ func closeMinipools(minipool string, confirmSlashing, yes, bundle bool) error {
 	yellowThreshold := units.NewMilliEth(31500).ToWei()
 	thirtyTwo := units.NewEth(32).ToWei()
 	for _, minipool := range selectedMinipools {
-		// Dissolved minipools can always be closed, and distributed ones only need finalising
-		if minipool.MinipoolStatus == types.Dissolved || minipool.Distributed {
+		// Dissolved minipools can always be closed
+		if minipool.MinipoolStatus == types.Dissolved {
 			continue
 		}
 		// Check the distributableBalance, minus any refunds
 		distributableBalance := minipool.Balance.Sub(minipool.Refund)
+		if isFinaliseOnly(minipool) {
+			// Any ETH left above the refund is sent entirely to rETH by finalise()
+			if distributableBalance.IsPositive() {
+				if !prompt.ConfirmYellow("WARNING: Minipool %s has %s ETH above your refund balance. Finalising directly will send this entire amount to rETH. Run `rocketpool minipool distribute-balance` first to claim your share, or confirm to finalise anyway.", minipool.Address.Hex(), distributableBalance.ToEth()) {
+					fmt.Println("Cancelled.")
+					return nil
+				}
+			}
+			continue
+		}
 		// If it's under 8, it shouldn't be closed, and must be distributed.
 		if distributableBalance.Cmp(eight) < 0 {
 			fmt.Printf("Cannot close minipool %s: it has an effective balance of %.6f ETH which is too low to close the minipool. Please run `rocketpool minipool distribute-balance` on it instead.\n", minipool.Address.Hex(), distributableBalance.ToEth().Truncate(6))

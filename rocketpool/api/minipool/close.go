@@ -28,6 +28,47 @@ import (
 // Gas can't be estimated against current chain state (the fee distributor's distribute() in the bundle hasn't executed yet)
 const distributeBalanceBundleGasLimit uint64 = 600000
 
+type minipoolCloseAction int
+
+const (
+	closeActionNone minipoolCloseAction = iota
+	closeActionDissolved
+	closeActionFinalise
+	closeActionDistribute
+)
+
+var minipoolCloseThreshold = units.NewEth(8).ToWei()
+
+func classifyMinipoolClose(status types.MinipoolStatus, balance, refund units.Wei, distributed bool) minipoolCloseAction {
+	switch status {
+	case types.Dissolved:
+		return closeActionDissolved
+
+	case types.Staking, types.Withdrawable:
+		// Ignore minipools with a balance lower than the refund
+		if balance.Cmp(refund) < 0 {
+			return closeActionNone
+		}
+
+		// If effective balance is >= 8 ETH, distributeBalance(false) splits it properly and finalises,
+		// even if userDistributed was set earlier (finalise() would send all leftover ETH to rETH).
+		effectiveBalance := balance.Sub(refund)
+		if effectiveBalance.Cmp(minipoolCloseThreshold) >= 0 {
+			return closeActionDistribute
+		}
+
+		// Below 8 ETH, only minipools already distributed by a user can be finalised directly.
+		if distributed {
+			return closeActionFinalise
+		}
+
+		return closeActionNone
+
+	default:
+		return closeActionNone
+	}
+}
+
 func getMinipoolCloseDetailsForNode(c *cli.Command) (*api.GetMinipoolCloseDetailsForNodeResponse, error) {
 
 	// Get services
@@ -172,13 +213,18 @@ func getMinipoolCloseDetails(rp *rocketpool.RocketPool, minipoolAddress common.A
 		return details, nil
 	}
 
+	mpv3, success := minipool.GetMinipoolAsV3(mp)
+	if !success {
+		return api.MinipoolCloseDetails{}, fmt.Errorf("cannot create v3 binding for minipool %s, version %d", minipoolAddress.Hex(), details.MinipoolVersion)
+	}
+
 	// Get the balance / share info and status details
 	var wg1 errgroup.Group
 	wg1.Go(func() error {
 		var err error
 		details.Balance, err = rp.Client.BalanceAt(context.Background(), minipoolAddress, nil)
 		if err != nil {
-			return fmt.Errorf("error getting finalized status of minipool %s: %w", minipoolAddress.Hex(), err)
+			return fmt.Errorf("error getting balance of minipool %s: %w", minipoolAddress.Hex(), err)
 		}
 		return nil
 	})
@@ -215,10 +261,6 @@ func getMinipoolCloseDetails(rp *rocketpool.RocketPool, minipoolAddress common.A
 		return nil
 	})
 	wg1.Go(func() error {
-		mpv3, success := minipool.GetMinipoolAsV3(mp)
-		if !success {
-			return fmt.Errorf("cannot create v3 binding for minipool %s, version %d", minipoolAddress.Hex(), details.MinipoolVersion)
-		}
 		var err error
 		details.Distributed, err = mpv3.GetUserDistributed(nil)
 		if err != nil {
@@ -238,73 +280,43 @@ func getMinipoolCloseDetails(rp *rocketpool.RocketPool, minipoolAddress common.A
 	}
 
 	// Make sure it's in a closeable state
-	effectiveBalance := details.Balance.Sub(details.Refund)
-	switch details.MinipoolStatus {
-	case types.Dissolved:
-		details.CanClose = true
-
-	case types.Staking, types.Withdrawable:
-		// Someone else already distributed the balance; only finalise is left and the balance is just the node's refund
-		if details.Distributed {
-			details.CanClose = true
-			break
-		}
-
-		// Ignore minipools with a balance lower than the refund
-		if details.Balance.Cmp(details.Refund) == -1 {
-			details.CanClose = false
-			return details, nil
-		}
-
-		// Ignore minipools with an effective balance lower than v3 rewards-vs-exit cap
-		eight := units.NewEth(8).ToWei()
-		if effectiveBalance.Cmp(eight) == -1 {
-			details.CanClose = false
-			return details, nil
-		}
-
-		details.CanClose = true
-
-	case types.Initialized, types.Prelaunch:
+	action := classifyMinipoolClose(details.MinipoolStatus, details.Balance, details.Refund, details.Distributed)
+	if action == closeActionNone {
 		details.CanClose = false
 		return details, nil
 	}
+	details.CanClose = true
 
-	// If it's dissolved, just close it
-	if details.MinipoolStatus == types.Dissolved {
-		// Get gas estimate
+	// Estimate gas for the selected close action
+	switch action {
+	case closeActionDissolved:
 		gasLimits, err := mp.EstimateCloseGas(opts)
 		if err != nil {
 			return api.MinipoolCloseDetails{}, fmt.Errorf("error estimating close gas for MP %s: %w", minipoolAddress.Hex(), err)
 		}
 		details.GasLimits = gasLimits
-	} else {
-		// Check if it's an upgraded Atlas-era minipool
-		mpv3, success := minipool.GetMinipoolAsV3(mp)
-		if success {
-			if details.Distributed {
-				// It's already been distributed so just finalize it
-				gasLimits, err := mpv3.EstimateFinaliseGas(opts)
-				if err != nil {
-					return api.MinipoolCloseDetails{}, fmt.Errorf("error estimating finalise gas for MP %s: %w", minipoolAddress.Hex(), err)
-				}
-				details.GasLimits = gasLimits
-			} else {
-				details.NodeShare, err = mp.CalculateNodeShare(effectiveBalance, nil)
-				if err != nil {
-					return api.MinipoolCloseDetails{}, fmt.Errorf("error getting node share of minipool %s: %w", mp.GetAddress().Hex(), err)
-				}
 
-				// Do a distribution, which will finalize it
-				gasLimits, err := mpv3.EstimateDistributeBalanceGas(false, opts)
-				if err != nil {
-					return api.MinipoolCloseDetails{}, fmt.Errorf("error estimating distribute balance gas for MP %s: %w", minipoolAddress.Hex(), err)
-				}
-				details.GasLimits = gasLimits
-			}
-		} else {
-			return api.MinipoolCloseDetails{}, fmt.Errorf("cannot create v3 binding for minipool %s, version %d", minipoolAddress.Hex(), mp.GetVersion())
+	case closeActionFinalise:
+		// It's already been distributed and has no >=8 ETH capital left to split, so just finalize it
+		gasLimits, err := mpv3.EstimateFinaliseGas(opts)
+		if err != nil {
+			return api.MinipoolCloseDetails{}, fmt.Errorf("error estimating finalise gas for MP %s: %w", minipoolAddress.Hex(), err)
 		}
+		details.GasLimits = gasLimits
+
+	case closeActionDistribute:
+		effectiveBalance := details.Balance.Sub(details.Refund)
+		details.NodeShare, err = mp.CalculateNodeShare(effectiveBalance, nil)
+		if err != nil {
+			return api.MinipoolCloseDetails{}, fmt.Errorf("error getting node share of minipool %s: %w", mp.GetAddress().Hex(), err)
+		}
+
+		// Do a distribution, which will finalize it
+		gasLimits, err := mpv3.EstimateDistributeBalanceGas(false, opts)
+		if err != nil {
+			return api.MinipoolCloseDetails{}, fmt.Errorf("error estimating distribute balance gas for MP %s: %w", minipoolAddress.Hex(), err)
+		}
+		details.GasLimits = gasLimits
 	}
 
 	return details, nil
@@ -341,6 +353,8 @@ func closeMinipool(c *cli.Command, minipoolAddress common.Address, t *snroute.Tr
 	// Get some details
 	var status types.MinipoolStatus
 	var distributed bool
+	var balance units.Wei
+	var refund units.Wei
 	var wg errgroup.Group
 	wg.Go(func() error {
 		var err error
@@ -358,26 +372,48 @@ func closeMinipool(c *cli.Command, minipoolAddress common.Address, t *snroute.Tr
 		}
 		return nil
 	})
+	wg.Go(func() error {
+		var err error
+		balance, err = rp.Client.BalanceAt(context.Background(), minipoolAddress, nil)
+		if err != nil {
+			return fmt.Errorf("error getting balance of minipool %s: %w", minipoolAddress.Hex(), err)
+		}
+		return nil
+	})
+	wg.Go(func() error {
+		var err error
+		refund, err = mp.GetNodeRefundBalance(nil)
+		if err != nil {
+			return fmt.Errorf("error getting refund balance of minipool %s: %w", minipoolAddress.Hex(), err)
+		}
+		return nil
+	})
 
 	if err := wg.Wait(); err != nil {
 		return nil, err
 	}
 
-	if status == types.Dissolved {
+	switch classifyMinipoolClose(status, balance, refund, distributed) {
+	case closeActionNone:
+		return nil, fmt.Errorf("minipool %s cannot be closed in its current state (status: %s, balance: %s ETH, refund: %s ETH, distributed: %t)", minipoolAddress.Hex(), status.String(), balance.ToEth(), refund.ToEth(), distributed)
+
+	case closeActionDissolved:
 		// If it's dissolved, just close it
 		hash, err := mp.Close(opts)
 		if err != nil {
 			return nil, err
 		}
 		response.TxHash = hash
-	} else if distributed {
-		// It's already been distributed so just finalize it
+
+	case closeActionFinalise:
+		// It's already been distributed and has no >=8 ETH capital left to split, so just finalize it
 		hash, err := mpv3.Finalise(opts)
 		if err != nil {
 			return nil, err
 		}
 		response.TxHash = hash
-	} else {
+
+	case closeActionDistribute:
 		cfg, err := services.GetConfig(c)
 		if err != nil {
 			return nil, fmt.Errorf("error getting config: %w", err)
