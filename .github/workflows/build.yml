@@ -31,6 +31,7 @@ jobs:
         env:
           VERSION: ${{steps.get_version.outputs.sn_version}}
         with:
+          source: .
           push: false
           files: docker/daemon-bake.hcl
           targets: smartnode

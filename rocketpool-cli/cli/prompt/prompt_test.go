@@ -101,3 +101,42 @@ func (w *headWriter) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+
+func TestPromptFollowsReplacedStdin(t *testing.T) {
+	withStdin := func(t *testing.T, input string) {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.WriteString(input); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		prev := os.Stdin
+		os.Stdin = r
+		t.Cleanup(func() {
+			os.Stdin = prev
+			_ = r.Close()
+		})
+	}
+
+	t.Run("first pipe with two buffered answers", func(t *testing.T) {
+		withStdin(t, "y\nn\n")
+		if !Confirm("First?") {
+			t.Fatal("expected first Confirm to return true")
+		}
+		if Confirm("Second?") {
+			t.Fatal("expected second Confirm to return false")
+		}
+	})
+
+	t.Run("second pipe reinitializes scanner", func(t *testing.T) {
+		withStdin(t, "y\n")
+		if !Confirm("Third?") {
+			t.Fatal("expected Confirm on replaced os.Stdin to return true")
+		}
+	})
+}

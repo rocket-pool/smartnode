@@ -18,8 +18,20 @@ import (
 )
 
 // Shared by every prompt: a new scanner per prompt would drop what the previous one had already
-// buffered, such as the answers to the next prompts when they are piped in
-var scanner = bufio.NewScanner(os.Stdin)
+// buffered, such as the answers to the next prompts when they are piped in.
+// Reinitialized if os.Stdin is replaced (for example in tests).
+var (
+	scanner       *bufio.Scanner
+	scannerSource *os.File
+)
+
+func stdinScanner() *bufio.Scanner {
+	if scanner == nil || scannerSource != os.Stdin {
+		scannerSource = os.Stdin
+		scanner = bufio.NewScanner(os.Stdin)
+	}
+	return scanner
+}
 
 // Prompt for user input
 func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt string) string {
@@ -28,13 +40,14 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 	fmt.Println(initialPrompt)
 
 	// Get valid user input
+	s := stdinScanner()
 	format := regexp.MustCompile(expectedFormat)
 	for {
 		// Once stdin is exhausted or errors, every further Scan fails, so asking again would loop forever
-		if !scanner.Scan() {
-			exitNoInput(scanner.Err())
+		if !s.Scan() {
+			exitNoInput(s.Err())
 		}
-		if format.MatchString(scanner.Text()) {
+		if format.MatchString(s.Text()) {
 			break
 		}
 		fmt.Println("")
@@ -43,7 +56,7 @@ func Prompt(initialPrompt string, expectedFormat string, incorrectFormatPrompt s
 	fmt.Println("")
 
 	// Return user input
-	return scanner.Text()
+	return s.Text()
 
 }
 

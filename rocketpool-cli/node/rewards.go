@@ -51,7 +51,7 @@ func getRewards(yes bool) error {
 	if len(missingIntervals) > 0 || len(invalidIntervals) > 0 {
 		fmt.Println()
 		color.LightBluePrintln("NOTE: If you would like to regenerate these tree files manually, please answer `n` to the prompt below and run `rocketpool network generate-rewards-tree` before claiming your rewards.")
-		if !yes || !prompt.Confirm("Would you like to download all missing rewards tree files now?") {
+		if prompt.Declined(yes, "Would you like to download all missing rewards tree files now?") {
 			fmt.Println("Cancelled.")
 			return nil
 		}
