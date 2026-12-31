@@ -251,12 +251,18 @@ func TestMegapoolFeeRecipientFollowsSmoothingPool(t *testing.T) {
 		finalizedEpoch   uint64
 		global, megapool common.Address
 		seedOverride     *common.Address
+		noMinipools      bool
 	}{
 		{name: "never joined", inSmoothingPool: false, finalizedEpoch: 102, global: distributor, megapool: megapool},
 		{name: "joined", inSmoothingPool: true, finalizedEpoch: 102, global: smoothingPool, megapool: smoothingPool},
 		{name: "opted out, cooling down", inSmoothingPool: false, finalizedEpoch: 100, global: smoothingPool, megapool: smoothingPool},
 		{name: "opted out, cooling down recovers stale megapool override", inSmoothingPool: false, finalizedEpoch: 100, global: smoothingPool, megapool: smoothingPool, seedOverride: &megapool},
 		{name: "opted out", inSmoothingPool: false, finalizedEpoch: 101, global: distributor, megapool: megapool},
+		// The validator client keeps the overrides after the last minipool is closed
+		{name: "last minipool closed", inSmoothingPool: false, finalizedEpoch: 101, global: megapool, megapool: megapool, noMinipools: true},
+		{name: "joined without minipools", inSmoothingPool: true, finalizedEpoch: 102, global: smoothingPool, megapool: smoothingPool, noMinipools: true},
+		{name: "opted out without minipools, cooling down", inSmoothingPool: false, finalizedEpoch: 100, global: smoothingPool, megapool: smoothingPool, noMinipools: true},
+		{name: "opted out without minipools", inSmoothingPool: false, finalizedEpoch: 101, global: megapool, megapool: megapool, noMinipools: true},
 	} {
 		// The global fee recipient is already up to date, so the validator client isn't restarted
 		if err := rpsvc.UpdateGlobalFeeRecipientFile(step.global, cfg); err != nil {
@@ -268,6 +274,10 @@ func TestMegapoolFeeRecipientFollowsSmoothingPool(t *testing.T) {
 			vc.overrides[loadedHex] = step.seedOverride.Hex()
 		}
 		vc.lock.Unlock()
+		minipoolCount := big.NewInt(1)
+		if step.noMinipools {
+			minipoolCount = big.NewInt(0)
+		}
 		snapshot := &state.NetworkStateIndex{
 			NetworkState: &state.NetworkState{
 				BeaconConfig:   beaconConfig,
@@ -278,7 +288,7 @@ func TestMegapoolFeeRecipientFollowsSmoothingPool(t *testing.T) {
 				FeeDistributorAddress:            distributor,
 				MegapoolAddress:                  megapool,
 				MegapoolValidatorCount:           2,
-				MinipoolCount:                    big.NewInt(1),
+				MinipoolCount:                    minipoolCount,
 				SmoothingPoolRegistrationState:   step.inSmoothingPool,
 				SmoothingPoolRegistrationChanged: big.NewInt(changed.Unix()),
 			}},
@@ -397,5 +407,41 @@ func TestManageFeeRecipientUpdatesPerKeyBeforeRestart(t *testing.T) {
 				t.Fatalf("expected keymanager requests after restart only (before=%v, after=%v)", sawRequestBeforeRestart, sawRequestAfterRestart)
 			}
 		})
+	}
+}
+
+func TestManageFeeRecipientWithoutMinipoolsNeedsNoKeymanagerToken(t *testing.T) {
+	nodeAddress := common.HexToAddress("0x1111111111111111111111111111111111111111")
+	megapool := common.HexToAddress("0x3333333333333333333333333333333333333333")
+	dir := t.TempDir()
+	cfg, err := config.NewRocketPoolConfig(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Smartnode.DataPath.Value = dir
+	if err := os.MkdirAll(filepath.Dir(cfg.Smartnode.GetGlobalFeeRecipientFilePath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := rpsvc.UpdateGlobalFeeRecipientFile(megapool, cfg); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := &state.NetworkStateIndex{
+		NetworkState: &state.NetworkState{NetworkDetails: &rpstate.NetworkDetails{}},
+		NodeDetailsByAddress: map[common.Address]*rpstate.NativeNodeDetails{nodeAddress: {
+			NodeAddress:                      nodeAddress,
+			MegapoolAddress:                  megapool,
+			MegapoolValidatorCount:           1,
+			MinipoolCount:                    big.NewInt(0),
+			SmoothingPoolRegistrationChanged: big.NewInt(0),
+		}},
+		MegapoolToPubkeysMap: map[common.Address][]types.ValidatorPubkey{megapool: {{2}}},
+	}
+	task := &Task{Services: rptask.Services{
+		Cfg:    cfg,
+		Wallet: feeRecipientTestWallet{address: nodeAddress},
+		BC:     feeRecipientTestBeacon{},
+	}}
+	if err := task.Run(snapshot); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
