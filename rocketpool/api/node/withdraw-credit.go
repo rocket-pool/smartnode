@@ -47,19 +47,6 @@ func canNodeWithdrawCredit(c *cli.Command, amountWei units.Wei) (*api.CanNodeWit
 		return err
 	})
 
-	// Get gas estimate
-	wg.Go(func() error {
-		opts, err := w.GetNodeAccountTransactor()
-		if err != nil {
-			return err
-		}
-		gasLimits, err := node.EstimateWithdrawCreditGas(rp, amountWei, opts)
-		if err == nil {
-			response.GasLimits = gasLimits
-		}
-		return err
-	})
-
 	// Wait for data
 	if err := wg.Wait(); err != nil {
 		return nil, err
@@ -70,6 +57,20 @@ func canNodeWithdrawCredit(c *cli.Command, amountWei units.Wei) (*api.CanNodeWit
 
 	// Update & return response
 	response.CanWithdraw = !(response.InsufficientBalance)
+	if !response.CanWithdraw {
+		return &response, nil
+	}
+
+	// Get gas estimate (it reverts when the checks above fail, which would hide their reasons)
+	opts, err := w.GetNodeAccountTransactor()
+	if err != nil {
+		return nil, err
+	}
+	gasLimits, err := node.EstimateWithdrawCreditGas(rp, amountWei, opts)
+	if err != nil {
+		return nil, err
+	}
+	response.GasLimits = gasLimits
 	return &response, nil
 
 }

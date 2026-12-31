@@ -77,6 +77,7 @@ func nodeWithdrawCredit(amount string, yes bool) error {
 		if canWithdraw.InsufficientBalance {
 			fmt.Println("The node's credit balance is insufficient.")
 		}
+		return nil
 	}
 
 	// Assign max fees

@@ -205,6 +205,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 			if canWithdraw.HasDifferentRPLWithdrawalAddress {
 				fmt.Println("The RPL withdrawal address has been set, and is not the node address. RPL can only be withdrawn from the RPL withdrawal address.")
 			}
+			return nil
 		}
 
 		// Assign max fees
