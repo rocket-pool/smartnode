@@ -82,10 +82,14 @@ func sendMessage(c *cli.Command, address common.Address, message []byte, t *snro
 }
 
 func canSendMessageHandler(ctx snroute.Context) {
-	addr := common.HexToAddress(ctx.Request.URL.Query().Get("address"))
+	addr, err := parseNodeAddress(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	msgBytes, err := hex.DecodeString(ctx.Request.URL.Query().Get("message"))
 	if err != nil {
-		response.WriteErrorResponse(ctx.Writer, fmt.Errorf("invalid message hex: %ctx.Writer", err))
+		response.WriteErrorResponse(ctx.Writer, fmt.Errorf("invalid message hex: %w", err))
 		return
 	}
 	resp, err := canSendMessage(ctx.Command(), addr, msgBytes)
@@ -93,10 +97,14 @@ func canSendMessageHandler(ctx snroute.Context) {
 }
 
 func sendMessageHandler(ctx snroute.WriteContext) {
-	addr := common.HexToAddress(ctx.Request.FormValue("address"))
+	addr, err := parseNodeAddress(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	msgBytes, err := hex.DecodeString(ctx.Request.FormValue("message"))
 	if err != nil {
-		response.WriteErrorResponse(ctx.Writer, fmt.Errorf("invalid message hex: %ctx.Writer", err))
+		response.WriteErrorResponse(ctx.Writer, fmt.Errorf("invalid message hex: %w", err))
 		return
 	}
 	opts, err := ctx.Transactor()

@@ -227,14 +227,22 @@ func confirmRPLWithdrawalAddress(c *cli.Command, t *snroute.TransactOpts) (*api.
 }
 
 func canSetRplWithdrawalAddressHandler(ctx snroute.Context) {
-	addr := common.HexToAddress(ctx.Request.URL.Query().Get("address"))
+	addr, err := parseNodeAddress(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	confirm := ctx.Request.URL.Query().Get("confirm") == "true"
 	resp, err := canSetRPLWithdrawalAddress(ctx.Command(), addr, confirm)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func setRplWithdrawalAddressHandler(ctx snroute.WriteContext) {
-	addr := common.HexToAddress(ctx.Request.FormValue("address"))
+	addr, err := parseNodeAddress(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	confirm := ctx.Request.FormValue("confirm") == "true"
 	opts, err := ctx.Transactor()
 	if err != nil {
