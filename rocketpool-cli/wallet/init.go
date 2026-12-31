@@ -70,7 +70,7 @@ func initWallet(password string, confirmMnemonicFlag bool, derivationPath string
 	}
 
 	// Do a recover to save the wallet
-	recoverResponse, err := rp.RecoverWallet(response.Mnemonic, true, derivationPath, 0)
+	recoverResponse, err := rp.RecoverWallet(response.Mnemonic, true, false, derivationPath, 0)
 	if err != nil {
 		return fmt.Errorf("error saving wallet: %w", err)
 	}

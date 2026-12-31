@@ -12,7 +12,7 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/rocketpool"
 )
 
-func recoverWallet(password, mnemonic, addressFlag string, skipValidatorKeyRecovery bool, derivationPath string, walletIndex uint, yes bool) error {
+func recoverWallet(password, mnemonic, addressFlag string, skipValidatorKeyRecovery bool, allowPartial bool, derivationPath string, walletIndex uint, yes bool) error {
 
 	// Only check client status when recovering validator keys
 	rp := rocketpool.NewClient()
@@ -58,6 +58,9 @@ func recoverWallet(password, mnemonic, addressFlag string, skipValidatorKeyRecov
 		effects = append(effects, "Leave your validator keys alone (--skip-validator-key-recovery was set)")
 	} else {
 		effects = append(effects, "Regenerate the validator keystores for every validator on this node, for all supported Validator Clients")
+		if allowPartial {
+			effects = append(effects, "Save all validator keys that can be found even if some are missing (--allow-partial-recover was set)")
+		}
 	}
 	effects = append(effects, "Overwrite the existing node wallet and keystore files on disk")
 	if !confirmRecoveryOperation(yes, "You are about to recover your node wallet.", effects) {
@@ -132,26 +135,23 @@ func recoverWallet(password, mnemonic, addressFlag string, skipValidatorKeyRecov
 
 		// Recover wallet
 		stopProgress := startRecoveryProgressReporter(rp)
-		response, err := rp.SearchAndRecoverWallet(mnemonic, address, skipValidatorKeyRecovery)
+		response, err := rp.SearchAndRecoverWallet(mnemonic, address, skipValidatorKeyRecovery, allowPartial)
 		stopProgress()
 		if err != nil {
 			return err
 		}
 
 		// Log & return
-		fmt.Println("The node wallet was successfully recovered.")
+		if len(response.MissingValidatorKeys) > 0 {
+			color.YellowPrintln("The node wallet was recovered, but some validator keys could not be found (--allow-partial-recover).")
+		} else {
+			fmt.Println("The node wallet was successfully recovered.")
+		}
 		fmt.Printf("Derivation path: %s\n", response.DerivationPath)
 		fmt.Printf("Wallet index:    %d\n", response.Index)
 		fmt.Printf("Node account:    %s\n", response.AccountAddress.Hex())
 		if !skipValidatorKeyRecovery {
-			if len(response.ValidatorKeys) > 0 {
-				fmt.Println("Validator keys:")
-				for _, key := range response.ValidatorKeys {
-					fmt.Println(key.Hex())
-				}
-			} else {
-				fmt.Println("No validator keys were found.")
-			}
+			printRecoveredValidatorKeys(cfg, response.ValidatorKeys, response.CustomValidatorKeys, response.MissingValidatorKeys, false)
 		}
 
 	} else {
@@ -176,24 +176,21 @@ func recoverWallet(password, mnemonic, addressFlag string, skipValidatorKeyRecov
 
 		// Recover wallet
 		stopProgress := startRecoveryProgressReporter(rp)
-		response, err := rp.RecoverWallet(mnemonic, skipValidatorKeyRecovery, derivationPath, walletIndex)
+		response, err := rp.RecoverWallet(mnemonic, skipValidatorKeyRecovery, allowPartial, derivationPath, walletIndex)
 		stopProgress()
 		if err != nil {
 			return err
 		}
 
 		// Log & return
-		fmt.Println("The node wallet was successfully recovered.")
+		if len(response.MissingValidatorKeys) > 0 {
+			color.YellowPrintln("The node wallet was recovered, but some validator keys could not be found (--allow-partial-recover).")
+		} else {
+			fmt.Println("The node wallet was successfully recovered.")
+		}
 		fmt.Printf("Node account: %s\n", response.AccountAddress.Hex())
 		if !skipValidatorKeyRecovery {
-			if len(response.ValidatorKeys) > 0 {
-				fmt.Println("Validator keys:")
-				for _, key := range response.ValidatorKeys {
-					fmt.Println(key.Hex())
-				}
-			} else {
-				fmt.Println("No validator keys were found.")
-			}
+			printRecoveredValidatorKeys(cfg, response.ValidatorKeys, response.CustomValidatorKeys, response.MissingValidatorKeys, false)
 		}
 	}
 
