@@ -730,14 +730,16 @@ func (collector *NodeCollector) Collect(channel chan<- prometheus.Metric) {
 		}
 
 		megapoolBeaconBalance = megapoolBeaconBalanceTotal.ToEth().InexactFloat64()
+		nodeShareOfBeaconBalanceWei := megapoolDetails.NodeBond
 		if megapoolBeaconBalanceTotal.Cmp(totalEffectiveBeaconBalance) > 0 {
 			toBeSkimmed := megapoolBeaconBalanceTotal.Sub(totalEffectiveBeaconBalance)
 			rewardsSplit, err := mp.CalculateRewards(toBeSkimmed, nil)
 			if err != nil {
 				return fmt.Errorf("Error calculating megapool rewards: %w", err)
 			}
-			nodeShareofBeaconBalance = rewardsSplit.NodeRewards.Add(megapoolDetails.NodeBond).ToEth().InexactFloat64()
+			nodeShareOfBeaconBalanceWei = nodeShareOfBeaconBalanceWei.Add(rewardsSplit.NodeRewards)
 		}
+		nodeShareofBeaconBalance = nodeShareOfBeaconBalanceWei.ToEth().InexactFloat64()
 
 		return nil
 	})
