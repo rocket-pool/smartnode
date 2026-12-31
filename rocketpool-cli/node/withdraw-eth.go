@@ -81,6 +81,7 @@ func nodeWithdrawEth(amount string, yes bool) error {
 		if canWithdraw.HasDifferentWithdrawalAddress {
 			fmt.Println("The primary withdrawal address has been set, and is not the node address. ETH can only be withdrawn from the primary withdrawal address.")
 		}
+		return nil
 	}
 
 	// Assign max fees

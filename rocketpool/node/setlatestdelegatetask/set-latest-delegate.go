@@ -71,8 +71,9 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	for _, mpd := range minipools {
 		success, err := t.setUseLatestDelegate(mpd, opts)
 		if err != nil {
+			// Don't let one minipool block the rest of the node's minipools
 			logger.Println(fmt.Errorf("Could not set use latest delegate for minipool %s: %w", mpd.MinipoolAddress.Hex(), err))
-			return err
+			continue
 		}
 		if success {
 			successCount++
@@ -117,11 +118,8 @@ func (t *Task) setUseLatestDelegate(mpd *rpstate.NativeMinipoolDetails, callOpts
 		return false, fmt.Errorf("cannot create binding for minipool %s: %w", mpd.MinipoolAddress.Hex(), err)
 	}
 
-	mpv3, success := minipool.GetMinipoolAsV3(mp)
-	if !success {
-		return false, fmt.Errorf("minipool %s cannot be converted to v3 (current version: %d)", mpd.MinipoolAddress.Hex(), mp.GetVersion())
-	}
-	sent, err := t.Transact(&logger, fmt.Sprintf("set use latest delegate for minipool %s", mpd.MinipoolAddress.Hex()), mpv3.EstimateSetUseLatestDelegateGas, mpv3.SetUseLatestDelegate)
+	// setUseLatestDelegate is on every minipool version (the v1/v2 proxy has it too), so no v3 cast
+	sent, err := t.Transact(&logger, fmt.Sprintf("set use latest delegate for minipool %s", mpd.MinipoolAddress.Hex()), mp.EstimateSetUseLatestDelegateGas, mp.SetUseLatestDelegate)
 	if err != nil || !sent {
 		return false, err
 	}

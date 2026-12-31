@@ -91,6 +91,7 @@ func canNodeDeposits(c *cli.Command, count uint64, amountWei units.Wei, minNodeF
 	var status api.MegapoolDetails
 	// Check credit balance
 	wg1.Go(func() error {
+		var err error
 		creditBalanceWei, err = node.GetNodeCreditAndBalance(rp, nodeAccount.Address, nil)
 		if err == nil {
 			response.CreditBalance = creditBalanceWei
@@ -119,6 +120,7 @@ func canNodeDeposits(c *cli.Command, count uint64, amountWei units.Wei, minNodeF
 	})
 
 	wg1.Go(func() error {
+		var err error
 		status, err = services.GetNodeMegapoolDetails(rp, bc, nodeAccount.Address, nil, false)
 		if err != nil {
 			return err
@@ -545,7 +547,10 @@ func executeDepositBatch(
 			return nil, nil, fmt.Errorf("**** ALERT ****\n"+
 				"The following validator pubkey is already in use on the Beacon chain:\n\t%s\n"+
 				"Rocket Pool will not allow you to deposit this validator for your own safety so you do not get slashed.\n"+
-				"PLEASE REPORT THIS TO THE ROCKET POOL DEVELOPERS.\n"+
+				"This key comes from your node wallet, so the wallet's next validator key index is behind the keys you have already used.\n"+
+				"This usually means the wallet was recovered with --skip-validator-key-recovery, or another machine creates validators with the same mnemonic.\n"+
+				"If no other machine uses this mnemonic, run `rocketpool wallet rebuild` to restore your validator keys and the key index, then try again.\n"+
+				"If that doesn't help, PLEASE REPORT THIS TO THE ROCKET POOL DEVELOPERS.\n"+
 				"***************\n", pubKey.Hex())
 		}
 

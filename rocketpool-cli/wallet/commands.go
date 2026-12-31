@@ -98,6 +98,10 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						Aliases: []string{"k"},
 						Usage:   "Recover the node wallet, but do not regenerate its validator keys",
 					},
+					&cli.BoolFlag{
+						Name:  "allow-partial-recover",
+						Usage: "Recover and write as many validator keys as possible even if some cannot be found",
+					},
 					&cli.StringFlag{
 						Name:    "derivation-path",
 						Aliases: []string{"d"},
@@ -145,6 +149,7 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						c.String("mnemonic"),
 						c.String("address"),
 						c.Bool("skip-validator-key-recovery"),
+						c.Bool("allow-partial-recover"),
 						c.String("derivation-path"),
 						uint(c.Uint64("wallet-index")),
 						c.Bool("yes"),
@@ -160,6 +165,10 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				UsageText: "rocketpool wallet rebuild [options]",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
+						Name:  "allow-partial-recover",
+						Usage: "Rebuild and write as many validator keys as possible even if some cannot be found",
+					},
+					&cli.BoolFlag{
 						Name:    "yes",
 						Aliases: []string{"y"},
 						Usage:   "Automatically confirm the rebuild",
@@ -173,7 +182,7 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 					}
 
 					// Run
-					return rebuildWallet(c.Bool("yes"))
+					return rebuildWallet(c.Bool("allow-partial-recover"), c.Bool("yes"))
 
 				},
 			},
@@ -193,6 +202,10 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						Name:    "skip-validator-key-recovery",
 						Aliases: []string{"k"},
 						Usage:   "Recover the node wallet, but do not regenerate its validator keys",
+					},
+					&cli.BoolFlag{
+						Name:  "allow-partial-recover",
+						Usage: "Recover and write as many validator keys as possible even if some cannot be found",
 					},
 					&cli.StringFlag{
 						Name:    "derivation-path",

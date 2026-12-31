@@ -109,13 +109,21 @@ func getCurrentVotingDelegate(c *cli.Command) (*api.PDAOCurrentVotingDelegateRes
 }
 
 func estimateSetVotingDelegateGasHandler(ctx snroute.Context) {
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	resp, err := estimateSetVotingDelegateGas(ctx.Command(), addr)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func setVotingDelegateHandler(ctx snroute.WriteContext) {
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	opts, err := ctx.Transactor()
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)

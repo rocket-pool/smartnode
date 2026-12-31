@@ -76,14 +76,22 @@ func setStakeRplForAllowed(c *cli.Command, caller common.Address, allowed bool, 
 }
 
 func canSetStakeRplForAllowedHandler(ctx snroute.Context) {
-	caller := common.HexToAddress(ctx.Request.URL.Query().Get("caller"))
+	caller, err := parseNodeAddress(ctx.Request, "caller")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	allowed := ctx.Request.URL.Query().Get("allowed") == "true"
 	resp, err := canSetStakeRplForAllowed(ctx.Command(), caller, allowed)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func setStakeRplForAllowedHandler(ctx snroute.WriteContext) {
-	caller := common.HexToAddress(ctx.Request.FormValue("caller"))
+	caller, err := parseNodeAddress(ctx.Request, "caller")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	allowed := ctx.Request.FormValue("allowed") == "true"
 	opts, err := ctx.Transactor()
 	if err != nil {

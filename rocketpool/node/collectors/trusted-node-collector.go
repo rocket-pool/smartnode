@@ -173,7 +173,6 @@ func (collector *TrustedNodeCollector) Collect(channel chan<- prometheus.Metric)
 
 	// Sync
 	var wg errgroup.Group
-	var err error
 
 	var proposals []dao.ProposalDetails
 	memberIds := make(map[common.Address]string)
@@ -190,6 +189,7 @@ func (collector *TrustedNodeCollector) Collect(channel chan<- prometheus.Metric)
 
 	// Get the total staked RPL
 	wg.Go(func() error {
+		var err error
 		proposals, err = dao.GetProposalsWithMember(collector.rp, collector.nodeAddress, nil)
 		if err != nil {
 			return fmt.Errorf("Error getting proposals: %w", err)
@@ -209,17 +209,17 @@ func (collector *TrustedNodeCollector) Collect(channel chan<- prometheus.Metric)
 		return nil
 	})
 
+	// Wait for data
+	if err := wg.Wait(); err != nil {
+		collector.logError(err)
+		return
+	}
+
 	// Only collect fresh participation metrics from chain every 60 seconds as it updates infrequently and takes longer to collect
 	now := time.Now()
 	if now.Unix() > collector.cacheTime.Add(time.Second*60).Unix() {
 		collector.collectSlowMetrics(memberIds)
 		collector.cacheTime = now
-	}
-
-	// Wait for data
-	if err := wg.Wait(); err != nil {
-		collector.logError(err)
-		return
 	}
 
 	lock := sync.Mutex{}

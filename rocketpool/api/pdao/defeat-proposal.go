@@ -34,7 +34,7 @@ func canDefeatProposal(c *cli.Command, proposalId uint64, index uint64) (*api.PD
 
 	// Response
 	response := api.PDAOCanDefeatProposalResponse{}
-	var creationTime time.Time
+	var challengeTime time.Time
 	var challengeWindow time.Duration
 
 	// Sync
@@ -58,10 +58,10 @@ func canDefeatProposal(c *cli.Command, proposalId uint64, index uint64) (*api.PD
 		return err
 	})
 
-	// Get the proposal creation time
+	// Get the time the challenge was submitted; the challenge period runs from there
 	wg.Go(func() error {
 		var err error
-		creationTime, err = protocol.GetProposalCreationTime(rp, proposalId, nil)
+		challengeTime, err = protocol.GetChallengeTimestamp(rp, proposalId, index, nil)
 		return err
 	})
 
@@ -87,7 +87,7 @@ func canDefeatProposal(c *cli.Command, proposalId uint64, index uint64) (*api.PD
 	}
 
 	// Validate
-	defeatStart := creationTime.Add(challengeWindow)
+	defeatStart := challengeTime.Add(challengeWindow)
 	response.StillInChallengeWindow = (time.Until(defeatStart) > 0)
 	response.CanDefeat = !response.DoesNotExist && !response.AlreadyDefeated && !response.InvalidChallengeState && !response.StillInChallengeWindow
 	if !response.CanDefeat {

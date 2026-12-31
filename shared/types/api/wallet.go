@@ -45,22 +45,28 @@ type InitWalletResponse struct {
 
 type RecoverWalletResponse struct {
 	APIResponse
-	AccountAddress common.Address          `json:"accountAddress"`
-	ValidatorKeys  []types.ValidatorPubkey `json:"validatorKeys"`
+	AccountAddress       common.Address          `json:"accountAddress"`
+	ValidatorKeys        []types.ValidatorPubkey `json:"validatorKeys"`
+	CustomValidatorKeys  []types.ValidatorPubkey `json:"customValidatorKeys,omitempty"`
+	MissingValidatorKeys []types.ValidatorPubkey `json:"missingValidatorKeys,omitempty"`
 }
 
 type SearchAndRecoverWalletResponse struct {
 	APIResponse
-	FoundWallet    bool                    `json:"foundWallet"`
-	AccountAddress common.Address          `json:"accountAddress"`
-	DerivationPath string                  `json:"derivationPath"`
-	Index          uint                    `json:"index"`
-	ValidatorKeys  []types.ValidatorPubkey `json:"validatorKeys"`
+	FoundWallet          bool                    `json:"foundWallet"`
+	AccountAddress       common.Address          `json:"accountAddress"`
+	DerivationPath       string                  `json:"derivationPath"`
+	Index                uint                    `json:"index"`
+	ValidatorKeys        []types.ValidatorPubkey `json:"validatorKeys"`
+	CustomValidatorKeys  []types.ValidatorPubkey `json:"customValidatorKeys,omitempty"`
+	MissingValidatorKeys []types.ValidatorPubkey `json:"missingValidatorKeys,omitempty"`
 }
 
 type RebuildWalletResponse struct {
 	APIResponse
-	ValidatorKeys []types.ValidatorPubkey `json:"validatorKeys"`
+	ValidatorKeys        []types.ValidatorPubkey `json:"validatorKeys"`
+	CustomValidatorKeys  []types.ValidatorPubkey `json:"customValidatorKeys,omitempty"`
+	MissingValidatorKeys []types.ValidatorPubkey `json:"missingValidatorKeys,omitempty"`
 }
 
 type KeyRecoveryStatus struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/big"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
@@ -58,9 +59,10 @@ func (s *stubTreeProvider) GetNetworkTree(_ uint32) (*proposals.NetworkVotingTre
 	return s.tree, nil
 }
 
-// stubChallengeStateGetter returns a preconfigured state per (proposal, index).
+// stubChallengeStateGetter returns a preconfigured state and challenge time per (proposal, index).
 type stubChallengeStateGetter struct {
-	states map[[2]uint64]types.ChallengeState
+	states     map[[2]uint64]types.ChallengeState
+	timestamps map[[2]uint64]time.Time
 }
 
 func (s *stubChallengeStateGetter) GetChallengeState(proposalID uint64, index uint64) (types.ChallengeState, error) {
@@ -69,6 +71,10 @@ func (s *stubChallengeStateGetter) GetChallengeState(proposalID uint64, index ui
 		return cs, nil
 	}
 	return types.ChallengeState_Unchallenged, nil
+}
+
+func (s *stubChallengeStateGetter) GetChallengeTimestamp(proposalID uint64, index uint64) (time.Time, error) {
+	return s.timestamps[[2]uint64{proposalID, index}], nil
 }
 
 // stubEventProvider returns pre-configured RootSubmitted events.
@@ -327,6 +333,9 @@ func TestChallengePathAlreadyChallengedWaits(t *testing.T) {
 		states: map[[2]uint64]types.ChallengeState{
 			{pendingProp.ID, 2}: types.ChallengeState_Challenged,
 		},
+		timestamps: map[[2]uint64]time.Time{
+			{pendingProp.ID, 2}: stateSlotTime(ns),
+		},
 	}
 
 	nodeAddr := common.HexToAddress("0x1111111111111111111111111111111111111111")
@@ -463,4 +472,86 @@ func (s *sequentialArtifactChecker) CheckForChallengeableArtifacts(_ protocol.Ro
 	}
 	r := s.results[idx]
 	return r.childIndex, r.node, r.proof, nil
+}
+
+func stateSlotTime(ns *state.NetworkStateIndex) time.Time {
+	return time.Unix(int64(ns.BeaconConfig.GenesisTime+ns.BeaconSlotNumber*ns.BeaconConfig.SecondsPerSlot), 0)
+}
+
+// getDefeatsForChallengeAge runs the flow for the fixture's pending proposal, created days before the state's
+// slot, whose index 2 was challenged challengeAge before that slot and not answered.
+func getDefeatsForChallengeAge(t *testing.T, challengeAge time.Duration) []defeat {
+	t.Helper()
+	provider, err := state.NewStaticNetworkStateProviderFromFile(stateFixture)
+	if err != nil {
+		t.Fatalf("loading state: %v", err)
+	}
+	ns, _ := provider.GetHeadState()
+
+	const challengePeriod = 30 * time.Minute
+	slotTime := stateSlotTime(ns)
+	var pendingProp *protocol.ProtocolDaoProposalDetails
+	for i, p := range ns.ProtocolDaoProposalDetails {
+		if p.State == types.ProtocolDaoProposalState_Pending && p.ID != 0 {
+			pendingProp = &ns.ProtocolDaoProposalDetails[i]
+			break
+		}
+	}
+	if pendingProp == nil {
+		t.Fatal("fixture has no pending proposal")
+	}
+	// A later-round challenge: creation + challenge period ended days ago
+	pendingProp.CreatedTime = slotTime.Add(-3 * 24 * time.Hour)
+	pendingProp.ChallengeWindow = challengePeriod
+
+	localRoot := makeLocalRoot()
+	rootEvent := protocol.RootSubmitted{
+		ProposalID:  big.NewInt(int64(pendingProp.ID)),
+		Proposer:    pendingProp.ProposerAddress,
+		BlockNumber: pendingProp.TargetBlock,
+		Index:       big.NewInt(1),
+		Root:        makeMismatchedOnChainRoot(),
+	}
+	logger := log.NewColorLogger(0)
+	challenges, defeats, err := getChallengesFromState(
+		ns, common.HexToAddress("0x1111111111111111111111111111111111111111"), &logger,
+		&stubBeaconClient{block: beacon.BeaconBlock{ExecutionBlockNumber: ns.ElBlockNumber}},
+		&stubExecutionHeaderSource{},
+		&stubNodeGetter{root: makeMismatchedOnChainRoot()},
+		&stubTreeProvider{tree: &proposals.NetworkVotingTree{VotingTree: &proposals.VotingTree{Nodes: []*types.VotingTreeNode{&localRoot}}}},
+		&stubChallengeStateGetter{
+			states:     map[[2]uint64]types.ChallengeState{{pendingProp.ID, 2}: types.ChallengeState_Challenged},
+			timestamps: map[[2]uint64]time.Time{{pendingProp.ID, 2}: slotTime.Add(-challengeAge)},
+		},
+		&stubEventProvider{events: []protocol.RootSubmitted{rootEvent}},
+		&stubArtifactChecker{childIndex: 2, challengedNode: types.VotingTreeNode{Sum: big.NewInt(500), Hash: common.HexToHash("0xcccc")}},
+		map[uint64]bool{},
+		map[uint64]map[uint64]*protocol.RootSubmitted{},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("getChallengesFromState: %v", err)
+	}
+	if len(challenges) != 0 {
+		t.Errorf("expected 0 challenges, got %d", len(challenges))
+	}
+	return defeats
+}
+
+// TestChallengePathDefeatWaitsForChallengePeriod verifies that a challenge submitted long after the proposal
+// was created is not defeated before its own challenge period ends (RocketDAOProtocolVerifier.defeatProposal
+// requires block.timestamp > challenge timestamp + challenge period, so an earlier defeat reverts).
+func TestChallengePathDefeatWaitsForChallengePeriod(t *testing.T) {
+	if defeats := getDefeatsForChallengeAge(t, 10*time.Minute); len(defeats) != 0 {
+		t.Errorf("expected 0 defeats 10 minutes into a 30 minute challenge period, got %d", len(defeats))
+	}
+}
+
+// TestChallengePathDefeatAfterChallengePeriod verifies that an unanswered challenge is defeated once its
+// challenge period has passed.
+func TestChallengePathDefeatAfterChallengePeriod(t *testing.T) {
+	defeats := getDefeatsForChallengeAge(t, 31*time.Minute)
+	if len(defeats) != 1 || defeats[0].challengedIndex != 2 {
+		t.Errorf("expected 1 defeat at index 2 after the challenge period, got %+v", defeats)
+	}
 }

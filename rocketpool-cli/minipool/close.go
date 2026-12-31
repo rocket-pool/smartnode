@@ -156,6 +156,8 @@ func closeMinipools(minipool string, confirmSlashing, yes, bundle bool) error {
 		for mi, minipool := range closableMinipools {
 			if minipool.MinipoolStatus == types.Dissolved {
 				options[mi+1] = fmt.Sprintf("%s (%.6f ETH will be returned)", minipool.Address.Hex(), minipool.Balance.ToEth().Truncate(6))
+			} else if minipool.Distributed {
+				options[mi+1] = fmt.Sprintf("%s (balance already distributed; finalising sends your refund of %.6f ETH)", minipool.Address.Hex(), minipool.Refund.ToEth().Truncate(6))
 			} else {
 				options[mi+1] = fmt.Sprintf("%s (%.6f ETH available, %.6f ETH is yours plus a refund of %.6f ETH)", minipool.Address.Hex(), minipool.Balance.ToEth().Truncate(6), minipool.NodeShare.ToEth().Truncate(6), minipool.Refund.ToEth().Truncate(6))
 			}
@@ -194,8 +196,8 @@ func closeMinipools(minipool string, confirmSlashing, yes, bundle bool) error {
 	yellowThreshold := units.NewMilliEth(31500).ToWei()
 	thirtyTwo := units.NewEth(32).ToWei()
 	for _, minipool := range selectedMinipools {
-		// Dissolved minipools can always be closed
-		if minipool.MinipoolStatus == types.Dissolved {
+		// Dissolved minipools can always be closed, and distributed ones only need finalising
+		if minipool.MinipoolStatus == types.Dissolved || minipool.Distributed {
 			continue
 		}
 		// Check the distributableBalance, minus any refunds

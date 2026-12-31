@@ -1,6 +1,7 @@
 package pdao
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"math/big"
@@ -10,6 +11,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/protocol"
+	psettings "github.com/rocket-pool/smartnode/bindings/settings/protocol"
 	"github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/bindings/utils/state"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
@@ -81,8 +83,20 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 	if err != nil {
 		return nil, fmt.Errorf("error getting Beacon config: %w", err)
 	}
-	intervalSize := big.NewInt(int64(cfg.Geth.EventLogInterval))
+	eventLogInterval, err := cfg.GetEventLogInterval()
+	if err != nil {
+		return nil, err
+	}
+	intervalSize := big.NewInt(int64(eventLogInterval))
 	verifierAddresses := cfg.Smartnode.GetPreviousRocketDAOProtocolVerifierAddresses()
+	maxBlockAge, err := psettings.GetProposalMaxBlockAge(rp, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error getting proposal max block age: %w", err)
+	}
+	headBlock, err := rp.Client.BlockNumber(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("error getting latest block number: %w", err)
+	}
 
 	// Newest proposals are scanned first. An unreadable window is skipped so
 	// the remaining proposals are still checked.
@@ -90,6 +104,8 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 		props,
 		nodeAccount.Address,
 		beaconCfg.SecondsPerSlot,
+		maxBlockAge,
+		headBlock,
 		func(prop *protocol.ProtocolDaoProposalDetails, startBlock, endBlock *big.Int) ([]protocol.ChallengeSubmitted, error) {
 			return protocol.GetChallengeSubmittedEvents(rp, []uint64{prop.ID}, intervalSize, startBlock, endBlock, verifierAddresses, nil)
 		},
@@ -147,7 +163,7 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 					} else {
 						// This is a challenged index that can be claimed
 						claimResult.RewardableIndices = append(claimResult.RewardableIndices, challengedIndex)
-						claimResult.RewardAmount = claimResult.RewardAmount.Add(propInfo.ChallengeBond)
+						claimResult.RewardAmount = claimResult.RewardAmount.Add(units.NewWei(afterBondBurn(propInfo.ChallengeBond.BigInt())))
 					}
 				}
 			}
@@ -160,6 +176,13 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 				// Ignore the root
 				if challengedIndex == 1 {
 					continue
+				}
+
+				// The contract splits the reward over every round to the defeat
+				// index (one challenge each), paid or not, so count them first
+				onDefeatPath := isRewardedIndex(propInfo.DefeatIndex, challengedIndex)
+				if onDefeatPath {
+					totalContributingChallenges++
 				}
 
 				// Make sure the prop and challenge are in the right states
@@ -185,14 +208,10 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 					claimResult.UnlockableIndices = append(claimResult.UnlockableIndices, challengedIndex)
 				}
 
-				// Check if this challenge contributed to the proposal's defeat
-				if isRewardedIndex(propInfo.DefeatIndex, challengedIndex) {
-					totalContributingChallenges++
-					if isOwnChallenge {
-						// Reward valid challenges from this node
-						rewardCount++
-						claimResult.RewardableIndices = append(claimResult.RewardableIndices, challengedIndex)
-					}
+				// Reward valid challenges from this node that contributed to the proposal's defeat
+				if onDefeatPath && isOwnChallenge {
+					rewardCount++
+					claimResult.RewardableIndices = append(claimResult.RewardableIndices, challengedIndex)
 				}
 			}
 
@@ -208,7 +227,7 @@ func getClaimableBonds(c *cli.Command) (*api.PDAOGetClaimableBondsResponse, erro
 				totalReward := big.NewInt(rewardCount)
 				totalReward.Mul(totalReward, propInfo.ProposalBond.BigInt())
 				totalReward.Div(totalReward, big.NewInt(totalContributingChallenges))
-				claimResult.RewardAmount = claimResult.RewardAmount.Add(units.NewWei(totalReward))
+				claimResult.RewardAmount = claimResult.RewardAmount.Add(units.NewWei(afterBondBurn(totalReward)))
 			}
 		}
 	}
@@ -235,6 +254,8 @@ func collectProposalChallenges(
 	props []protocol.ProtocolDaoProposalDetails,
 	nodeAccount common.Address,
 	secondsPerSlot uint64,
+	maxBlockAge uint64,
+	headBlock uint64,
 	scan func(prop *protocol.ProtocolDaoProposalDetails, startBlock, endBlock *big.Int) ([]protocol.ChallengeSubmitted, error),
 ) (map[uint64]*proposalInfo, []uint64, []uint64, error) {
 	propInfos := map[uint64]*proposalInfo{}
@@ -250,8 +271,7 @@ func collectProposalChallenges(
 		}
 
 		startBlock := big.NewInt(int64(prop.TargetBlock))
-		blockSpan := uint64(prop.ChallengeWindow.Seconds()) / secondsPerSlot
-		endBlock := big.NewInt(int64(uint64(prop.TargetBlock) + blockSpan))
+		endBlock := big.NewInt(int64(getChallengeScanEndBlock(prop, maxBlockAge, secondsPerSlot, headBlock)))
 
 		challengeEvents, err := scan(prop, startBlock, endBlock)
 		if err != nil {
@@ -292,6 +312,18 @@ func unrespondedChallengeRefundable(state types.ProtocolDaoProposalState) bool {
 		state >= types.ProtocolDaoProposalState_QuorumNotMet
 }
 
+// getChallengeScanEndBlock returns the last block that can hold a challenge on
+// the proposal. Challenges can be made the whole time it is Pending (until
+// voting starts); the challenge period is only how long the proposer has to
+// answer each one, so the scan can't stop one challenge period after the
+// target block. The proposal
+// was created at most maxBlockAge blocks after its target block, and a slot
+// holds at most one block, so this never ends early.
+func getChallengeScanEndBlock(prop *protocol.ProtocolDaoProposalDetails, maxBlockAge uint64, secondsPerSlot uint64, headBlock uint64) uint64 {
+	pendingSlots := uint64(max(prop.VotingStartTime.Sub(prop.CreatedTime).Seconds(), 0))/secondsPerSlot + 1
+	return min(uint64(prop.TargetBlock)+maxBlockAge+pendingSlots, headBlock)
+}
+
 func proposalHasClaimableChallenges(prop *protocol.ProtocolDaoProposalDetails, isProposer bool) bool {
 	if isProposer {
 		return prop.State >= types.ProtocolDaoProposalState_QuorumNotMet
@@ -311,6 +343,13 @@ func appendRootChallenge(propInfo *proposalInfo, proposalIDs *[]uint64, challeng
 	*proposalIDs = append(*proposalIDs, propInfo.ID)
 	*challengedIndices = append(*challengedIndices, 1)
 	propInfo.Challenges[1] = &challengeInfo{}
+}
+
+// What a bond claim pays out of amount after the verifier burns 20% of it
+// (RocketDAOProtocolVerifier bondBurnPercent)
+func afterBondBurn(amount *big.Int) *big.Int {
+	burn := new(big.Int).Div(amount, big.NewInt(5))
+	return burn.Sub(amount, burn)
 }
 
 // Check if a node was part of a proposal's defeat path

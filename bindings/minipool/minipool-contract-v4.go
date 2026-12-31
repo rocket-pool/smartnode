@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/core/types"
@@ -31,7 +32,7 @@ type MinipoolV4 interface {
 	ReduceBondAmount(opts *bind.TransactOpts) (common.Hash, error)
 	EstimatePromoteGas(opts *bind.TransactOpts) (gaslimit.Limits, error)
 	Promote(opts *bind.TransactOpts) (common.Hash, error)
-	GetPreMigrationBalance(opts *bind.CallOpts) (*big.Int, error)
+	GetPreMigrationBalance(opts *bind.CallOpts) (units.Wei, error)
 	GetUserDistributed(opts *bind.CallOpts) (bool, error)
 	EstimateDistributeBalanceGas(rewardsOnly bool, opts *bind.TransactOpts) (gaslimit.Limits, error)
 	DistributeBalance(rewardsOnly bool, opts *bind.TransactOpts) (common.Hash, error)
@@ -46,24 +47,33 @@ type minipool_v4 struct {
 	RocketPool *rocketpool.RocketPool
 }
 
+// Fail the build if the binding stops satisfying the interface GetMinipoolAsV4 asserts at runtime
+var _ MinipoolV4 = (*minipool_v4)(nil)
+var _ MinipoolV3 = (*minipool_v4)(nil)
+
 // The decoded ABI for v4 minipools
-var minipoolV4Abi *abi.ABI
+var (
+	minipoolV4AbiOnce sync.Once
+	minipoolV4Abi     *abi.ABI
+	minipoolV4AbiErr  error
+)
+
+func getMinipoolV4Abi() (*abi.ABI, error) {
+	minipoolV4AbiOnce.Do(func() {
+		minipoolV4Abi, minipoolV4AbiErr = rocketpool.DecodeAbi(minipoolV4EncodedAbi)
+	})
+	return minipoolV4Abi, minipoolV4AbiErr
+}
 
 // Create new minipool contract
 func newMinipool_v4(rp *rocketpool.RocketPool, address common.Address, opts *bind.CallOpts) (Minipool, error) {
-
-	var contract *rocketpool.Contract
-	var err error
-	if minipoolV4Abi == nil {
-		// Get contract
-		contract, err = createMinipoolContractFromEncodedAbi(rp, address, minipoolV4EncodedAbi)
-	} else {
-		contract, err = createMinipoolContractFromAbi(rp, address, minipoolV4Abi)
+	decodedAbi, err := getMinipoolV4Abi()
+	if err != nil {
+		return nil, fmt.Errorf("error decoding minipool %s ABI: %w", address, err)
 	}
+	contract, err := createMinipoolContractFromAbi(rp, address, decodedAbi)
 	if err != nil {
 		return nil, err
-	} else if minipoolV4Abi == nil {
-		minipoolV4Abi = contract.ABI
 	}
 
 	// Create and return

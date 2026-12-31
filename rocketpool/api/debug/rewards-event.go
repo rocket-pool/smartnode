@@ -73,7 +73,7 @@ func rewardsEventHandler(ctx snroute.Context) {
 	}
 	interval, err := strconv.ParseUint(raw, 10, 64)
 	if err != nil {
-		response.WriteErrorResponse(ctx.Writer, &response.BadRequestError{Err: fmt.Errorf("invalid interval: %ctx.Writer", err)})
+		response.WriteErrorResponse(ctx.Writer, &response.BadRequestError{Err: fmt.Errorf("invalid interval: %w", err)})
 		return
 	}
 	resp, err := getRewardsEvent(ctx.Command(), interval)

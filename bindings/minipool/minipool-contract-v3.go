@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/core/types"
@@ -31,7 +32,7 @@ type MinipoolV3 interface {
 	ReduceBondAmount(opts *bind.TransactOpts) (common.Hash, error)
 	EstimatePromoteGas(opts *bind.TransactOpts) (gaslimit.Limits, error)
 	Promote(opts *bind.TransactOpts) (common.Hash, error)
-	GetPreMigrationBalance(opts *bind.CallOpts) (*big.Int, error)
+	GetPreMigrationBalance(opts *bind.CallOpts) (units.Wei, error)
 	GetUserDistributed(opts *bind.CallOpts) (bool, error)
 	EstimateDistributeBalanceGas(rewardsOnly bool, opts *bind.TransactOpts) (gaslimit.Limits, error)
 	DistributeBalance(rewardsOnly bool, opts *bind.TransactOpts) (common.Hash, error)
@@ -46,24 +47,32 @@ type minipool_v3 struct {
 	RocketPool *rocketpool.RocketPool
 }
 
+// Fail the build if the binding stops satisfying the interface GetMinipoolAsV3 asserts at runtime
+var _ MinipoolV3 = (*minipool_v3)(nil)
+
 // The decoded ABI for v3 minipools
-var minipoolV3Abi *abi.ABI
+var (
+	minipoolV3AbiOnce sync.Once
+	minipoolV3Abi     *abi.ABI
+	minipoolV3AbiErr  error
+)
+
+func getMinipoolV3Abi() (*abi.ABI, error) {
+	minipoolV3AbiOnce.Do(func() {
+		minipoolV3Abi, minipoolV3AbiErr = rocketpool.DecodeAbi(minipoolV3EncodedAbi)
+	})
+	return minipoolV3Abi, minipoolV3AbiErr
+}
 
 // Create new minipool contract
 func newMinipool_v3(rp *rocketpool.RocketPool, address common.Address, opts *bind.CallOpts) (Minipool, error) {
-
-	var contract *rocketpool.Contract
-	var err error
-	if minipoolV3Abi == nil {
-		// Get contract
-		contract, err = createMinipoolContractFromEncodedAbi(rp, address, minipoolV3EncodedAbi)
-	} else {
-		contract, err = createMinipoolContractFromAbi(rp, address, minipoolV3Abi)
+	decodedAbi, err := getMinipoolV3Abi()
+	if err != nil {
+		return nil, fmt.Errorf("error decoding minipool %s ABI: %w", address, err)
 	}
+	contract, err := createMinipoolContractFromAbi(rp, address, decodedAbi)
 	if err != nil {
 		return nil, err
-	} else if minipoolV3Abi == nil {
-		minipoolV3Abi = contract.ABI
 	}
 
 	// Create and return

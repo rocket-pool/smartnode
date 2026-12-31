@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/core/types"
@@ -41,24 +42,32 @@ type minipool_v2 struct {
 	RocketPool *rocketpool.RocketPool
 }
 
+// Fail the build if the binding stops satisfying the interface GetMinipoolAsV2 asserts at runtime
+var _ MinipoolV2 = (*minipool_v2)(nil)
+
 // The decoded ABI for v2 minipools
-var minipoolV2Abi *abi.ABI
+var (
+	minipoolV2AbiOnce sync.Once
+	minipoolV2Abi     *abi.ABI
+	minipoolV2AbiErr  error
+)
+
+func getMinipoolV2Abi() (*abi.ABI, error) {
+	minipoolV2AbiOnce.Do(func() {
+		minipoolV2Abi, minipoolV2AbiErr = rocketpool.DecodeAbi(minipoolV2EncodedAbi)
+	})
+	return minipoolV2Abi, minipoolV2AbiErr
+}
 
 // Create new minipool contract
 func newMinipool_v2(rp *rocketpool.RocketPool, address common.Address) (Minipool, error) {
-
-	var contract *rocketpool.Contract
-	var err error
-	if minipoolV2Abi == nil {
-		// Get contract
-		contract, err = createMinipoolContractFromEncodedAbi(rp, address, minipoolV2EncodedAbi)
-	} else {
-		contract, err = createMinipoolContractFromAbi(rp, address, minipoolV2Abi)
+	decodedAbi, err := getMinipoolV2Abi()
+	if err != nil {
+		return nil, fmt.Errorf("error decoding minipool %s ABI: %w", address, err)
 	}
+	contract, err := createMinipoolContractFromAbi(rp, address, decodedAbi)
 	if err != nil {
 		return nil, err
-	} else if minipoolV2Abi == nil {
-		minipoolV2Abi = contract.ABI
 	}
 
 	// Create and return

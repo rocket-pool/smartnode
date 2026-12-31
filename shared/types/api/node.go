@@ -363,6 +363,7 @@ type CanNodeWithdrawRplResponse struct {
 	CanWithdraw                      bool            `json:"canWithdraw"`
 	InsufficientBalance              bool            `json:"insufficientBalance"`
 	UnstakingPeriodActive            bool            `json:"unstakingPeriodActive"`
+	WithdrawalCooldownActive         bool            `json:"withdrawalCooldownActive"`
 	HasDifferentRPLWithdrawalAddress bool            `json:"hasDifferentRPLWithdrawalAddress"`
 	GasLimits                        gaslimit.Limits `json:"gasLimits"`
 }
@@ -767,6 +768,7 @@ type CanNotifyFinalBalanceResponse struct {
 	APIResponse
 	CanExit       bool            `json:"canExit"`
 	InvalidStatus bool            `json:"invalidStatus"`
+	AlreadyExited bool            `json:"alreadyExited"`
 	GasLimits     gaslimit.Limits `json:"gasLimits"`
 }
 type NotifyFinalBalanceResponse struct {

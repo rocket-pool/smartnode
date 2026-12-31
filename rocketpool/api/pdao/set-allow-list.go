@@ -118,21 +118,20 @@ func proposeAllowListedControllers(c *cli.Command, addressList []common.Address,
 }
 
 func canProposeAllowListedControllersHandler(ctx snroute.Context) {
-	addressList := paramVal(ctx.Request, "addressList")
-	addresses, err := parseAddressList(ctx.Request, "addressList")
+	addresses, err := parseRawAddressList(paramVal(ctx.Request, "addressList"))
 	if err != nil {
-		// Fall back to the raw comma-separated string if address parsing fails
-		addresses = parseRawAddressList(addressList)
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
 	}
 	resp, err := canProposeAllowListedControllers(ctx.Command(), addresses)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func proposeAllowListedControllersHandler(ctx snroute.WriteContext) {
-	addressList := paramVal(ctx.Request, "addressList")
-	addresses, err := parseAddressList(ctx.Request, "addressList")
+	addresses, err := parseRawAddressList(paramVal(ctx.Request, "addressList"))
 	if err != nil {
-		addresses = parseRawAddressList(addressList)
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
 	}
 	blockNumber, err := parseUint32Param(ctx.Request, "blockNumber")
 	if err != nil {

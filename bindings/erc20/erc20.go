@@ -3,6 +3,7 @@ package erc20
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -99,7 +100,23 @@ const (
 )
 
 // Global container for the parsed ABI above
-var erc20Abi *abi.ABI
+var (
+	erc20AbiOnce sync.Once
+	erc20Abi     *abi.ABI
+	erc20AbiErr  error
+)
+
+func getErc20Abi() (*abi.ABI, error) {
+	erc20AbiOnce.Do(func() {
+		abiParsed, err := abi.JSON(strings.NewReader(Erc20AbiString))
+		if err != nil {
+			erc20AbiErr = fmt.Errorf("error parsing ERC20 ABI: %w", err)
+			return
+		}
+		erc20Abi = &abiParsed
+	})
+	return erc20Abi, erc20AbiErr
+}
 
 type Erc20Contract struct {
 	Name     string
@@ -111,19 +128,16 @@ type Erc20Contract struct {
 // Creates a contract wrapper for the ERC20 at the given address
 func NewErc20Contract(address common.Address, client rocketpool.ExecutionClient, opts *bind.CallOpts) (*Erc20Contract, error) {
 	// Parse the ABI
-	if erc20Abi == nil {
-		abiParsed, err := abi.JSON(strings.NewReader(Erc20AbiString))
-		if err != nil {
-			return nil, fmt.Errorf("error parsing ERC20 ABI: %w", err)
-		}
-		erc20Abi = &abiParsed
+	parsedAbi, err := getErc20Abi()
+	if err != nil {
+		return nil, err
 	}
 
 	// Create contract
 	contract := &rocketpool.Contract{
-		Contract: bind.NewBoundContract(address, *erc20Abi, client, client, client),
+		Contract: bind.NewBoundContract(address, *parsedAbi, client, client, client),
 		Address:  &address,
-		ABI:      erc20Abi,
+		ABI:      parsedAbi,
 		Client:   client,
 	}
 

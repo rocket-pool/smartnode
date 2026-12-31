@@ -172,8 +172,7 @@ func setUseLatestDelegateMegapool(setting *bool, yes bool) error {
 	// Update flag
 	response, err := rp.SetUseLatestDelegateMegapool(megapoolAddress, *setting)
 	if err != nil {
-		fmt.Printf("Could not set use latest delegate for megapool %s: %s. \n", megapoolAddress.Hex(), err)
-		return nil
+		return fmt.Errorf("could not set use latest delegate for megapool %s: %w", megapoolAddress.Hex(), err)
 	}
 
 	// Log and wait for the use-latest-delegate setting update

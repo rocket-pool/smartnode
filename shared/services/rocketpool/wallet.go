@@ -27,30 +27,40 @@ func (c *Client) InitWallet(derivationPath string) (api.InitWalletResponse, erro
 }
 
 // Recover wallet
-func (c *Client) RecoverWallet(mnemonic string, skipValidatorKeyRecovery bool, derivationPath string, walletIndex uint) (api.RecoverWalletResponse, error) {
+func (c *Client) RecoverWallet(mnemonic string, skipValidatorKeyRecovery bool, allowPartial bool, derivationPath string, walletIndex uint) (api.RecoverWalletResponse, error) {
 	skipStr := "false"
 	if skipValidatorKeyRecovery {
 		skipStr = "true"
+	}
+	allowPartialStr := "false"
+	if allowPartial {
+		allowPartialStr = "true"
 	}
 	// Recovering validator keys on large nodes can exceed the default API timeout.
 	return c.callAPICtx[api.RecoverWalletResponse](context.Background(), "POST", "/api/wallet/recover", url.Values{
 		"mnemonic":                 {mnemonic},
 		"skipValidatorKeyRecovery": {skipStr},
+		"allowPartial":             {allowPartialStr},
 		"derivationPath":           {derivationPath},
 		"walletIndex":              {fmt.Sprintf("%d", walletIndex)},
 	}, "Could not recover wallet")
 }
 
 // Search and recover wallet
-func (c *Client) SearchAndRecoverWallet(mnemonic string, address common.Address, skipValidatorKeyRecovery bool) (api.SearchAndRecoverWalletResponse, error) {
+func (c *Client) SearchAndRecoverWallet(mnemonic string, address common.Address, skipValidatorKeyRecovery bool, allowPartial bool) (api.SearchAndRecoverWalletResponse, error) {
 	skipStr := "false"
 	if skipValidatorKeyRecovery {
 		skipStr = "true"
+	}
+	allowPartialStr := "false"
+	if allowPartial {
+		allowPartialStr = "true"
 	}
 	return c.callAPICtx[api.SearchAndRecoverWalletResponse](context.Background(), "POST", "/api/wallet/search-and-recover", url.Values{
 		"mnemonic":                 {mnemonic},
 		"address":                  {address.Hex()},
 		"skipValidatorKeyRecovery": {skipStr},
+		"allowPartial":             {allowPartialStr},
 	}, "Could not search and recover wallet")
 }
 
@@ -82,9 +92,15 @@ func (c *Client) TestSearchAndRecoverWallet(mnemonic string, address common.Addr
 }
 
 // Rebuild wallet
-func (c *Client) RebuildWallet() (api.RebuildWalletResponse, error) {
+func (c *Client) RebuildWallet(allowPartial bool) (api.RebuildWalletResponse, error) {
+	allowPartialStr := "false"
+	if allowPartial {
+		allowPartialStr = "true"
+	}
 	// removed timeout as large nodes were exceeding it
-	return c.callAPICtx[api.RebuildWalletResponse](context.Background(), "POST", "/api/wallet/rebuild", nil, "Could not rebuild wallet")
+	return c.callAPICtx[api.RebuildWalletResponse](context.Background(), "POST", "/api/wallet/rebuild", url.Values{
+		"allowPartial": {allowPartialStr},
+	}, "Could not rebuild wallet")
 }
 
 // Get the status of any validator key recovery currently running

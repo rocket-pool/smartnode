@@ -3,12 +3,14 @@ package rocketpool
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -69,8 +71,10 @@ func UpdateGlobalFeeRecipientFile(feeRecipient common.Address, cfg *config.Rocke
 
 }
 
-// Iterates pubkeys making keymanager API calls updating the fee recipient
-func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress common.Address, cfg *config.RocketPoolConfig) error {
+// Iterates pubkeys making keymanager API calls updating the fee recipient.
+// The validator client persists these overrides, and they take precedence over the global fee recipient.
+// Keys the validator client hasn't loaded can't propose, so they are skipped.
+func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, feeRecipient common.Address, cfg *config.RocketPoolConfig) error {
 	if len(pubkeys) == 0 {
 		return nil
 	}
@@ -97,6 +101,7 @@ func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress c
 	}
 
 	var wg errgroup.Group
+	var skippedNotFound atomic.Int64
 	// Iterate through megapool pubkeys and update the fee recipient for each
 	for _, pubkey := range pubkeys {
 		// start a goroutine for each pubkey
@@ -117,31 +122,21 @@ func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress c
 			if err != nil {
 				return fmt.Errorf("error making GET request for pubkey %s: %w", pubkeyHex, err)
 			}
-			body, err := io.ReadAll(resp.Body)
+			currentRecipient, err := readFeeRecipientResponse(resp)
+			var notFound validatorNotFoundError
+			if errors.As(err, &notFound) {
+				skippedNotFound.Add(1)
+				fmt.Printf("skipping fee recipient update for key %s: %s\n", pubkeyHex, notFound.Error())
+				return nil
+			}
 			if err != nil {
-				return fmt.Errorf("error reading GET response body for pubkey %s: %w", pubkeyHex, err)
-
-			}
-			defer func() {
-				_ = resp.Body.Close()
-			}()
-
-			type FeeRecipientResp struct {
-				Data struct {
-					Ethaddress string `json:"ethaddress"`
-				} `json:"data"`
+				return fmt.Errorf("error reading fee recipient for pubkey %s: %w", pubkeyHex, err)
 			}
 
-			var frResp FeeRecipientResp
-			err = json.Unmarshal(body, &frResp)
-			if err != nil {
-				return fmt.Errorf("error to unmarshall fee recipient body %w", err)
-			}
-
-			if !strings.EqualFold(frResp.Data.Ethaddress, megapoolAddress.Hex()) {
-				fmt.Printf("updating fee recipient for key: %s old recipient %s\n", pubkey.Hex(), frResp.Data.Ethaddress)
+			if !strings.EqualFold(currentRecipient, feeRecipient.Hex()) {
+				fmt.Printf("updating fee recipient for key: %s old recipient %s\n", pubkey.Hex(), currentRecipient)
 				postBody := map[string]string{
-					"ethaddress": megapoolAddress.Hex(),
+					"ethaddress": feeRecipient.Hex(),
 				}
 				jsonBody, err := json.Marshal(postBody)
 				if err != nil {
@@ -165,8 +160,8 @@ func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress c
 				}()
 
 				if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-					bodyBytes, _ := io.ReadAll(resp.Body)
-					return fmt.Errorf("keymanager API error for pubkey %s: %s", pubkeyHex, string(bodyBytes))
+					bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+					return fmt.Errorf("keymanager API error for pubkey %s (%s): %s", pubkeyHex, resp.Status, strings.TrimSpace(string(bodyBytes)))
 				}
 			}
 			return nil
@@ -175,6 +170,9 @@ func UpdateFeeRecipientPerKey(pubkeys []types.ValidatorPubkey, megapoolAddress c
 	}
 	if err := wg.Wait(); err != nil {
 		return err
+	}
+	if int(skippedNotFound.Load()) == len(pubkeys) {
+		fmt.Printf("WARNING: none of the %d megapool validator key(s) were found by the keymanager API at %s; verify that your validator client has loaded the keys and its Keymanager API is enabled\n", len(pubkeys), keymanagerURL)
 	}
 	return nil
 }
@@ -191,6 +189,57 @@ func readKeymanagerToken(cfg *config.RocketPoolConfig) (string, error) {
 		return "", fmt.Errorf("keymanager token file %s is empty", path)
 	}
 	return token, nil
+}
+
+type validatorNotFoundError struct {
+	body string
+}
+
+func (e validatorNotFoundError) Error() string {
+	if e.body != "" {
+		return fmt.Sprintf("not found in validator client (HTTP 404: %s)", e.body)
+	}
+	return "not found in validator client (HTTP 404)"
+}
+
+func readFeeRecipientResponse(resp *http.Response) (string, error) {
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode == http.StatusNotFound {
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if err != nil {
+			return "", fmt.Errorf("keymanager API returned %s; reading error body: %w", resp.Status, err)
+		}
+		msg := strings.TrimSpace(string(body))
+		if len(msg) > 256 {
+			msg = msg[:256] + "..."
+		}
+		return "", validatorNotFoundError{body: msg}
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if err != nil {
+			return "", fmt.Errorf("keymanager API returned %s; reading error body: %w", resp.Status, err)
+		}
+		return "", fmt.Errorf("keymanager API returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+
+	var result struct {
+		Data struct {
+			Ethaddress string `json:"ethaddress"`
+		} `json:"data"`
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("reading fee recipient response: %w", err)
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("decoding fee recipient response: %w", err)
+	}
+	return result.Data.Ethaddress, nil
 }
 
 // Gets the expected contents of the fee recipient file

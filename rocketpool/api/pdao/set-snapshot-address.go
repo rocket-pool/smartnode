@@ -266,14 +266,22 @@ func clearSignallingAddress(c *cli.Command, t *snroute.TransactOpts) (*api.PDAOC
 }
 
 func canSetSignallingAddressHandler(ctx snroute.Context) {
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	sig := paramVal(ctx.Request, "signature")
 	resp, err := canSetSignallingAddress(ctx.Command(), addr, sig)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func setSignallingAddressHandler(ctx snroute.WriteContext) {
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	sig := paramVal(ctx.Request, "signature")
 	opts, err := ctx.Transactor()
 	if err != nil {

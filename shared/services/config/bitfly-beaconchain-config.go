@@ -28,14 +28,12 @@ func NewBitflyNodeMetricsConfig(cfg *RocketPoolConfig) *BitflyNodeMetricsConfig 
 		Title: "Bitfly Node Metrics Settings",
 
 		Secret: config.Parameter{
-			ID:                "bitflySecret",
-			Name:              "Beaconcha.in API Key",
-			Description:       "The API key used to authenticate your Beaconcha.in node metrics integration. Can be found in your Beaconcha.in account settings.\n\nPlease visit https://beaconcha.in/user/settings#api to access your account information.",
-			Type:              config.ParameterType_String,
-			Default:           map[config.Network]interface{}{config.Network_All: defaultBitflyNodeMetricsSecret},
-			AffectsContainers: []config.ContainerID{config.ContainerID_Validator, config.ContainerID_Eth2},
-			// ensures the string is 28 characters of Base64
-			Regex:              "^[A-Za-z0-9+/]{28}$",
+			ID:                 "bitflySecret",
+			Name:               "Beaconcha.in API Key",
+			Description:        "The API key used to authenticate your Beaconcha.in node metrics integration. Can be found in your Beaconcha.in account settings.\n\nPlease visit https://beaconcha.in/user/settings#api to access your account information.",
+			Type:               config.ParameterType_String,
+			Default:            map[config.Network]interface{}{config.Network_All: defaultBitflyNodeMetricsSecret},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_Validator, config.ContainerID_Eth2},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
 		},

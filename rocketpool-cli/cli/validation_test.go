@@ -34,3 +34,20 @@ func TestValidateTimezoneLocation(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateTokenTypeAddressLength(t *testing.T) {
+	valid := "0x1111111111111111111111111111111111111111"
+	if got, err := ValidateTokenType("token type", valid); err != nil || got != valid {
+		t.Fatalf("valid address: got %q, err %v", got, err)
+	}
+	for _, in := range []string{"0x", "0x1", "0x1234", valid + "11", "0xZZ11111111111111111111111111111111111111"} {
+		if _, err := ValidateTokenType("token type", in); err == nil {
+			t.Errorf("ValidateTokenType(%q) returned no error", in)
+		}
+	}
+	for _, in := range []string{"eth", "RPL", "fsrpl", "reth"} {
+		if _, err := ValidateTokenType("token type", in); err != nil {
+			t.Errorf("ValidateTokenType(%q): %v", in, err)
+		}
+	}
+}

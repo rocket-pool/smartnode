@@ -6,6 +6,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/rocket-pool/smartnode/bindings/node"
+	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 
@@ -29,9 +30,6 @@ func canNodeUnstakeRpl(c *cli.Command, amountWei units.Wei) (*api.CanNodeUnstake
 		return nil, err
 	}
 
-	// Response
-	response := api.CanNodeUnstakeRplResponse{}
-
 	// Get node account
 	nodeAccount, err := w.GetNodeAccount()
 	if err != nil {
@@ -40,14 +38,30 @@ func canNodeUnstakeRpl(c *cli.Command, amountWei units.Wei) (*api.CanNodeUnstake
 
 	// Data
 	var wg errgroup.Group
-	var rplStake units.Wei
+	var megapoolRplStake units.Wei
+	var totalRplStake units.Wei
+	var lockedRpl units.Wei
 	var isRPLWithdrawalAddressSet bool
 	var rplWithdrawalAddress common.Address
 
-	// Get RPL stake
+	// Get megapool RPL stake
 	wg.Go(func() error {
 		var err error
-		rplStake, err = node.GetNodeMegapoolStakedRPL(rp, nodeAccount.Address, nil)
+		megapoolRplStake, err = node.GetNodeMegapoolStakedRPL(rp, nodeAccount.Address, nil)
+		return err
+	})
+
+	// Get total RPL stake
+	wg.Go(func() error {
+		var err error
+		totalRplStake, err = node.GetNodeStakedRPL(rp, nodeAccount.Address, nil)
+		return err
+	})
+
+	// Get locked RPL
+	wg.Go(func() error {
+		var err error
+		lockedRpl, err = node.GetNodeLockedRPL(rp, nodeAccount.Address, nil)
 		return err
 	})
 
@@ -65,32 +79,68 @@ func canNodeUnstakeRpl(c *cli.Command, amountWei units.Wei) (*api.CanNodeUnstake
 		return err
 	})
 
-	// Get gas estimate
-	wg.Go(func() error {
-		opts, err := w.GetNodeAccountTransactor()
-		if err != nil {
-			return err
-		}
-		gasLimits, err := node.EstimateUnstakeGas(rp, amountWei, opts)
-		if err == nil {
-			response.GasLimits = gasLimits
-		}
-		return err
-	})
-
 	// Wait for data
 	if err := wg.Wait(); err != nil {
 		return nil, err
 	}
 
+	return buildCanNodeUnstakeRplResponse(canNodeUnstakeRplInput{
+		nodeAddress:               nodeAccount.Address,
+		amountWei:                 amountWei,
+		megapoolRplStake:          megapoolRplStake,
+		totalRplStake:             totalRplStake,
+		lockedRpl:                 lockedRpl,
+		isRPLWithdrawalAddressSet: isRPLWithdrawalAddressSet,
+		rplWithdrawalAddress:      rplWithdrawalAddress,
+	}, func() (gaslimit.Limits, error) {
+		opts, err := w.GetNodeAccountTransactor()
+		if err != nil {
+			return gaslimit.Limits{}, err
+		}
+		return node.EstimateUnstakeGas(rp, amountWei, opts)
+	})
+
+}
+
+type canNodeUnstakeRplInput struct {
+	nodeAddress               common.Address
+	amountWei                 units.Wei
+	megapoolRplStake          units.Wei
+	totalRplStake             units.Wei
+	lockedRpl                 units.Wei
+	isRPLWithdrawalAddressSet bool
+	rplWithdrawalAddress      common.Address
+}
+
+func buildCanNodeUnstakeRplResponse(input canNodeUnstakeRplInput, estimateGas func() (gaslimit.Limits, error)) (*api.CanNodeUnstakeRplResponse, error) {
+	response := api.CanNodeUnstakeRplResponse{}
+
+	// Unstaking is bounded by both the node's megapool stake and its unlocked
+	// total stake (totalStake - lockedRPL), since locked RPL is backed by total
+	// staked RPL (legacy + megapool).
+	maxUnstakable := input.megapoolRplStake
+	unlockedRpl := input.totalRplStake.Sub(input.lockedRpl)
+	if unlockedRpl.Cmp(maxUnstakable) < 0 {
+		maxUnstakable = unlockedRpl
+	}
+
 	// Check data
-	response.InsufficientBalance = (amountWei.Cmp(rplStake) > 0)
-	response.HasDifferentRPLWithdrawalAddress = (isRPLWithdrawalAddressSet && nodeAccount.Address != rplWithdrawalAddress)
+	response.InsufficientBalance = !maxUnstakable.IsPositive() || input.amountWei.Cmp(maxUnstakable) > 0
+	response.HasDifferentRPLWithdrawalAddress = input.isRPLWithdrawalAddressSet && input.nodeAddress != input.rplWithdrawalAddress
 
 	// Update & return response
 	response.CanUnstake = !response.InsufficientBalance && !response.HasDifferentRPLWithdrawalAddress
-	return &response, nil
+	if !response.CanUnstake {
+		return &response, nil
+	}
 
+	// Get gas estimate (it reverts when the checks above fail, which would hide their reasons)
+	gasLimits, err := estimateGas()
+	if err != nil {
+		return nil, err
+	}
+	response.GasLimits = gasLimits
+	return &response, nil
 }
 
 func nodeUnstakeRpl(c *cli.Command, amountWei units.Wei, t *snroute.TransactOpts) (*api.NodeUnstakeRplResponse, error) {

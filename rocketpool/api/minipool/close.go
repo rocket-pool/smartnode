@@ -214,6 +214,18 @@ func getMinipoolCloseDetails(rp *rocketpool.RocketPool, minipoolAddress common.A
 		}
 		return nil
 	})
+	wg1.Go(func() error {
+		mpv3, success := minipool.GetMinipoolAsV3(mp)
+		if !success {
+			return fmt.Errorf("cannot create v3 binding for minipool %s, version %d", minipoolAddress.Hex(), details.MinipoolVersion)
+		}
+		var err error
+		details.Distributed, err = mpv3.GetUserDistributed(nil)
+		if err != nil {
+			return fmt.Errorf("error checking if user distributed minipool %s: %w", minipoolAddress.Hex(), err)
+		}
+		return nil
+	})
 
 	if err := wg1.Wait(); err != nil {
 		return api.MinipoolCloseDetails{}, err
@@ -232,6 +244,12 @@ func getMinipoolCloseDetails(rp *rocketpool.RocketPool, minipoolAddress common.A
 		details.CanClose = true
 
 	case types.Staking, types.Withdrawable:
+		// Someone else already distributed the balance; only finalise is left and the balance is just the node's refund
+		if details.Distributed {
+			details.CanClose = true
+			break
+		}
+
 		// Ignore minipools with a balance lower than the refund
 		if details.Balance.Cmp(details.Refund) == -1 {
 			details.CanClose = false
@@ -264,29 +282,6 @@ func getMinipoolCloseDetails(rp *rocketpool.RocketPool, minipoolAddress common.A
 		// Check if it's an upgraded Atlas-era minipool
 		mpv3, success := minipool.GetMinipoolAsV3(mp)
 		if success {
-			// Create another wait group
-			var wg2 errgroup.Group
-			wg2.Go(func() error {
-				var err error
-				details.NodeShare, err = mp.CalculateNodeShare(effectiveBalance, nil)
-				if err != nil {
-					return fmt.Errorf("error getting node share of minipool %s: %w", mp.GetAddress().Hex(), err)
-				}
-				return nil
-			})
-			wg2.Go(func() error {
-				var err error
-				details.Distributed, err = mpv3.GetUserDistributed(nil)
-				if err != nil {
-					return fmt.Errorf("error checking if user distributed minipool %s: %w", mp.GetAddress().Hex(), err)
-				}
-				return nil
-			})
-
-			if err := wg2.Wait(); err != nil {
-				return api.MinipoolCloseDetails{}, err
-			}
-
 			if details.Distributed {
 				// It's already been distributed so just finalize it
 				gasLimits, err := mpv3.EstimateFinaliseGas(opts)
@@ -295,6 +290,11 @@ func getMinipoolCloseDetails(rp *rocketpool.RocketPool, minipoolAddress common.A
 				}
 				details.GasLimits = gasLimits
 			} else {
+				details.NodeShare, err = mp.CalculateNodeShare(effectiveBalance, nil)
+				if err != nil {
+					return api.MinipoolCloseDetails{}, fmt.Errorf("error getting node share of minipool %s: %w", mp.GetAddress().Hex(), err)
+				}
+
 				// Do a distribution, which will finalize it
 				gasLimits, err := mpv3.EstimateDistributeBalanceGas(false, opts)
 				if err != nil {

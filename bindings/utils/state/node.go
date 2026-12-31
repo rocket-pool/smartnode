@@ -150,7 +150,10 @@ func GetNativeNodeDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts
 	return details, nil
 }
 
-// Gets the details for all nodes using the efficient multicall contract
+// Gets the details for all nodes using the efficient multicall contract.
+// Unbounded dynamic fields (timezone location) are omitted because bulk callers
+// (watchtower, rewards tree generation) do not inspect them, and reading large
+// attacker-controlled strings in a single multicall can exceed the eth_call gas cap.
 func GetAllNativeNodeDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts) ([]NativeNodeDetails, error) {
 	opts := &bind.CallOpts{
 		BlockNumber: contracts.ElBlockNumber,
@@ -302,7 +305,6 @@ func addNodeDetailsCalls(contracts *NetworkContracts, mc *multicall.MultiCaller,
 	}
 	addCall(contracts.RocketNodeManager, &details.Exists, "getNodeExists", address)
 	addCall(contracts.RocketNodeManager, &details.RegistrationTime, "getNodeRegistrationTime", address)
-	addCall(contracts.RocketNodeManager, &details.TimezoneLocation, "getNodeTimezoneLocation", address)
 	addCall(contracts.RocketNodeManager, &details.FeeDistributorInitialised, "getFeeDistributorInitialised", address)
 	addCall(contracts.RocketNodeDistributorFactory, &details.FeeDistributorAddress, "getProxyAddress", address)
 	addCall(contracts.RocketNodeManager, &details.RewardNetwork, "getRewardNetwork", address)
