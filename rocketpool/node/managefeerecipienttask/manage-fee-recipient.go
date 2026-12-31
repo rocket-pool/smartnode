@@ -1,7 +1,9 @@
 package managefeerecipienttask
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/rocket-pool/smartnode/rocketpool/task"
 
@@ -98,12 +100,18 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 
 	// If minipools + megapool, we split fee recipients via per-key overrides for megapool validator keys.
 	// The overrides outlive a change of the global fee recipient, so they have to follow the node into and out of the smoothing pool.
+	// They also outlive the node's last minipool, so they're kept in line with the global fee recipient after that.
 	updatePerKey := func() error {
-		if !feeRecipientInfo.HasMegapoolValidators || !feeRecipientInfo.HasMinipools {
+		if !feeRecipientInfo.HasMegapoolValidators {
 			return nil
 		}
 		pubkeys := state.MegapoolToPubkeysMap[feeRecipientInfo.MegapoolAddress]
-		return rpsvc.UpdateFeeRecipientPerKey(pubkeys, getMegapoolFeeRecipient(feeRecipientInfo), m.Cfg)
+		err := rpsvc.UpdateFeeRecipientPerKey(pubkeys, getMegapoolFeeRecipient(feeRecipientInfo), m.Cfg)
+		if !feeRecipientInfo.HasMinipools && errors.Is(err, fs.ErrNotExist) {
+			// Without a keymanager token file the Smart Node can't have set any overrides
+			return nil
+		}
+		return err
 	}
 
 	// When the global fee recipient file already exists, update per-key overrides while the VC is still running
