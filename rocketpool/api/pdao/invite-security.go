@@ -138,14 +138,22 @@ func proposeInviteToSecurityCouncil(c *cli.Command, id string, address common.Ad
 
 func canProposeInviteToSecurityCouncilHandler(ctx snroute.Context) {
 	id := paramVal(ctx.Request, "id")
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	resp, err := canProposeInviteToSecurityCouncil(ctx.Command(), id, addr)
 	response.WriteResponse(ctx.Writer, resp, err)
 }
 
 func proposeInviteToSecurityCouncilHandler(ctx snroute.WriteContext) {
 	id := paramVal(ctx.Request, "id")
-	addr := common.HexToAddress(paramVal(ctx.Request, "address"))
+	addr, err := parseAddressParam(ctx.Request, "address")
+	if err != nil {
+		response.WriteErrorResponse(ctx.Writer, err)
+		return
+	}
 	blockNumber, err := parseUint32Param(ctx.Request, "blockNumber")
 	if err != nil {
 		response.WriteErrorResponse(ctx.Writer, err)
