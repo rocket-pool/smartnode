@@ -32,7 +32,7 @@ type MinipoolV4 interface {
 	ReduceBondAmount(opts *bind.TransactOpts) (common.Hash, error)
 	EstimatePromoteGas(opts *bind.TransactOpts) (gaslimit.Limits, error)
 	Promote(opts *bind.TransactOpts) (common.Hash, error)
-	GetPreMigrationBalance(opts *bind.CallOpts) (*big.Int, error)
+	GetPreMigrationBalance(opts *bind.CallOpts) (units.Wei, error)
 	GetUserDistributed(opts *bind.CallOpts) (bool, error)
 	EstimateDistributeBalanceGas(rewardsOnly bool, opts *bind.TransactOpts) (gaslimit.Limits, error)
 	DistributeBalance(rewardsOnly bool, opts *bind.TransactOpts) (common.Hash, error)
@@ -46,6 +46,10 @@ type minipool_v4 struct {
 	Contract   *rocketpool.Contract
 	RocketPool *rocketpool.RocketPool
 }
+
+// Fail the build if the binding stops satisfying the interface GetMinipoolAsV4 asserts at runtime
+var _ MinipoolV4 = (*minipool_v4)(nil)
+var _ MinipoolV3 = (*minipool_v4)(nil)
 
 // The decoded ABI for v4 minipools
 var (

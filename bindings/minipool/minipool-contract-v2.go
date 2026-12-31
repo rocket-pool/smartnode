@@ -42,6 +42,9 @@ type minipool_v2 struct {
 	RocketPool *rocketpool.RocketPool
 }
 
+// Fail the build if the binding stops satisfying the interface GetMinipoolAsV2 asserts at runtime
+var _ MinipoolV2 = (*minipool_v2)(nil)
+
 // The decoded ABI for v2 minipools
 var (
 	minipoolV2AbiOnce sync.Once
