@@ -91,53 +91,13 @@ func (ks *Keystore) StoreValidatorKey(key *eth2types.BLSPrivateKey, derivationPa
 	ks.as.PrivateKeys = append(ks.as.PrivateKeys, key.Marshal())
 	ks.as.PublicKeys = append(ks.as.PublicKeys, key.PublicKey().Marshal())
 
-	// Encode account store
-	asBytes, err := json.Marshal(ks.as)
-	if err != nil {
-		return fmt.Errorf("Could not encode validator account store: %w", err)
+	// Save it
+	if err := ks.save(); err != nil {
+		return err
 	}
 
-	// Get the keystore account password
-	passwordFilePath := filepath.Join(ks.keystorePath, KeystoreDir, WalletDir, AccountsDir, KeystorePasswordFileName)
-	passwordBytes, err := os.ReadFile(passwordFilePath)
-	if err != nil {
-		return fmt.Errorf("Error reading account password file: %w", err)
-	}
-	password := string(passwordBytes)
-
-	// Encrypt account store
-	asEncrypted, err := ks.encryptor.Encrypt(asBytes, password)
-	if err != nil {
-		return fmt.Errorf("Could not encrypt validator account store: %w", err)
-	}
-
-	// Create new keystore
-	keystore := validatorKeystore{
-		Crypto:  asEncrypted,
-		Name:    ks.encryptor.Name(),
-		Version: ks.encryptor.Version(),
-		UUID:    uuid.New(),
-	}
-
-	// Encode key store
-	ksBytes, err := json.Marshal(keystore)
-	if err != nil {
-		return fmt.Errorf("Could not encode validator keystore: %w", err)
-	}
-
-	// Get file paths
-	keystoreFilePath := filepath.Join(ks.keystorePath, KeystoreDir, WalletDir, AccountsDir, KeystoreFileName)
+	// Get wallet config path
 	configFilePath := filepath.Join(ks.keystorePath, KeystoreDir, WalletDir, ConfigFileName)
-
-	// Create keystore dir
-	if err := os.MkdirAll(filepath.Dir(keystoreFilePath), DirMode); err != nil {
-		return fmt.Errorf("Could not create keystore folder: %w", err)
-	}
-
-	// Write keystore to disk
-	if err := os.WriteFile(keystoreFilePath, ksBytes, FileMode); err != nil {
-		return fmt.Errorf("Could not write keystore to disk: %w", err)
-	}
 
 	// Return if wallet config file exists
 	if _, err := os.Stat(configFilePath); !os.IsNotExist(err) {
@@ -153,7 +113,7 @@ func (ks *Keystore) StoreValidatorKey(key *eth2types.BLSPrivateKey, derivationPa
 	}
 
 	// Write wallet config to disk
-	if err := os.WriteFile(configFilePath, configBytes, FileMode); err != nil {
+	if err := rpkeystore.WriteFileAtomic(configFilePath, configBytes, FileMode); err != nil {
 		return fmt.Errorf("Could not write wallet config to disk: %w", err)
 	}
 
@@ -189,7 +149,7 @@ func (ks *Keystore) initialize() error {
 		if err != nil {
 			return fmt.Errorf("Error creating account password directory: %w", err)
 		}
-		err = os.WriteFile(passwordFilePath, passwordBytes, FileMode)
+		err = rpkeystore.WriteFileAtomic(passwordFilePath, passwordBytes, FileMode)
 		if err != nil {
 			return fmt.Errorf("Error writing account password file: %w", err)
 		}
@@ -204,9 +164,11 @@ func (ks *Keystore) initialize() error {
 
 	// Read keystore file; initialize empty account store if it doesn't exist
 	ksBytes, err := os.ReadFile(filepath.Join(ks.keystorePath, KeystoreDir, WalletDir, AccountsDir, KeystoreFileName))
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		ks.as = &accountStore{}
 		return nil
+	} else if err != nil {
+		return fmt.Errorf("Could not read validator keystore: %w", err)
 	}
 
 	// Decode keystore
@@ -303,37 +265,62 @@ func (ks *Keystore) DeleteValidatorKey(pubkey types.ValidatorPubkey) error {
 	ks.as.PrivateKeys = filteredPrivateKeys
 	ks.as.PublicKeys = filteredPublicKeys
 
-	// Encode updated account store
+	return ks.save()
+
+}
+
+// Encrypt the account store and write it to disk
+func (ks *Keystore) save() (err error) {
+
+	// Reload the account store from disk next time if it couldn't be saved
+	defer func() {
+		if err != nil {
+			ks.as = nil
+		}
+	}()
+
+	// Encode account store
 	asBytes, err := json.Marshal(ks.as)
 	if err != nil {
 		return fmt.Errorf("Could not encode validator account store: %w", err)
 	}
 
-	// Read the keystore account password
+	// Get the keystore account password
 	passwordFilePath := filepath.Join(ks.keystorePath, KeystoreDir, WalletDir, AccountsDir, KeystorePasswordFileName)
 	passwordBytes, err := os.ReadFile(passwordFilePath)
 	if err != nil {
 		return fmt.Errorf("Error reading account password file: %w", err)
 	}
 
-	// Re-encrypt account store
+	// Encrypt account store
 	asEncrypted, err := ks.encryptor.Encrypt(asBytes, string(passwordBytes))
 	if err != nil {
 		return fmt.Errorf("Could not encrypt validator account store: %w", err)
 	}
 
+	// Create new keystore
 	keystore := validatorKeystore{
 		Crypto:  asEncrypted,
 		Name:    ks.encryptor.Name(),
 		Version: ks.encryptor.Version(),
 		UUID:    uuid.New(),
 	}
+
+	// Encode key store
 	ksBytes, err := json.Marshal(keystore)
 	if err != nil {
 		return fmt.Errorf("Could not encode validator keystore: %w", err)
 	}
 
-	if err := os.WriteFile(keystoreFilePath, ksBytes, FileMode); err != nil {
+	// Create keystore dir
+	keystoreFilePath := filepath.Join(ks.keystorePath, KeystoreDir, WalletDir, AccountsDir, KeystoreFileName)
+	if err := os.MkdirAll(filepath.Dir(keystoreFilePath), DirMode); err != nil {
+		return fmt.Errorf("Could not create keystore folder: %w", err)
+	}
+
+	// Write keystore to disk. This file holds every key, so it must never be partially written.
+	// Prysm stops watching the file once it's replaced, so it has to be restarted to load changes.
+	if err := rpkeystore.WriteFileAtomic(keystoreFilePath, ksBytes, FileMode); err != nil {
 		return fmt.Errorf("Could not write keystore to disk: %w", err)
 	}
 

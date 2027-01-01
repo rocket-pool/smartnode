@@ -136,3 +136,39 @@ func TestWriteRecoveredValidatorKeysPartialRecoverOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteValidatorRestartReminder(t *testing.T) {
+	keys := []types.ValidatorPubkey{testCLIKey(0x01)}
+	tests := []struct {
+		name              string
+		native            bool
+		recovered, custom []types.ValidatorPubkey
+		testOnly          bool
+		want              string // Empty if there should be no reminder
+	}{
+		{"docker", false, keys, nil, false, "docker restart rocketpool_validator\n"},
+		{"native", true, keys, nil, false, "systemctl restart"},
+		{"custom keys only", false, nil, keys, false, "docker restart rocketpool_validator\n"},
+		{"no keys", false, nil, nil, false, ""},
+		{"test recovery", false, keys, nil, true, ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := newTestCLIConfig(t, "/home/rp/data", test.native)
+			var buf bytes.Buffer
+			writeValidatorRestartReminder(&buf, cfg, test.recovered, test.custom, test.testOnly)
+			out := buf.String()
+			if test.want == "" {
+				if out != "" {
+					t.Errorf("expected no reminder, got:\n%s", out)
+				}
+				return
+			}
+			for _, want := range []string{test.want, "must be restarted", "slashed"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("expected reminder to contain %q, got:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
