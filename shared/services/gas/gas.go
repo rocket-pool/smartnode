@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/shopspring/decimal"
-
 	"github.com/rocket-pool/smartnode/bindings/rocketpool"
 	"github.com/rocket-pool/smartnode/bindings/transactions/gaslimit"
 	"github.com/rocket-pool/smartnode/rocketpool-cli/cli/color"
@@ -14,11 +12,12 @@ import (
 	"github.com/rocket-pool/smartnode/shared/services/config"
 	"github.com/rocket-pool/smartnode/shared/services/gas/etherscan"
 	rpsvc "github.com/rocket-pool/smartnode/shared/services/rocketpool"
+	"github.com/rocket-pool/smartnode/shared/types/api"
 	"github.com/rocket-pool/smartnode/shared/units"
 )
 
-// DefaultPriorityFee is the default priority fee (0.01 gwei) used for automatic transactions
-var DefaultPriorityFee = units.GweiFromDecimal(decimal.New(1, -2))
+// DefaultPriorityFee is the fallback priority fee (0.01 gwei) used when none is configured.
+var DefaultPriorityFee = config.DefaultPriorityFee
 
 type Gas struct {
 	maxFee         units.Gwei
@@ -53,7 +52,18 @@ func (g *Gas) GetMaxGasCost(gasLimits gaslimit.Limits) units.Wei {
 	return maxCostFromLimit(g.maxFee, limit)
 }
 
+type gasClient interface {
+	LoadConfig() (*config.RocketPoolConfig, bool, error)
+	GetGasSettings() (units.Gwei, units.Gwei, uint64)
+	GetGasPriceFromLatestBlock() (api.GasPriceFromLatestBlockResponse, error)
+	GetEthBalance() (api.NodeEthBalanceResponse, error)
+}
+
 func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless bool) (Gas, error) {
+	return getMaxFeeAndLimit(gasLimits, rp, headless, etherscan.GetGasPrices)
+}
+
+func getMaxFeeAndLimit(gasLimits gaslimit.Limits, rp gasClient, headless bool, getOracle func() (etherscan.GasFeeSuggestion, error)) (Gas, error) {
 
 	cfg, isNew, err := rp.LoadConfig()
 	if err != nil {
@@ -96,9 +106,13 @@ func GetMaxFeeAndLimit(gasLimits gaslimit.Limits, rp *rpsvc.Client, headless boo
 		color.YellowPrintf("Total cost: %.4f to %.4f ETH\n", lowLimit.ToEth(), highLimit.ToEth())
 
 	} else {
-		// Try to get the latest gas prices from Etherscan
-		gasData, err := etherscan.GetGasPrices()
-		if err != nil || cfg.Smartnode.GetChainID() != 1 {
+		var gasData etherscan.GasFeeSuggestion
+		var err error
+		if cfg.Smartnode.GetChainID() == 1 {
+			// Try to get the latest gas prices from Etherscan
+			gasData, err = getOracle()
+		}
+		if cfg.Smartnode.GetChainID() != 1 || err != nil {
 			gasPrice, err := rp.GetGasPriceFromLatestBlock()
 			if err != nil {
 				return Gas{}, err

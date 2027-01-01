@@ -48,6 +48,9 @@ const (
 	WatchtowerPrioFeeDefault uint64 = 1
 )
 
+// DefaultPriorityFee is the default priority fee (0.01 gwei) for transactions.
+var DefaultPriorityFee = units.GweiFromDecimal(decimal.New(1, -2))
+
 type RewardsExtension string
 
 const (
@@ -213,7 +216,7 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			Description:        "The default value for the priority fee (in gwei) for all of your transactions. This describes how much you're willing to pay *above the network's current base fee* - the higher this is, the more ETH you give to the validators for including your transaction, which generally means it will be included in a block faster (as long as your max fee is sufficiently high to cover the current network conditions).\n\nMust be larger than 0.",
 			Type:               config.ParameterType_Decimal,
 			DecimalPlaces:      9,
-			Default:            map[config.Network]interface{}{config.Network_All: decimal.New(1, -2)},
+			Default:            map[config.Network]interface{}{config.Network_All: DefaultPriorityFee.Decimal},
 			AffectsContainers:  []config.ContainerID{config.ContainerID_Node, config.ContainerID_Watchtower},
 			CanBeBlank:         false,
 			OverwriteOnUpgrade: false,
