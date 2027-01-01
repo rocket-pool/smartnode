@@ -34,7 +34,11 @@ func createUseFallbackStep(wiz *wizard, currentStep int, totalSteps int) *choice
 	}
 
 	back := func() {
-		wiz.graffitiModal.show()
+		if wiz.md.Config.ConsensusClientMode.Value.(cfgtypes.Mode) == cfgtypes.Mode_Local {
+			wiz.graffitiModal.show()
+		} else {
+			wiz.externalDoppelgangerModal.show()
+		}
 	}
 
 	return newChoiceStep(
