@@ -22,7 +22,6 @@ const (
 	MinipoolLaunchTimeoutSettingPath              string = "minipool.launch.timeout"
 	BondReductionEnabledSettingPath               string = "minipool.bond.reduction.enabled"
 	MaximumMinipoolCountSettingPath               string = "minipool.maximum.count"
-	MinipoolUserDistributeWindowStartSettingPath  string = "minipool.user.distribute.window.start"
 	MinipoolUserDistributeWindowLengthSettingPath string = "minipool.user.distribute.window.length"
 	MinipoolMaximumPenaltyCountSettingPath        string = "minipool.maximum.penalty.count"
 )
@@ -128,12 +127,6 @@ func GetMinipoolUserDistributeWindowStart(rp *rocketpool.RocketPool, opts *bind.
 		return 0, fmt.Errorf("error getting user distribute window start: %w", err)
 	}
 	return time.Duration((*value).Uint64()) * time.Second, nil
-}
-func ProposeMinipoolUserDistributeWindowStart(rp *rocketpool.RocketPool, value *big.Int, blockNumber uint32, treeNodes []types.VotingTreeNode, opts *bind.TransactOpts) (uint64, common.Hash, error) {
-	return protocol.ProposeSetUint(rp, fmt.Sprintf("set %s", MinipoolUserDistributeWindowStartSettingPath), MinipoolSettingsContractName, MinipoolUserDistributeWindowStartSettingPath, value, blockNumber, treeNodes, opts)
-}
-func EstimateProposeMinipoolUserDistributeWindowStartGas(rp *rocketpool.RocketPool, value *big.Int, blockNumber uint32, treeNodes []types.VotingTreeNode, opts *bind.TransactOpts) (gaslimit.Limits, error) {
-	return protocol.EstimateProposeSetUintGas(rp, fmt.Sprintf("set %s", MinipoolUserDistributeWindowStartSettingPath), MinipoolSettingsContractName, MinipoolUserDistributeWindowStartSettingPath, value, blockNumber, treeNodes, opts)
 }
 
 // The time a user has to distribute a minipool after waiting the start length

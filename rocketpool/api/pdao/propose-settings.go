@@ -351,17 +351,6 @@ func canProposeSetting(c *cli.Command, contractName string, settingName string, 
 				return nil, fmt.Errorf("error estimating gas for proposing MaximumMinipoolCount: %w", err)
 			}
 
-		// MinipoolUserDistributeWindowStart
-		case protocol.MinipoolUserDistributeWindowStartSettingPath:
-			newValue, err := cliutils.ValidateBigInt(valueName, value)
-			if err != nil {
-				return nil, err
-			}
-			response.GasLimits, err = protocol.EstimateProposeMinipoolUserDistributeWindowStartGas(rp, newValue, blockNumber, pollard, opts)
-			if err != nil {
-				return nil, fmt.Errorf("error estimating gas for proposing MinipoolUserDistributeWindowStart: %w", err)
-			}
-
 		// MinipoolUserDistributeWindowLength
 		case protocol.MinipoolUserDistributeWindowLengthSettingPath:
 			newValue, err := cliutils.ValidateBigInt(valueName, value)
@@ -1379,17 +1368,6 @@ func proposeSetting(c *cli.Command, contractName string, settingName string, val
 			proposalID, hash, err = protocol.ProposeMaximumMinipoolCount(rp, newValue, blockNumber, pollard, opts)
 			if err != nil {
 				return nil, fmt.Errorf("error proposing MaximumMinipoolCount: %w", err)
-			}
-
-		// MinipoolUserDistributeWindowStart
-		case protocol.MinipoolUserDistributeWindowStartSettingPath:
-			newValue, err := cliutils.ValidateBigInt(valueName, value)
-			if err != nil {
-				return nil, err
-			}
-			proposalID, hash, err = protocol.ProposeMinipoolUserDistributeWindowStart(rp, newValue, blockNumber, pollard, opts)
-			if err != nil {
-				return nil, fmt.Errorf("error proposing MinipoolUserDistributeWindowStart: %w", err)
 			}
 
 		// MinipoolUserDistributeWindowLength

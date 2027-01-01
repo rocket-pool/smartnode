@@ -114,11 +114,6 @@ func proposeSettingMinipoolMaximumCount(value uint64, yes bool, toJson string) e
 	return proposeSetting(protocol.MinipoolSettingsContractName, protocol.MaximumMinipoolCountSettingPath, trueValue, yes, toJson)
 }
 
-func proposeSettingMinipoolUserDistributeWindowStart(value time.Duration, yes bool, toJson string) error {
-	trueValue := fmt.Sprint(uint64(value.Seconds()))
-	return proposeSetting(protocol.MinipoolSettingsContractName, protocol.MinipoolUserDistributeWindowStartSettingPath, trueValue, yes, toJson)
-}
-
 func proposeSettingMinipoolUserDistributeWindowLength(value time.Duration, yes bool, toJson string) error {
 	trueValue := fmt.Sprint(uint64(value.Seconds()))
 	return proposeSetting(protocol.MinipoolSettingsContractName, protocol.MinipoolUserDistributeWindowLengthSettingPath, trueValue, yes, toJson)

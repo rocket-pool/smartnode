@@ -58,7 +58,6 @@ var pdaoSettingKinds = map[string]map[string]settingKind{
 		MinipoolLaunchTimeoutSettingPath:              settingKindUint256,
 		BondReductionEnabledSettingPath:               settingKindBool,
 		MaximumMinipoolCountSettingPath:               settingKindUint256,
-		MinipoolUserDistributeWindowStartSettingPath:  settingKindUint256,
 		MinipoolUserDistributeWindowLengthSettingPath: settingKindUint256,
 	},
 	NetworkSettingsContractName: {
