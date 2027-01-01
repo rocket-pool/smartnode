@@ -169,8 +169,9 @@ var allowListedControllersCommand = &cli.Command{
 			Usage: "Write this setting to a JSON file instead of submitting a proposal (creates the file or appends to it)",
 		},
 		&cli.StringFlag{
-			Name:  "addressList, a",
-			Usage: "One or more addresses, separated by commas with no spaces",
+			Name:    "addressList",
+			Aliases: []string{"a"},
+			Usage:   "One or more addresses, separated by commas with no spaces",
 		},
 	},
 	Action: func(ctx context.Context, c *cli.Command) error {

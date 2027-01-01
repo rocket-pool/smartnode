@@ -133,3 +133,24 @@ func TestSettingCommandValues(t *testing.T) {
 		})
 	}
 }
+
+func TestAllowListedControllersAddressListFlag(t *testing.T) {
+	const addresses = "0x0000000000000000000000000000000000000001,0x0000000000000000000000000000000000000002"
+	for _, flag := range []string{"--addressList", "-a"} {
+		t.Run(flag, func(t *testing.T) {
+			// Parse the flags without running the real action, which needs a node
+			command := *allowListedControllersCommand
+			var got string
+			command.Action = func(_ context.Context, c *cli.Command) error {
+				got = c.String("addressList")
+				return nil
+			}
+			if err := command.Run(context.Background(), []string{command.Name, flag, addresses}); err != nil {
+				t.Fatal(err)
+			}
+			if got != addresses {
+				t.Errorf("got %q, want %q", got, addresses)
+			}
+		})
+	}
+}
