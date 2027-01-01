@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -10,16 +9,15 @@ import (
 
 // A layout container that mimics a modal display with a series of buttons and a description box
 type choiceModalLayout struct {
+	modalFrame
+
 	// The parent application that owns this modal (for focus changes on vertical layouts)
 	app *tview.Application
 
 	width int
 
-	borderGrid  *tview.Grid
-	contentGrid *tview.Grid
-	buttonGrid  *tview.Grid
-	done        func(buttonIndex int, buttonLabel string)
-	back        func()
+	buttonGrid *tview.Grid
+	done       func(buttonIndex int, buttonLabel string)
 
 	// The forms embedded in the modal's frame for the buttons.
 	forms []*Form
@@ -49,98 +47,7 @@ func newChoiceModalLayout(app *tview.Application, title string, width int, text 
 	// Create the button grid
 	buttonGridHeight := layout.createButtonGrid(buttonLabels, buttonDescriptions)
 
-	// Create the main text view
-	textView := tview.NewTextView().
-		SetText(text).
-		SetTextAlign(tview.AlignCenter).
-		SetWordWrap(true).
-		SetDynamicColors(true).
-		SetTextColor(tview.Styles.PrimaryTextColor)
-	textView.SetBackgroundColor(tview.Styles.ContrastBackgroundColor)
-	textView.SetBorderPadding(0, 0, 1, 1)
-
-	// Row spacers with the correct background color
-	spacer1 := tview.NewBox().
-		SetBackgroundColor(tview.Styles.ContrastBackgroundColor)
-	spacer2 := tview.NewBox().
-		SetBackgroundColor(tview.Styles.ContrastBackgroundColor)
-	spacer3 := tview.NewBox().
-		SetBackgroundColor(tview.Styles.ContrastBackgroundColor)
-
-	// The main content grid
-	contentGrid := tview.NewGrid().
-		SetRows(1, 0, 1, buttonGridHeight, 1).
-		AddItem(spacer1, 0, 0, 1, 1, 0, 0, false).
-		AddItem(textView, 1, 0, 1, 1, 0, 0, false).
-		AddItem(spacer2, 2, 0, 1, 1, 0, 0, false).
-		AddItem(layout.buttonGrid, 3, 0, 1, 1, 0, 0, true).
-		AddItem(spacer3, 4, 0, 1, 1, 0, 0, false)
-	contentGrid.
-		SetBackgroundColor(tview.Styles.ContrastBackgroundColor).
-		SetBorder(true).
-		SetTitle(" " + title + " ")
-	layout.buttonGrid.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		switch event.Key() {
-		case tcell.KeyEscape:
-			if layout.back != nil {
-				layout.back()
-				return nil
-			}
-			return event
-		default:
-			return event
-		}
-	})
-
-	// A grid with variable spaced borders that surrounds the fixed-size content grid
-	borderGrid := tview.NewGrid().
-		SetColumns(0, width, 0)
-	borderGrid.AddItem(contentGrid, 1, 1, 1, 1, 0, 0, true)
-
-	// Get the total content height, including spacers and borders
-	lines := tview.WordWrap(text, width-4)
-	textViewHeight := len(lines) + 4
-	borderGrid.SetRows(0, textViewHeight+buttonGridHeight+2, 0, 2)
-
-	// Create the nav footer text view
-	navString1 := "Arrow keys: Navigate     Space/Enter: Select"
-	navTextView1 := tview.NewTextView().
-		SetDynamicColors(false).
-		SetRegions(false).
-		SetWrap(false)
-	_, err := fmt.Fprint(navTextView1, navString1)
-	if err != nil {
-		panic(fmt.Errorf("error writing nav string 1: %w", err))
-	}
-
-	navString2 := "Esc: Go Back     Ctrl+C: Quit without Saving"
-	navTextView2 := tview.NewTextView().
-		SetDynamicColors(false).
-		SetRegions(false).
-		SetWrap(false)
-	_, err = fmt.Fprint(navTextView2, navString2)
-	if err != nil {
-		panic(fmt.Errorf("error writing nav string 2: %w", err))
-	}
-
-	// Create the nav footer
-	navBar := tview.NewFlex().
-		SetDirection(tview.FlexRow).
-		AddItem(tview.NewFlex().
-			AddItem(tview.NewBox(), 0, 1, false).
-			AddItem(navTextView1, len(navString1), 1, false).
-			AddItem(tview.NewBox(), 0, 1, false),
-			1, 1, false).
-		AddItem(tview.NewFlex().
-			AddItem(tview.NewBox(), 0, 1, false).
-			AddItem(navTextView2, len(navString2), 1, false).
-			AddItem(tview.NewBox(), 0, 1, false),
-			1, 1, false)
-	borderGrid.AddItem(navBar, 3, 1, 1, 1, 0, 0, true)
-
-	// Set the content and border for the layout
-	layout.contentGrid = contentGrid
-	layout.borderGrid = borderGrid
+	layout.createFrame(title, width, text, layout.buttonGrid, buttonGridHeight, 2)
 	return layout
 
 }

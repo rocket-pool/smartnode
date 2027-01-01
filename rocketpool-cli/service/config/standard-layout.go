@@ -229,38 +229,10 @@ func (layout *standardLayout) createSettingFooter() {
 	layout.errorAlert.SetBackgroundColor(tview.Styles.ContrastBackgroundColor)
 
 	// Nav bar
-	navString1 := "Arrow keys: Navigate   Space/Enter: Change Setting"
-	navTextView1 := tview.NewTextView().
-		SetDynamicColors(false).
-		SetRegions(false).
-		SetWrap(false)
-	_, err := fmt.Fprint(navTextView1, navString1)
-	if err != nil {
-		panic(fmt.Errorf("error writing nav string 1: %w", err))
-	}
-
-	navString2 := "Esc: Go Back (saves changes)"
-	navTextView2 := tview.NewTextView().
-		SetDynamicColors(false).
-		SetRegions(false).
-		SetWrap(false)
-	_, err = fmt.Fprint(navTextView2, navString2)
-	if err != nil {
-		panic(fmt.Errorf("error writing nav string 2: %w", err))
-	}
-
-	navBar := tview.NewFlex().
-		SetDirection(tview.FlexRow).
-		AddItem(tview.NewFlex().
-			AddItem(tview.NewBox(), 0, 1, false).
-			AddItem(navTextView1, len(navString1), 1, false).
-			AddItem(tview.NewBox(), 0, 1, false),
-			1, 1, false).
-		AddItem(tview.NewFlex().
-			AddItem(tview.NewBox(), 0, 1, false).
-			AddItem(navTextView2, len(navString2), 1, false).
-			AddItem(tview.NewBox(), 0, 1, false),
-			1, 1, false)
+	navBar := newNavFooter(
+		"Arrow keys: Navigate   Space/Enter: Change Setting",
+		"Esc: Go Back (saves changes)",
+	)
 
 	footer := tview.NewFlex().
 		SetDirection(tview.FlexRow).
