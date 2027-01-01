@@ -12,6 +12,23 @@ import (
 
 func printRecoveredValidatorKeys(cfg *config.RocketPoolConfig, recovered, custom, missing []types.ValidatorPubkey, testOnly bool) {
 	writeRecoveredValidatorKeys(os.Stdout, cfg, recovered, custom, missing, testOnly)
+	writeValidatorRestartReminder(os.Stdout, cfg, recovered, custom, testOnly)
+}
+
+// Validator clients only reliably load new keys when they start
+func writeValidatorRestartReminder(out io.Writer, cfg *config.RocketPoolConfig, recovered, custom []types.ValidatorPubkey, testOnly bool) {
+	if testOnly || len(recovered)+len(custom) == 0 {
+		return
+	}
+
+	_, _ = fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out, color.Yellow("NOTE: Your Validator Client must be restarted before it will use all of these keys."))
+	_, _ = fmt.Fprintln(out, color.Yellow("Before restarting it, make sure that they aren't still validating on another machine, or you may be slashed."))
+	if cfg.IsNativeMode {
+		_, _ = fmt.Fprintln(out, "You are using Native Mode, so restart the service that runs your Validator Client, for example:  sudo systemctl restart <your validator service>")
+	} else {
+		_, _ = fmt.Fprintf(out, "To restart it, run:  docker restart %s_%s\n", cfg.Smartnode.ProjectName.Value.(string), config.ValidatorContainerName)
+	}
 }
 
 func writeRecoveredValidatorKeys(out io.Writer, cfg *config.RocketPoolConfig, recovered, custom, missing []types.ValidatorPubkey, testOnly bool) {
