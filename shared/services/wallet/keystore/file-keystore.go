@@ -53,6 +53,12 @@ type validatorKey struct {
 	Pubkey  types.ValidatorPubkey  `json:"pubkey"`
 }
 
+// Contents of a validator's key and secret files
+type keyFiles struct {
+	keystore []byte
+	secret   []byte
+}
+
 // Create a new file keystore
 func NewFileKeystore(keystorePath string, config FileKeystoreConfig) *FileKeystore {
 	return &FileKeystore{
@@ -66,11 +72,26 @@ func (ks *FileKeystore) GetKeystoreDir() string {
 	return filepath.Join(ks.keystorePath, ks.config.KeystoreDir)
 }
 
-// Store a validator key
+// Store a validator key.
+// If the key is already stored and can be decrypted, its files are left untouched. The secret and
+// the key can't be replaced in one step, so an interruption partway through would otherwise leave
+// a secret that doesn't match the key.
 func (ks *FileKeystore) StoreValidatorKey(key *eth2types.BLSPrivateKey, derivationPath string) error {
 
 	// Get validator pubkey
 	pubkey := types.BytesToValidatorPubkey(key.PublicKey().Marshal())
+
+	// Check for an existing key. Don't overwrite files that can't be read, since they may be fine.
+	files, err := ks.readKeyFiles(pubkey)
+	if err != nil {
+		return fmt.Errorf("Could not check for an existing validator key: %w", err)
+	}
+	if files != nil {
+		// On error the existing files are unusable, so there's nothing to lose by replacing them
+		if _, err := ks.decryptKeyFiles(pubkey, files); err == nil {
+			return nil
+		}
+	}
 
 	// Create a new password
 	password, err := GenerateRandomPassword()
@@ -133,6 +154,20 @@ func (ks *FileKeystore) StoreValidatorKey(key *eth2types.BLSPrivateKey, derivati
 // Load a private key
 func (ks *FileKeystore) LoadValidatorKey(pubkey types.ValidatorPubkey) (*eth2types.BLSPrivateKey, error) {
 
+	files, err := ks.readKeyFiles(pubkey)
+	if err != nil {
+		return nil, err
+	}
+	if files == nil {
+		return nil, nil
+	}
+	return ks.decryptKeyFiles(pubkey, files)
+
+}
+
+// Read a validator's key and secret files. Returns nil if either doesn't exist.
+func (ks *FileKeystore) readKeyFiles(pubkey types.ValidatorPubkey) (*keyFiles, error) {
+
 	// Get key file path
 	keyFilePath := ks.keyFilePath(pubkey)
 
@@ -143,16 +178,9 @@ func (ks *FileKeystore) LoadValidatorKey(pubkey types.ValidatorPubkey) (*eth2typ
 	} else if err != nil {
 		return nil, fmt.Errorf("couldn't open the %s keystore for pubkey %s: %w", ks.config.ClientName, pubkey.Hex(), err)
 	}
-	bytes, err := os.ReadFile(keyFilePath)
+	keystoreBytes, err := os.ReadFile(keyFilePath)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't read the %s keystore for pubkey %s: %w", ks.config.ClientName, pubkey.Hex(), err)
-	}
-
-	// Unmarshal the keystore
-	var keystore validatorKey
-	err = json.Unmarshal(bytes, &keystore)
-	if err != nil {
-		return nil, fmt.Errorf("error deserializing %s keystore for pubkey %s: %w", ks.config.ClientName, pubkey.Hex(), err)
 	}
 
 	// Get secret file path
@@ -165,13 +193,30 @@ func (ks *FileKeystore) LoadValidatorKey(pubkey types.ValidatorPubkey) (*eth2typ
 	} else if err != nil {
 		return nil, fmt.Errorf("couldn't open the %s secret for pubkey %s: %w", ks.config.ClientName, pubkey.Hex(), err)
 	}
-	bytes, err = os.ReadFile(secretFilePath)
+	secretBytes, err := os.ReadFile(secretFilePath)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't read the %s secret for pubkey %s: %w", ks.config.ClientName, pubkey.Hex(), err)
 	}
 
+	return &keyFiles{
+		keystore: keystoreBytes,
+		secret:   secretBytes,
+	}, nil
+
+}
+
+// Decrypt a validator's key, and verify that it belongs to the validator
+func (ks *FileKeystore) decryptKeyFiles(pubkey types.ValidatorPubkey, files *keyFiles) (*eth2types.BLSPrivateKey, error) {
+
+	// Unmarshal the keystore
+	var keystore validatorKey
+	err := json.Unmarshal(files.keystore, &keystore)
+	if err != nil {
+		return nil, fmt.Errorf("error deserializing %s keystore for pubkey %s: %w", ks.config.ClientName, pubkey.Hex(), err)
+	}
+
 	// Decrypt key
-	password := string(bytes)
+	password := string(files.secret)
 	decryptedKey, err := ks.config.Encryptor.Decrypt(keystore.Crypto, password)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't decrypt keystore for pubkey %s: %w", pubkey.Hex(), err)
@@ -184,7 +229,7 @@ func (ks *FileKeystore) LoadValidatorKey(pubkey types.ValidatorPubkey) (*eth2typ
 	// Verify the private key matches the public key
 	reconstructedPubkey := types.BytesToValidatorPubkey(privateKey.PublicKey().Marshal())
 	if reconstructedPubkey != pubkey {
-		return nil, fmt.Errorf("private keystore file %s claims to be for validator %s but it's for validator %s", keyFilePath, pubkey.Hex(), reconstructedPubkey.Hex())
+		return nil, fmt.Errorf("private keystore file %s claims to be for validator %s but it's for validator %s", ks.keyFilePath(pubkey), pubkey.Hex(), reconstructedPubkey.Hex())
 	}
 
 	return privateKey, nil

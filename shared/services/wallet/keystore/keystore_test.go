@@ -193,6 +193,17 @@ func blockWithDir(t *testing.T, path string) {
 	mustWrite(t, filepath.Join(path, "blocker"), nil)
 }
 
+// Creates a link that reads as a missing file, but can't be written through
+func danglingLink(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing", "target"), path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func assertExists(t *testing.T, path string, want bool) {
 	t.Helper()
 	_, err := os.Lstat(path)
@@ -389,19 +400,83 @@ func TestStoreLayoutAndContents(t *testing.T) {
 	})
 }
 
-func TestStoreTwiceReplacesPasswordAndStillLoads(t *testing.T) {
+// Rewriting a working key risks an interruption leaving a secret that doesn't match it
+func TestStoreLeavesWorkingKeyUntouched(t *testing.T) {
 	forEachClient(t, func(t *testing.T, c client) {
 		root, pubkey := copyGolden(t, c)
-		secretFile := c.path(root, c.secretFile, pubkey)
-		oldSecret := mustRead(t, secretFile)
-		ks := c.new(root)
-		if err := ks.StoreValidatorKey(testKey(t, testSecretA), testPath); err != nil {
+		paths := []string{c.path(root, c.keyFile, pubkey), c.path(root, c.secretFile, pubkey)}
+		var before [][]byte
+		for _, p := range paths {
+			before = append(before, mustRead(t, p))
+		}
+		if err := c.new(root).StoreValidatorKey(testKey(t, testSecretA), testPath); err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Equal(oldSecret, mustRead(t, secretFile)) {
-			t.Error("password was reused")
+		for i, p := range paths {
+			if !bytes.Equal(before[i], mustRead(t, p)) {
+				t.Errorf("%s was rewritten", p)
+			}
 		}
-		assertLoads(t, ks, testKey(t, testSecretA))
+		assertLoads(t, c.new(root), testKey(t, testSecretA))
+	})
+}
+
+// Includes every state that an interrupted store can leave behind
+func TestStoreReplacesUnusableKey(t *testing.T) {
+	forEachClient(t, func(t *testing.T, c client) {
+		tests := map[string]func(keyFile, secretFile string){
+			"missing key":       func(keyFile, _ string) { mustRemove(t, keyFile) },
+			"empty key":         func(keyFile, _ string) { mustWrite(t, keyFile, nil) },
+			"truncated key":     func(keyFile, _ string) { mustWrite(t, keyFile, mustRead(t, keyFile)[:100]) },
+			"missing secret":    func(_, secretFile string) { mustRemove(t, secretFile) },
+			"empty secret":      func(_, secretFile string) { mustWrite(t, secretFile, nil) },
+			"mismatched secret": func(_, secretFile string) { mustWrite(t, secretFile, []byte("wrong")) },
+		}
+		for name, setup := range tests {
+			t.Run(name, func(t *testing.T) {
+				root, pubkey := copyGolden(t, c)
+				setup(c.path(root, c.keyFile, pubkey), c.path(root, c.secretFile, pubkey))
+				if err := c.new(root).StoreValidatorKey(testKey(t, testSecretA), testPath); err != nil {
+					t.Fatal(err)
+				}
+				assertLoads(t, c.new(root), testKey(t, testSecretA))
+			})
+		}
+		t.Run("key for another validator", func(t *testing.T) {
+			root, pubkeyA := copyGolden(t, c)
+			keyB := testKey(t, testSecretB)
+			for _, f := range []string{c.keyFile, c.secretFile} {
+				mustWrite(t, c.path(root, f, pubkeyOf(keyB)), mustRead(t, c.path(root, f, pubkeyA)))
+			}
+			if err := c.new(root).StoreValidatorKey(keyB, testPath); err != nil {
+				t.Fatal(err)
+			}
+			assertLoads(t, c.new(root), keyB)
+		})
+	})
+}
+
+// Files that can't be read may still hold a working key, so they must not be overwritten
+func TestStorePreservesUnreadableKey(t *testing.T) {
+	forEachClient(t, func(t *testing.T, c client) {
+		const prefix = "Could not check for an existing validator key: "
+		root, pubkey := copyGolden(t, c)
+		secretFile := c.path(root, c.secretFile, pubkey)
+		before := mustRead(t, secretFile)
+		blockWithDir(t, c.path(root, c.keyFile, pubkey))
+		assertErrorPrefix(t, c.new(root).StoreValidatorKey(testKey(t, testSecretA), testPath), prefix)
+		if !bytes.Equal(before, mustRead(t, secretFile)) {
+			t.Error("the secret was overwritten")
+		}
+
+		root, _ = copyGolden(t, c)
+		keyFile := c.path(root, c.keyFile, pubkey)
+		before = mustRead(t, keyFile)
+		blockWithDir(t, c.path(root, c.secretFile, pubkey))
+		assertErrorPrefix(t, c.new(root).StoreValidatorKey(testKey(t, testSecretA), testPath), prefix)
+		if !bytes.Equal(before, mustRead(t, keyFile)) {
+			t.Error("the key was overwritten")
+		}
 	})
 }
 
@@ -423,10 +498,10 @@ func TestStoreErrors(t *testing.T) {
 				blockWithDir(t, c.path(root, c.secretFile, pubkey))
 			}, "Could not write validator secret to disk: ", false},
 			{"key folder", func(root string) {
-				mustWrite(t, filepath.Dir(c.path(root, c.keyFile, pubkey)), nil)
+				danglingLink(t, filepath.Dir(c.path(root, c.keyFile, pubkey)))
 			}, "Could not create validator key folder: ", true},
 			{"key", func(root string) {
-				blockWithDir(t, c.path(root, c.keyFile, pubkey))
+				danglingLink(t, c.path(root, c.keyFile, pubkey))
 			}, "Could not write validator key to disk: ", true},
 		}
 		for _, test := range tests {
