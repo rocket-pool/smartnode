@@ -405,23 +405,6 @@ type NodeDepositsResponse struct {
 	ScrubPeriod      time.Duration             `json:"scrubPeriod"`
 }
 
-type CanCreateVacantMinipoolResponse struct {
-	APIResponse
-	CanDeposit           bool            `json:"canDeposit"`
-	InsufficientRplStake bool            `json:"insufficientRplStake"`
-	InvalidAmount        bool            `json:"invalidAmount"`
-	DepositDisabled      bool            `json:"depositDisabled"`
-	MinipoolAddress      common.Address  `json:"minipoolAddress"`
-	GasLimits            gaslimit.Limits `json:"gasLimits"`
-}
-type CreateVacantMinipoolResponse struct {
-	APIResponse
-	TxHash                common.Hash    `json:"txHash"`
-	MinipoolAddress       common.Address `json:"minipoolAddress"`
-	ScrubPeriod           time.Duration  `json:"scrubPeriod"`
-	WithdrawalCredentials common.Hash    `json:"withdrawalCredentials"`
-}
-
 type CanNodeSendResponse struct {
 	APIResponse
 	Balance             decimal.Decimal `json:"balance"` // In the token's human-readable units

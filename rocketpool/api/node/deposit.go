@@ -37,11 +37,6 @@ import (
 	"github.com/rocket-pool/smartnode/shared/units"
 )
 
-const (
-	prestakeDepositAmount uint64 = 1
-	validatorEth          uint64 = 32
-)
-
 func canNodeDeposits(c *cli.Command, count uint64, amountWei units.Wei, minNodeFee units.Ratio, salt *big.Int, expressTicketsRequested int64) (*api.CanNodeDepositsResponse, error) {
 
 	// Get services

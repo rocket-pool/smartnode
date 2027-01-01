@@ -152,28 +152,6 @@ func DepositWithCredit(rp *rocketpool.RocketPool, bondAmount *big.Int, useExpres
 	return tx, nil
 }
 
-// Estimate the gas of CreateVacantMinipool
-func EstimateCreateVacantMinipoolGas(rp *rocketpool.RocketPool, bondAmount units.Wei, minimumNodeFee units.Eth, validatorPubkey rptypes.ValidatorPubkey, salt *big.Int, expectedMinipoolAddress common.Address, currentBalance units.Wei, opts *bind.TransactOpts) (gaslimit.Limits, error) {
-	rocketNodeDeposit, err := getRocketNodeDeposit(rp, nil)
-	if err != nil {
-		return gaslimit.Limits{}, err
-	}
-	return rocketNodeDeposit.GetTransactionGasInfo(opts, "createVacantMinipool", bondAmount, minimumNodeFee.ToWei(), validatorPubkey[:], salt, expectedMinipoolAddress, currentBalance)
-}
-
-// Make a vacant minipool for solo staker migration
-func CreateVacantMinipool(rp *rocketpool.RocketPool, bondAmount units.Wei, minimumNodeFee units.Eth, validatorPubkey rptypes.ValidatorPubkey, salt *big.Int, expectedMinipoolAddress common.Address, currentBalance units.Wei, opts *bind.TransactOpts) (*types.Transaction, error) {
-	rocketNodeDeposit, err := getRocketNodeDeposit(rp, nil)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := rocketNodeDeposit.Transact(opts, "createVacantMinipool", bondAmount, minimumNodeFee.ToWei(), validatorPubkey[:], salt, expectedMinipoolAddress, currentBalance)
-	if err != nil {
-		return nil, fmt.Errorf("error creating vacant minipool: %w", err)
-	}
-	return tx, nil
-}
-
 // Get the amount of ETH in the node's deposit credit bank
 func GetNodeDepositCredit(rp *rocketpool.RocketPool, nodeAddress common.Address, opts *bind.CallOpts) (units.Wei, error) {
 	rocketNodeDeposit, err := getRocketNodeDeposit(rp, opts)
