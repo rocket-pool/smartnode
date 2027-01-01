@@ -590,7 +590,7 @@ func (r *treeGeneratorImpl_v11) calculateEthRewards(checkBeaconPerformance bool)
 					nodeFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.NodeShare.BigInt()
 					voterFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.VoterShare.BigInt()
 					pdaoFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.PdaoShare.BigInt()
-					bond := details.GetMegapoolBondNormalized().BigInt()
+					bond := details.GetMegapoolBondNormalized(megapool.QueuedValidatorCount).BigInt()
 					for _, validator := range megapool.Validators {
 
 						// The megapool score is given by:
@@ -1295,7 +1295,7 @@ func (r *treeGeneratorImpl_v11) checkAttestations(attestations []beacon.Attestat
 
 				// Get the pseudoscore for this attestation
 				details := r.networkState.MegapoolDetails[megapool.Info.Address]
-				bond := details.GetMegapoolBondNormalized().BigInt()
+				bond := details.GetMegapoolBondNormalized(megapool.Info.QueuedValidatorCount).BigInt()
 				nodeFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.NodeShare.BigInt()
 				voterFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.VoterShare.BigInt()
 				pdaoFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.PdaoShare.BigInt()
@@ -1638,12 +1638,17 @@ func (r *treeGeneratorImpl_v11) getSmoothingPoolNodeDetails() error {
 					}
 
 					for _, validator := range validators {
-						status, exists := r.networkState.MegapoolValidatorDetails[validator]
+						nativeValidatorInfo, exists := r.networkState.GetMegapoolValidatorInfo(megapoolAddress, validator)
 						if !exists {
 							continue
 						}
 
-						nativeValidatorInfo, exists := r.networkState.GetMegapoolValidatorInfo(megapoolAddress, validator)
+						// Queued validators count as active but their bond is not in NodeBond yet
+						if nativeValidatorInfo.ValidatorInfo.InQueue {
+							mpInfo.QueuedValidatorCount++
+						}
+
+						status, exists := r.networkState.MegapoolValidatorDetails[validator]
 						if !exists {
 							continue
 						}

@@ -131,6 +131,8 @@ type MockNode struct {
 	MegapoolEthBonded   *big.Int
 	MegapoolStakedRPL   *big.Int
 	MegapoolValidators  int
+	// Validators still in the deposit queue: counted as active by the megapool, not on the beacon chain, bond not in NodeBond
+	MegapoolQueuedValidators int
 
 	Notes string
 	Class string
@@ -842,7 +844,7 @@ func (h *MockHistory) GetEndNetworkState() *state.NetworkState {
 		// Add megapool details
 		if node.Megapool {
 			out.MegapoolDetails[node.MegapoolAddress()] = rpstate.NativeMegapoolDetails{
-				ActiveValidatorCount: uint32(node.MegapoolValidators),
+				ActiveValidatorCount: uint32(node.MegapoolValidators + node.MegapoolQueuedValidators),
 				UserCapital:          units.NewWei(big.NewInt(0).Set(node.MegapoolEthBorrowed)),
 				NodeBond:             units.NewWei(big.NewInt(0).Set(node.MegapoolEthBonded)),
 			}
@@ -875,6 +877,16 @@ func (h *MockHistory) GetEndNetworkState() *state.NetworkState {
 					WithdrawableEpoch:          FarFutureEpoch,
 					Exists:                     true,
 				}
+			}
+			for i := 0; i < node.MegapoolQueuedValidators; i++ {
+				out.MegapoolValidators = append(out.MegapoolValidators, megapool.MegapoolValidatorInfo{
+					Pubkey: h.GetValidatorPubkey().Bytes(),
+					ValidatorInfo: megapool.ValidatorInfo{
+						InQueue: true,
+					},
+					MegapoolAddress: node.MegapoolAddress(),
+					ValidatorId:     uint32(node.MegapoolValidators + i),
+				})
 			}
 		}
 	}
