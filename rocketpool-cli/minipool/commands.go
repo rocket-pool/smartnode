@@ -307,12 +307,14 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				UsageText: "rocketpool minipool delegate-upgrade [options]",
 				Flags: []cli.Flag{
 					&cli.StringFlag{
-						Name:  "minipool, m",
-						Usage: "The minipool/s to upgrade (address or 'all')",
+						Name:    "minipool",
+						Aliases: []string{"m"},
+						Usage:   "The minipool/s to upgrade (address or 'all')",
 					},
 					&cli.BoolFlag{
-						Name:  "include-finalized, f",
-						Usage: "Include finailized minipools in the list (default is to hide them).",
+						Name:    "include-finalized",
+						Aliases: []string{"f"},
+						Usage:   "Include finailized minipools in the list (default is to hide them).",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -382,16 +384,19 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 				UsageText: "rocketpool minipool rescue-dissolved [options]",
 				Flags: []cli.Flag{
 					&cli.StringFlag{
-						Name:  "minipool, m",
-						Usage: "The minipool/s to rescue (address, starting with 0x)",
+						Name:    "minipool",
+						Aliases: []string{"m"},
+						Usage:   "The minipool/s to rescue (address, starting with 0x)",
 					},
 					&cli.StringFlag{
-						Name:  "amount, a",
-						Usage: "The amount of ETH to deposit into the minipool",
+						Name:    "amount",
+						Aliases: []string{"a"},
+						Usage:   "The amount of ETH to deposit into the minipool",
 					},
 					&cli.BoolFlag{
-						Name:  "no-send, n",
-						Usage: "Don't submit the transaction",
+						Name:    "no-send",
+						Aliases: []string{"n"},
+						Usage:   "Don't submit the transaction",
 					},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
