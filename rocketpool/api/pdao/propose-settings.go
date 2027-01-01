@@ -303,6 +303,28 @@ func canProposeSetting(c *cli.Command, contractName string, settingName string, 
 			if err != nil {
 				return nil, fmt.Errorf("error estimating gas for proposing DepositFee: %w", err)
 			}
+
+		// ExpressQueueRate
+		case protocol.ExpressQueueRatePath:
+			newValue, err := cliutils.ValidateBigInt(valueName, value)
+			if err != nil {
+				return nil, err
+			}
+			response.GasLimits, err = protocol.EstimateProposeExpressQueueRateGas(rp, newValue, blockNumber, pollard, opts)
+			if err != nil {
+				return nil, fmt.Errorf("error estimating gas for proposing ExpressQueueRate: %w", err)
+			}
+
+		// ExpressQueueTicketsBaseProvision
+		case protocol.ExpressQueueTicketsBaseProvisionPath:
+			newValue, err := cliutils.ValidateBigInt(valueName, value)
+			if err != nil {
+				return nil, err
+			}
+			response.GasLimits, err = protocol.EstimateProposeExpressQueueTicketsBaseProvisionGas(rp, newValue, blockNumber, pollard, opts)
+			if err != nil {
+				return nil, fmt.Errorf("error estimating gas for proposing ExpressQueueTicketsBaseProvision: %w", err)
+			}
 		}
 
 	case protocol.MinipoolSettingsContractName:
@@ -1321,6 +1343,28 @@ func proposeSetting(c *cli.Command, contractName string, settingName string, val
 			proposalID, hash, err = protocol.ProposeDepositFee(rp, newValue, blockNumber, pollard, opts)
 			if err != nil {
 				return nil, fmt.Errorf("error proposing DepositFee: %w", err)
+			}
+
+		// ExpressQueueRate
+		case protocol.ExpressQueueRatePath:
+			newValue, err := cliutils.ValidateBigInt(valueName, value)
+			if err != nil {
+				return nil, err
+			}
+			proposalID, hash, err = protocol.ProposeExpressQueueRate(rp, newValue, blockNumber, pollard, opts)
+			if err != nil {
+				return nil, fmt.Errorf("error proposing ExpressQueueRate: %w", err)
+			}
+
+		// ExpressQueueTicketsBaseProvision
+		case protocol.ExpressQueueTicketsBaseProvisionPath:
+			newValue, err := cliutils.ValidateBigInt(valueName, value)
+			if err != nil {
+				return nil, err
+			}
+			proposalID, hash, err = protocol.ProposeExpressQueueTicketsBaseProvision(rp, newValue, blockNumber, pollard, opts)
+			if err != nil {
+				return nil, fmt.Errorf("error proposing ExpressQueueTicketsBaseProvision: %w", err)
 			}
 		}
 
