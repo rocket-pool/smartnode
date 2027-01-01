@@ -410,8 +410,9 @@ func RegisterCommands(app *cli.Command, name string, aliases []string) {
 						Usage: "Automatically confirm the action",
 					},
 					&cli.BoolFlag{
-						Name:  "no-send, n",
-						Usage: "Sign the transactions and print them without submitting",
+						Name:    "no-send",
+						Aliases: []string{"n"},
+						Usage:   "Sign the transactions and print them without submitting",
 					},
 					&cli.StringFlag{
 						Name:  "validator-id",
