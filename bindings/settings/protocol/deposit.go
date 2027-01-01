@@ -25,8 +25,8 @@ const (
 	MaximumDepositAssignmentsSettingPath           string = "deposit.assign.maximum"
 	MaximumSocializedDepositAssignmentsSettingPath string = "deposit.assign.socialised.maximum"
 	DepositFeeSettingPath                          string = "deposit.fee"
-	ExpressQueueRatePath                           string = "deposit.express.queue.rate"
-	ExpressQueueTicketsBaseProvisionPath           string = "deposit.express.queue.tickets.base.provision"
+	ExpressQueueRatePath                           string = "express.queue.rate"
+	ExpressQueueTicketsBaseProvisionPath           string = "express.queue.tickets.base.provision"
 )
 
 // Deposits currently enabled
