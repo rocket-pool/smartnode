@@ -290,6 +290,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		}
 
 		if !canUnstakeLegacyRpl.CanUnstake {
+			fmt.Println("Cannot unstake legacy RPL:")
 			if canUnstakeLegacyRpl.InsufficientBalance {
 				fmt.Println("The node's staked RPL balance is insufficient.")
 			}
@@ -299,7 +300,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 			if canUnstakeLegacyRpl.HasDifferentRPLWithdrawalAddress {
 				fmt.Println("The RPL withdrawal address has been set, and is not the node address. RPL can only be withdrawn from the RPL withdrawal address.")
 			}
-
+			return nil
 		}
 
 		// Assign max fees
@@ -409,6 +410,7 @@ func nodeWithdrawRpl(amount string, yes bool) error {
 		if canWithdraw.HasDifferentRPLWithdrawalAddress {
 			fmt.Println("The RPL withdrawal address has been set, and is not the node address. RPL can only be withdrawn from the RPL withdrawal address.")
 		}
+		return nil
 	}
 
 	// Assign max fees
