@@ -808,6 +808,23 @@ func TestMockIntervalDefaultsTreegenv11(tt *testing.T) {
 			t.Fatalf("Voter share ETH amount does not match expected value for node %s: %s != %s", node.Notes, voterShareEthAmount.String(), expectedVoterShareEthAmount.String())
 		}
 	}
+
+	// The performance file must record the voter share of every megapool that earned one,
+	// including megapools that also earned Smoothing Pool ETH
+	performanceFile := minipoolPerformanceFile.(*PerformanceFile_v1)
+	for _, nodes := range nodeSummary {
+		for _, node := range nodes {
+			voterShareEthAmount := rewardsFile.GetNodeVoterShareEth(node.Address)
+			if voterShareEthAmount.Sign() == 0 {
+				continue
+			}
+			megapoolPerformance, exists := performanceFile.MegapoolPerformance[node.MegapoolAddress()]
+			if !exists || megapoolPerformance.VoterShare == nil || megapoolPerformance.VoterShare.Cmp(voterShareEthAmount) != 0 {
+				t.Fatalf("Performance file voter share does not match the rewards file for node %s: %v != %s", node.Notes, megapoolPerformance, voterShareEthAmount.String())
+			}
+		}
+	}
+
 	// Validate merkle root
 	v11MerkleRoot := v11Artifacts.RewardsFile.GetMerkleRoot()
 

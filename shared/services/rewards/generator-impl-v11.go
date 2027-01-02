@@ -762,11 +762,12 @@ func (r *treeGeneratorImpl_v11) calculateEthRewards(checkBeaconPerformance bool)
 
 		// Finally, take care of adding voter share to the performance file
 		if nodeInfo.VoterShareEth.Cmp(common.Big0) > 0 {
-			if _, exists := r.performanceFile.MegapoolPerformance[nodeInfo.Megapool.Address]; !exists {
-				r.performanceFile.MegapoolPerformance[nodeInfo.Megapool.Address] = &MegapoolPerformance_v1{
-					VoterShare: QuotedBigIntFromBigInt(nodeInfo.VoterShareEth),
-				}
+			mpPerformance, exists := r.performanceFile.MegapoolPerformance[nodeInfo.Megapool.Address]
+			if !exists {
+				mpPerformance = &MegapoolPerformance_v1{}
+				r.performanceFile.MegapoolPerformance[nodeInfo.Megapool.Address] = mpPerformance
 			}
+			mpPerformance.VoterShare = QuotedBigIntFromBigInt(nodeInfo.VoterShareEth)
 		}
 	}
 
