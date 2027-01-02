@@ -356,7 +356,7 @@ func getStatus() error {
 			color.GreenPrintln("=== Minipools ===")
 
 			// Minipools
-			fmt.Printf("The node has a total of %d active minipool(s):\n", status.MinipoolCounts.Total-status.MinipoolCounts.Finalised)
+			fmt.Println(minipoolHeadline(status.MinipoolCounts.Total, status.MinipoolCounts.Staking, status.MinipoolCounts.Initialized, status.MinipoolCounts.Prelaunch, status.MinipoolCounts.Finalised))
 			if status.MinipoolCounts.Initialized > 0 {
 				fmt.Printf("- %d initialized\n", status.MinipoolCounts.Initialized)
 			}
@@ -399,4 +399,15 @@ func getStatus() error {
 	// Return
 	return nil
 
+}
+
+// minipoolHeadline summarises minipool counts without calling initialized or
+// prelaunch minipools "active": they are not staking yet (see #278).
+func minipoolHeadline(total, staking, initialized, prelaunch, finalised int) string {
+	notYetActive := initialized + prelaunch
+	if notYetActive == 0 {
+		return fmt.Sprintf("The node has a total of %d active minipool(s):", total-finalised)
+	}
+	return fmt.Sprintf("The node has a total of %d minipool(s): %d staking, %d not yet active (initialized/prelaunch):",
+		total-finalised, staking, notYetActive)
 }
