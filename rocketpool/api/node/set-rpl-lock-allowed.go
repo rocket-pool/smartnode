@@ -44,7 +44,7 @@ func canSetRplLockAllowed(c *cli.Command, allowed bool) (*api.CanSetRplLockingAl
 	if err != nil {
 		return nil, err
 	}
-	gasLimits, err := node.EstimateSetStakeRPLForAllowedGas(rp, account.Address, allowed, opts)
+	gasLimits, err := node.EstimateSetRPLLockingAllowedGas(rp, account.Address, allowed, opts)
 	if err != nil {
 		return nil, err
 	}

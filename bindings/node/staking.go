@@ -350,7 +350,9 @@ func SetNodeStakeRPLForAllowed(rp *rocketpool.RocketPool, nodeAddress common.Add
 	if err != nil {
 		return common.Hash{}, err
 	}
-	tx, err := rocketNodeStaking.Transact(opts, "setStakeRPLForAllowed", nodeAddress, caller, allowed)
+	// setStakeRPLForAllowed is overloaded, and go-ethereum adds a numeric suffix to tell overloads apart.
+	// The unsuffixed name is the version that always applies to the sender.
+	tx, err := rocketNodeStaking.Transact(opts, "setStakeRPLForAllowed0", nodeAddress, caller, allowed)
 	if err != nil {
 		return common.Hash{}, fmt.Errorf("error setting node stake RPL for allowed: %w", err)
 	}
