@@ -1,0 +1,37 @@
+name: Porcelain
+on:
+  push:
+    tags:
+      - v*
+    branches:
+      - master
+      - main
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  porcelain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.27.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: contracts/rocketpool/package-lock.json
+      # Compiles the contracts, then regenerates the ABIs, the bindings, and the code for structs with evm tags
+      - run: make bindings-abi
+      - run: go mod tidy
+      - name: Check that nothing changed
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Some files are out of date. Run go mod tidy and make bindings (or make bindings-abi if the contracts changed), and commit the result."
+            git status --porcelain
+            git diff
+            exit 1
+          fi
