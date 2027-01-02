@@ -31,6 +31,8 @@ networks:
     nethermindPruneThresholdMb: 375809
     rewards:
       rulesetStartIntervals:
+        - version: 12
+          startInterval: 58
         - version: 11
           startInterval: 46
         - version: 10
@@ -103,6 +105,8 @@ networks:
     nethermindPruneThresholdMb: 51200
     rewards:
       rulesetStartIntervals:
+        - version: 12
+          startInterval: 310
         - version: 11
           startInterval: 140
         - version: 10
@@ -140,6 +144,8 @@ networks:
     nethermindPruneThresholdMb: 51200
     rewards:
       rulesetStartIntervals:
+        - version: 12
+          startInterval: 0
         - version: 11
           startInterval: 0
         - version: 10

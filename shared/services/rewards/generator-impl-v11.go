@@ -69,12 +69,12 @@ type treeGeneratorImpl_v11 struct {
 	minipoolWithdrawals map[common.Address]*big.Int
 }
 
-// Create a new tree generator
-func newTreeGeneratorImpl_v11(log *log.ColorLogger, logPrefix string, index uint64, snapshotEnd *SnapshotEnd, elSnapshotHeader *types.Header, intervalsPassed uint64, isEligibleInterval bool) *treeGeneratorImpl_v11 {
+// Create a new tree generator for ruleset v11 or v12
+func newTreeGeneratorImpl_v11(rulesetVersion uint64, log *log.ColorLogger, logPrefix string, index uint64, snapshotEnd *SnapshotEnd, elSnapshotHeader *types.Header, intervalsPassed uint64, isEligibleInterval bool) *treeGeneratorImpl_v11 {
 	return &treeGeneratorImpl_v11{
 		rewardsFile: &ssz_types.SSZFile_v2{
 			RewardsFileVersion: 4,
-			RulesetVersion:     11,
+			RulesetVersion:     rulesetVersion,
 			Index:              index,
 			IntervalsPassed:    intervalsPassed,
 			TotalRewards: &ssz_types.TotalRewards_v2{
@@ -117,6 +117,16 @@ func newTreeGeneratorImpl_v11(log *log.ColorLogger, logPrefix string, index uint
 // Get the version of the ruleset used by this generator
 func (r *treeGeneratorImpl_v11) getRulesetVersion() uint64 {
 	return r.rewardsFile.RulesetVersion
+}
+
+// Get the number of a megapool's queued validators to leave out of its bond per validator.
+// From v12 on they are left out, because their bond is still in NodeQueuedBond instead of NodeBond.
+// v11 counted them, which has to stay so that older intervals can be regenerated with the same results.
+func (r *treeGeneratorImpl_v11) getQueuedValidatorsForBond(megapool *MegapoolInfo) uint32 {
+	if r.rewardsFile.RulesetVersion < 12 {
+		return 0
+	}
+	return megapool.QueuedValidatorCount
 }
 
 func (r *treeGeneratorImpl_v11) generateTree(rp RewardsExecutionClient, networkName string, previousRewardsPoolAddresses []common.Address, bc RewardsBeaconClient, state *state.NetworkStateIndex) (*GenerateTreeResult, error) {
@@ -590,7 +600,7 @@ func (r *treeGeneratorImpl_v11) calculateEthRewards(checkBeaconPerformance bool)
 					nodeFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.NodeShare.BigInt()
 					voterFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.VoterShare.BigInt()
 					pdaoFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.PdaoShare.BigInt()
-					bond := details.GetMegapoolBondNormalized(megapool.QueuedValidatorCount).BigInt()
+					bond := details.GetMegapoolBondNormalized(r.getQueuedValidatorsForBond(megapool)).BigInt()
 					for _, validator := range megapool.Validators {
 
 						// The megapool score is given by:
@@ -1295,7 +1305,7 @@ func (r *treeGeneratorImpl_v11) checkAttestations(attestations []beacon.Attestat
 
 				// Get the pseudoscore for this attestation
 				details := r.networkState.MegapoolDetails[megapool.Info.Address]
-				bond := details.GetMegapoolBondNormalized(megapool.Info.QueuedValidatorCount).BigInt()
+				bond := details.GetMegapoolBondNormalized(r.getQueuedValidatorsForBond(megapool.Info)).BigInt()
 				nodeFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.NodeShare.BigInt()
 				voterFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.VoterShare.BigInt()
 				pdaoFee := r.networkState.NetworkDetails.MegapoolRevenueSplitTimeWeightedAverages.PdaoShare.BigInt()

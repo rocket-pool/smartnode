@@ -78,6 +78,7 @@ func TestMockIntervalDefaultsTreegenv11(tt *testing.T) {
 	history.SetWithdrawals(t.bc)
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name()+"-stateless",
 		state.NetworkDetails.RewardIndex,
@@ -876,6 +877,7 @@ func TestInsufficientEthForBonusesesV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -986,6 +988,7 @@ func TestMockNoRPLRewardsV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -1114,6 +1117,7 @@ func TestMockOptedOutAndThenBondReducedV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -1236,6 +1240,7 @@ func TestMockWithdrawableEpochV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -1309,7 +1314,8 @@ func TestMockWithdrawableEpochV11(tt *testing.T) {
 }
 
 // A megapool's validators that are still in the deposit queue count as active in the contract, but their bond is
-// not part of NodeBond yet, so they must not dilute the bond used for the attestation score of the staking ones
+// not part of NodeBond yet, so from ruleset v12 on they must not dilute the bond used for the attestation score of
+// the staking ones. v11 keeps counting them so that its published intervals can still be reproduced.
 func TestMockMegapoolQueuedValidatorsV11(tt *testing.T) {
 
 	history := test.NewDefaultMockHistoryNoNodes()
@@ -1364,43 +1370,49 @@ func TestMockMegapoolQueuedValidatorsV11(tt *testing.T) {
 		t.bc.SetMinipoolPerformance(details.Index, make([]uint64, 0))
 	}
 
-	generatorv11 := newTreeGeneratorImpl_v11(
-		&logger,
-		t.Name(),
-		state.NetworkDetails.RewardIndex,
-		&SnapshotEnd{
-			Slot:           consensusEndBlock,
-			ConsensusBlock: consensusEndBlock,
-			ExecutionBlock: executionEndBlock,
-		},
-		&types.Header{
-			Number: big.NewInt(int64(history.GetExecutionEndBlock())),
-			Time:   assets.Mainnet20ELHeaderTime,
-		},
-		/* intervalsPassed= */ 1,
-		true,
-	)
+	for _, ruleset := range []uint64{11, 12} {
+		generator := newTreeGeneratorImpl_v11(
+			ruleset,
+			&logger,
+			t.Name(),
+			state.NetworkDetails.RewardIndex,
+			&SnapshotEnd{
+				Slot:           consensusEndBlock,
+				ConsensusBlock: consensusEndBlock,
+				ExecutionBlock: executionEndBlock,
+			},
+			&types.Header{
+				Number: big.NewInt(int64(history.GetExecutionEndBlock())),
+				Time:   assets.Mainnet20ELHeaderTime,
+			},
+			/* intervalsPassed= */ 1,
+			true,
+		)
 
-	v11Artifacts, err := generatorv11.generateTree(
-		t.rp,
-		"mainnet",
-		make([]common.Address, 0),
-		t.bc,
-		state,
-	)
-	t.failIf(err)
+		artifacts, err := generator.generateTree(
+			t.rp,
+			"mainnet",
+			make([]common.Address, 0),
+			t.bc,
+			state,
+		)
+		t.failIf(err)
 
-	if testing.Verbose() {
-		t.saveArtifacts("v11", v11Artifacts)
-	}
+		if testing.Verbose() {
+			t.saveArtifacts(fmt.Sprintf("v%d", ruleset), artifacts)
+		}
 
-	rewardsFile := v11Artifacts.RewardsFile
-	ethOne := rewardsFile.GetNodeSmoothingPoolEth(nodeOne.Address)
-	ethTwo := rewardsFile.GetNodeSmoothingPoolEth(nodeTwo.Address)
-	if ethOne.Sign() <= 0 {
-		t.Fatalf("Node one should earn smoothing pool ETH, got %s", ethOne.String())
-	}
-	if ethOne.Cmp(ethTwo) != 0 {
-		t.Fatalf("A queued validator changed the smoothing pool ETH of the staking one: %s (no queue) != %s (one queued)", ethOne.String(), ethTwo.String())
+		rewardsFile := artifacts.RewardsFile
+		ethOne := rewardsFile.GetNodeSmoothingPoolEth(nodeOne.Address)
+		ethTwo := rewardsFile.GetNodeSmoothingPoolEth(nodeTwo.Address)
+		if ethOne.Sign() <= 0 {
+			t.Fatalf("v%d: node one should earn smoothing pool ETH, got %s", ruleset, ethOne.String())
+		}
+		if ruleset >= 12 && ethOne.Cmp(ethTwo) != 0 {
+			t.Fatalf("v%d: a queued validator changed the smoothing pool ETH of the staking one: %s (no queue) != %s (one queued)", ruleset, ethOne.String(), ethTwo.String())
+		}
+		if ruleset < 12 && ethOne.Cmp(ethTwo) <= 0 {
+			t.Fatalf("v%d must keep the published behaviour (queued validators dilute the bond): %s (no queue) <= %s (one queued)", ruleset, ethOne.String(), ethTwo.String())
+		}
 	}
 }
