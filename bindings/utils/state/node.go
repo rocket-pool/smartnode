@@ -126,7 +126,7 @@ func GetNativeNodeDetails(rp *rocketpool.RocketPool, contracts *NetworkContracts
 			return NativeNodeDetails{}, err
 		}
 
-		details.MegapoolValidatorCount, err = mp.GetActiveValidatorCount(nil)
+		details.MegapoolValidatorCount, err = mp.GetActiveValidatorCount(opts)
 		if err != nil {
 			return NativeNodeDetails{}, err
 		}
