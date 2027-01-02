@@ -17,6 +17,8 @@ func createExternalGraffitiStep(wiz *wizard, currentStep int, totalSteps int) *t
 		switch wiz.md.Config.ExternalConsensusClient.Value.(cfgtypes.ConsensusClient) {
 		case cfgtypes.ConsensusClient_Lighthouse:
 			modal.textboxes[graffitiLabel].SetText(wiz.md.Config.ExternalLighthouse.Graffiti.Value.(string))
+		case cfgtypes.ConsensusClient_Nimbus:
+			modal.textboxes[graffitiLabel].SetText(wiz.md.Config.ExternalNimbus.Graffiti.Value.(string))
 		case cfgtypes.ConsensusClient_Lodestar:
 			modal.textboxes[graffitiLabel].SetText(wiz.md.Config.ExternalLodestar.Graffiti.Value.(string))
 		case cfgtypes.ConsensusClient_Prysm:
