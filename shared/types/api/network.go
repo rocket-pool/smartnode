@@ -20,26 +20,28 @@ type RplPriceResponse struct {
 	RplPriceBlock uint64    `json:"rplPriceBlock"`
 }
 
+//go:generate go run github.com/rocket-pool/smartnode/shared/evm/evmgen -structs .
+
 type NetworkStatsResponse struct {
 	APIResponse
 	TotalValueLocked                 units.Eth      `json:"totalValueLocked"`
-	DepositPoolBalance               units.Eth      `json:"depositPoolBalance"`
-	MinipoolCapacity                 units.Eth      `json:"minipoolCapacity"`
-	StakerUtilization                units.Eth      `json:"stakerUtilization"`
-	NodeFee                          units.Eth      `json:"nodeFee"`
-	NodeCount                        uint64         `json:"nodeCount"`
+	DepositPoolBalance               units.Eth      `json:"depositPoolBalance" evm:"rocketDepositPool.getBalance()"`
+	MinipoolCapacity                 units.Eth      `json:"minipoolCapacity" evm:"rocketMinipoolQueue.getTotalCapacity()"`
+	StakerUtilization                units.Eth      `json:"stakerUtilization" evm:"rocketNetworkBalances.getETHUtilizationRate()"`
+	NodeFee                          units.Eth      `json:"nodeFee" evm:"rocketNetworkFees.getNodeFee()"`
+	NodeCount                        uint64         `json:"nodeCount" evm:"rocketNodeManager.getNodeCount()"`
 	InitializedMinipoolCount         uint64         `json:"initializedMinipoolCount"`
 	PrelaunchMinipoolCount           uint64         `json:"prelaunchMinipoolCount"`
 	StakingMinipoolCount             uint64         `json:"stakingMinipoolCount"`
 	WithdrawableMinipoolCount        uint64         `json:"withdrawableMinipoolCount"`
 	DissolvedMinipoolCount           uint64         `json:"dissolvedMinipoolCount"`
-	FinalizedMinipoolCount           uint64         `json:"finalizedMinipoolCount"`
-	RplPrice                         units.Eth      `json:"rplPrice"`
-	TotalRplStaked                   units.Eth      `json:"totalRplStaked"`
-	TotalMegapoolRplStaked           units.Eth      `json:"totalMegapoolRplStaked"`
-	TotalLegacyRplStaked             units.Eth      `json:"totalLegacyRplStaked"`
+	FinalizedMinipoolCount           uint64         `json:"finalizedMinipoolCount" evm:"rocketMinipoolManager.getFinalisedMinipoolCount()"`
+	RplPrice                         units.Eth      `json:"rplPrice" evm:"rocketNetworkPrices.getRPLPrice()"`
+	TotalRplStaked                   units.Eth      `json:"totalRplStaked" evm:"rocketNodeStaking.getTotalStakedRPL()"`
+	TotalMegapoolRplStaked           units.Eth      `json:"totalMegapoolRplStaked" evm:"rocketNodeStaking.getTotalMegapoolStakedRPL()"`
+	TotalLegacyRplStaked             units.Eth      `json:"totalLegacyRplStaked" evm:"rocketNodeStaking.getTotalLegacyStakedRPL()"`
 	EffectiveRplStaked               float64        `json:"effectiveRplStaked"`
-	RethPrice                        units.Eth      `json:"rethPrice"`
+	RethPrice                        units.Eth      `json:"rethPrice" evm:"rocketTokenRETH.getExchangeRate()"`
 	SmoothingPoolNodes               uint64         `json:"smoothingPoolNodes"`
 	SmoothingPoolAddress             common.Address `json:"SmoothingPoolAddress"`
 	SmoothingPoolBalance             units.Eth      `json:"smoothingPoolBalance"`
