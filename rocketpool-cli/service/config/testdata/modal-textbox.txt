@@ -1,0 +1,57 @@
+
+
+
+
+
+
+
+
+
+
+
+
+                         ╔════════════════════════════ Test Title ════════════════════════════╗
+                         ║                                                                    ║
+                         ║  This is some text which is long enough that it has to be wrapped  ║
+                         ║          onto a second line when it's put into the modal.          ║
+                         ║                                                                    ║
+                         ║                                                                    ║
+                         ║                                                                    ║
+                         ║         One                                                        ║
+                         ║                                                                    ║
+                         ║         Two                                                        ║
+                         ║                                                                    ║
+                         ║                               Next                                 ║
+                         ║                                                                    ║
+                         ╚════════════════════════════════════════════════════════════════════╝
+
+
+
+
+
+
+
+
+
+
+
+
+                                      Arrow keys: Navigate     Space/Enter: Select
+                                      Esc: Go Back     Ctrl+C: Quit without Saving
+
+Styles (foreground/background/attributes*columns):
+0: default/default/0*120
+12: default/default/0*25 #ffffff/#0000ff/0*70 default/default/0*25
+13: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*68 #ffffff/#0000ff/0*1 default/default/0*25
+14: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*2 #ffffff/#0000ff/0*64 default/#0000ff/0*2 #ffffff/#0000ff/0*1 default/default/0*25
+15: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*10 #ffffff/#0000ff/0*48 default/#0000ff/0*10 #ffffff/#0000ff/0*1 default/default/0*25
+16: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*68 #ffffff/#0000ff/0*1 default/default/0*25
+19: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*9 #ffff00/#0000ff/0*3 default/#0000ff/0*1 #ffffff/#000000/0*45 default/#0000ff/0*10 #ffffff/#0000ff/0*1 default/default/0*25
+20: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*68 #ffffff/#0000ff/0*1 default/default/0*25
+21: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*9 #ffff00/#0000ff/0*3 default/#0000ff/0*1 #ffffff/#000000/0*45 default/#0000ff/0*10 #ffffff/#0000ff/0*1 default/default/0*25
+22: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*68 #ffffff/#0000ff/0*1 default/default/0*25
+23: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*31 #d3d3d3/#0000ff/0*4 default/#0000ff/0*33 #ffffff/#0000ff/0*1 default/default/0*25
+24: default/default/0*25 #ffffff/#0000ff/0*1 default/#0000ff/0*68 #ffffff/#0000ff/0*1 default/default/0*25
+25: default/default/0*25 #ffffff/#0000ff/0*70 default/default/0*25
+26: default/default/0*120
+38: default/default/0*25 default/#000000/0*13 #ffffff/#000000/0*44 default/#000000/0*13 default/default/0*25
