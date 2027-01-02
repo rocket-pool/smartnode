@@ -1,0 +1,10 @@
+exampleItem:
+  types:
+    getShare: {amount: wei, return: wei}
+
+exampleValues:
+  names:
+    pick(uint256): PickNumber
+    pick(address): PickAddress
+  types:
+    getAmount: {return: wei}

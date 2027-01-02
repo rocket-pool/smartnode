@@ -1,0 +1,224 @@
+# What the contracts' ABIs can't express: which numbers are amounts of wei, and the Go names of overloaded methods.
+# Contracts that need neither aren't listed. Run `make bindings` after changing this file. See main.go for the schema.
+
+rocketDAONodeTrusted:
+  types:
+    getMemberRPLBondAmount: {return: wei}
+
+rocketDAONodeTrustedSettingsMembers:
+  types:
+    getChallengeCost: {return: wei}
+    getQuorum: {return: wei}
+    getRPLBond: {return: wei}
+
+rocketDAOProtocolProposal:
+  types:
+    getProposalVetoQuorum: {return: wei}
+    getVotingPowerAbstained: {return: wei}
+    getVotingPowerAgainst: {return: wei}
+    getVotingPowerFor: {return: wei}
+    getVotingPowerRequired: {return: wei}
+    getVotingPowerVeto: {return: wei}
+
+rocketDAOProtocolSettingsAuction:
+  types:
+    getLotMaximumEthValue: {return: wei}
+    getLotMinimumEthValue: {return: wei}
+    getReservePriceRatio: {return: wei}
+    getStartingPriceRatio: {return: wei}
+
+rocketDAOProtocolSettingsDeposit:
+  types:
+    getDepositFee: {return: wei}
+    getMaximumDepositPoolSize: {return: wei}
+    getMinimumDeposit: {return: wei}
+
+rocketDAOProtocolSettingsInflation:
+  types:
+    getInflationIntervalRate: {return: wei}
+
+rocketDAOProtocolSettingsMegapool:
+  types:
+    getDissolvePenalty: {return: wei}
+    getLateNotifyFine: {return: wei}
+    getMaximumEthPenalty: {return: wei}
+    getPenaltyThreshold: {return: wei}
+
+rocketDAOProtocolSettingsNetwork:
+  types:
+    getMaxNodeShareSecurityCouncilAdder: {return: wei}
+    getMaxRethDelta: {return: wei}
+    getMaximumNodeFee: {return: wei}
+    getMinimumNodeFee: {return: wei}
+    getNodeConsensusThreshold: {return: wei}
+    getNodeFeeDemandRange: {return: wei}
+    getNodePenaltyThreshold: {return: wei}
+    getNodeShare: {return: wei}
+    getNodeShareSecurityCouncilAdder: {return: wei}
+    getPerPenaltyRate: {return: wei}
+    getProtocolDAOShare: {return: wei}
+    getTargetNodeFee: {return: wei}
+    getTargetRethCollateralRate: {return: wei}
+    getVoterShare: {return: wei}
+
+rocketDAOProtocolSettingsNode:
+  types:
+    getMaximumStakeForVotingPower: {return: wei}
+    getMinimumLegacyRPLStake: {return: wei}
+    getReducedBond: {return: wei}
+
+rocketDAOProtocolSettingsProposals:
+  types:
+    getChallengeBond: {return: wei}
+    getProposalBond: {return: wei}
+    getProposalQuorum: {return: wei}
+    getProposalVetoQuorum: {return: wei}
+
+rocketDAOProtocolSettingsRewards:
+  types:
+    getRewardsClaimersNodePerc: {return: wei}
+    getRewardsClaimersProtocolPerc: {return: wei}
+    getRewardsClaimersTrustedNodePerc: {return: wei}
+
+rocketDAOProtocolSettingsSecurity:
+  types:
+    getQuorum: {return: wei}
+    getUpgradeVetoQuorum: {return: wei}
+
+rocketDAOProtocolVerifier:
+  types:
+    getChallengeBond: {return: wei}
+    getProposalBond: {return: wei}
+
+rocketDepositPool:
+  types:
+    getBalance: {return: wei}
+    getExcessBalance: {return: wei}
+    getMaximumDepositAmount: {return: wei}
+    getNodeBalance: {return: wei}
+    getNodeCreditBalance: {return: wei}
+    getUserBalance: {return: wei}
+
+rocketMegapoolDelegate:
+  types:
+    getAssignedValue: {return: wei}
+    getDebt: {return: wei}
+    getNewValidatorBondRequirement: {return: wei}
+    getNodeBond: {return: wei}
+    getNodeQueuedBond: {return: wei}
+    getPendingRewards: {return: wei}
+    getRefundValue: {return: wei}
+    getUserCapital: {return: wei}
+    getUserQueuedCapital: {return: wei}
+
+rocketMinipoolBondReducer:
+  types:
+    getLastBondReductionPrevNodeFee: {return: wei}
+    getLastBondReductionPrevValue: {return: wei}
+    getReduceBondValue: {return: wei}
+
+# Minipools share an address with their delegate. Every getter here that exists in older delegates is unchanged.
+
+rocketMinipoolDelegate:
+  types:
+    calculateNodeShare: {balance: wei, return: wei}
+    calculateUserShare: {balance: wei, return: wei}
+    getNodeDepositBalance: {return: wei}
+    getNodeFee: {return: wei}
+    getNodeRefundBalance: {return: wei}
+    getNodeTopUpValue: {return: wei}
+    getPreLaunchValue: {return: wei}
+    getPreMigrationBalance: {return: wei}
+    getUserDepositBalance: {return: wei}
+
+rocketMinipoolQueue:
+  types:
+    getEffectiveCapacity: {return: wei}
+    getTotalCapacity: {return: wei}
+
+rocketNetworkBalances:
+  types:
+    getETHUtilizationRate: {return: wei}
+    getStakingETHBalance: {return: wei}
+    getTotalETHBalance: {return: wei}
+    getTotalRETHSupply: {return: wei}
+
+rocketNetworkFees:
+  types:
+    getNodeDemand: {return: wei}
+    getNodeFee: {return: wei}
+
+rocketNetworkPrices:
+  types:
+    getRPLPrice: {return: wei}
+
+rocketNetworkRevenues:
+  types:
+    getCurrentNodeShare: {return: wei}
+    getCurrentProtocolDAOShare: {return: wei}
+    getCurrentVoterShare: {return: wei}
+
+rocketNodeDeposit:
+  types:
+    getBondRequirement: {return: wei}
+    getNodeDepositCredit: {return: wei}
+
+rocketNodeStaking:
+  names:
+    setStakeRPLForAllowed(address,bool): SetStakeRPLForAllowed
+    setStakeRPLForAllowed(address,address,bool): SetNodeStakeRPLForAllowed
+  types:
+    burnRPL: {amount: wei}
+    getNodeETHBonded: {return: wei}
+    getNodeETHBorrowed: {return: wei}
+    getNodeETHCollateralisationRatio: {return: wei}
+    getNodeLegacyStakedRPL: {return: wei}
+    getNodeLockedRPL: {return: wei}
+    getNodeMegapoolETHBonded: {return: wei}
+    getNodeMegapoolETHBorrowed: {return: wei}
+    getNodeMegapoolStakedRPL: {return: wei}
+    getNodeMinimumLegacyRPLStake: {return: wei}
+    getNodeMinipoolETHBonded: {return: wei}
+    getNodeMinipoolETHBorrowed: {return: wei}
+    getNodeStakedRPL: {return: wei}
+    getNodeUnstakingRPL: {return: wei}
+    getTotalLegacyStakedRPL: {return: wei}
+    getTotalMegapoolStakedRPL: {return: wei}
+    getTotalStakedRPL: {return: wei}
+    lockRPL: {amount: wei}
+    slashRPL: {ethSlashAmount: wei}
+    stakeRPL: {amount: wei}
+    stakeRPLFor: {amount: wei}
+    transferRPL: {amount: wei}
+    unlockRPL: {amount: wei}
+    unstakeLegacyRPL: {amount: wei}
+    unstakeLegacyRPLFor: {amount: wei}
+    unstakeRPL: {amount: wei}
+    unstakeRPLFor: {amount: wei}
+
+rocketRewardsPool:
+  types:
+    getClaimingContractPerc: {return: wei}
+    getEthBalance: {return: wei}
+    getPendingETHRewards: {return: wei}
+    getPendingRPLRewards: {return: wei}
+    getPendingVoterShare: {return: wei}
+    getRPLBalance: {return: wei}
+
+rocketTokenRETH:
+  types:
+    balanceOf: {return: wei}
+    getExchangeRate: {return: wei}
+    totalSupply: {return: wei}
+
+rocketTokenRPL:
+  types:
+    balanceOf: {return: wei}
+    getInflationIntervalRate: {return: wei}
+    totalSupply: {return: wei}
+
+# The original RPL token predates the contracts repository, and is only used as an ERC20
+
+rocketTokenRPLFixedSupply:
+  types:
+    balanceOf: {return: wei}

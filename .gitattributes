@@ -1,0 +1,8 @@
+bindingsgen/** linguist-generated
+evm_gen.go linguist-generated
+shared/evm/evmgen/abi/** linguist-generated
+shared/evm/evmgen/testdata/example/abi/** linguist-generated
+shared/evm/evmgen/testdata/example/artifacts/** linguist-generated
+shared/evm/evmgen/testdata/example/*/calls.go linguist-generated
+shared/evm/evmgen/testdata/example/*/codec.go linguist-generated
+shared/evm/evmgen/testdata/example/network/** linguist-generated
