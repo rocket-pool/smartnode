@@ -414,32 +414,6 @@ func GetNodeLockedRPL(rp *rocketpool.RocketPool, nodeAddress common.Address, opt
 	return value, nil
 }
 
-// Get the amount of ETH the node has borrowed from the deposit pool to create its minipools
-func GetNodeEthMatched(rp *rocketpool.RocketPool, nodeAddress common.Address, opts *bind.CallOpts) (units.Wei, error) {
-	rocketNodeStaking, err := getRocketNodeStaking(rp, opts)
-	if err != nil {
-		return units.Wei{}, err
-	}
-	nodeEthMatched := units.Wei{}
-	if err := rocketNodeStaking.Call(opts, &nodeEthMatched, "getNodeETHMatched", nodeAddress); err != nil {
-		return units.Wei{}, fmt.Errorf("error getting node ETH matched: %w", err)
-	}
-	return nodeEthMatched, nil
-}
-
-// Get the amount of ETH the node can borrow from the deposit pool to create its minipools
-func GetNodeEthMatchedLimit(rp *rocketpool.RocketPool, nodeAddress common.Address, opts *bind.CallOpts) (units.Wei, error) {
-	rocketNodeStaking, err := getRocketNodeStaking(rp, opts)
-	if err != nil {
-		return units.Wei{}, err
-	}
-	nodeEthMatchedLimit := units.Wei{}
-	if err := rocketNodeStaking.Call(opts, &nodeEthMatchedLimit, "getNodeETHMatchedLimit", nodeAddress); err != nil {
-		return units.Wei{}, fmt.Errorf("error getting node ETH matched limit: %w", err)
-	}
-	return nodeEthMatchedLimit, nil
-}
-
 // Get contracts
 var rocketNodeStakingLock sync.Mutex
 

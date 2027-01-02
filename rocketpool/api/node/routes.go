@@ -1,7 +1,6 @@
 package node
 
 import (
-	"encoding/hex"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/shopspring/decimal"
 
-	rptypes "github.com/rocket-pool/smartnode/bindings/types"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
 	"github.com/rocket-pool/smartnode/shared/units"
 )
@@ -154,11 +152,6 @@ func RegisterRoutes(router *snroute.Router) {
 	snroute.Write("/api/node/sign-message", signMessageHandler).RegisterTo(router)
 	snroute.Write("/api/node/sign", signHandler).RegisterTo(router)
 
-	// --- Vacant minipool ---
-
-	snroute.Read("/api/node/can-create-vacant-minipool", canCreateVacantMinipoolHandler).RegisterTo(router)
-	snroute.Write("/api/node/create-vacant-minipool", createVacantMinipoolHandler).RegisterTo(router)
-
 	// --- Send message ---
 
 	snroute.Read("/api/node/can-send-message", canSendMessageHandler).RegisterTo(router)
@@ -238,60 +231,6 @@ func parseDepositParams(r *http.Request, includeExecuteParams bool) (depositPara
 		p.useCreditBalance = r.FormValue("useCreditBalance") == "true"
 		p.submit = r.FormValue("submit") == "true"
 	}
-
-	return p, nil
-}
-
-type vacantMinipoolParams struct {
-	amountWei units.Wei
-	minFee    units.Eth
-	salt      *big.Int
-	pubkey    rptypes.ValidatorPubkey
-}
-
-func parseVacantMinipoolParams(r *http.Request) (vacantMinipoolParams, error) {
-	var p vacantMinipoolParams
-	var err error
-
-	raw := r.URL.Query().Get("amountWei")
-	if raw == "" {
-		raw = r.FormValue("amountWei")
-	}
-	p.amountWei, err = units.ParseWei(raw)
-	if err != nil {
-		return p, fmt.Errorf("invalid amountWei: %s: %w", raw, err)
-	}
-
-	minFeeStr := r.URL.Query().Get("minFee")
-	if minFeeStr == "" {
-		minFeeStr = r.FormValue("minFee")
-	}
-	p.minFee, err = units.ParseEth(minFeeStr)
-	if err != nil {
-		return p, fmt.Errorf("invalid minFee: %s: %w", minFeeStr, err)
-	}
-
-	saltStr := r.URL.Query().Get("salt")
-	if saltStr == "" {
-		saltStr = r.FormValue("salt")
-	}
-	p.salt, _ = new(big.Int).SetString(saltStr, 10)
-	if p.salt == nil {
-		return p, fmt.Errorf("invalid salt: %s", saltStr)
-	}
-
-	pubkeyStr := r.URL.Query().Get("pubkey")
-	if pubkeyStr == "" {
-		pubkeyStr = r.FormValue("pubkey")
-	}
-	pubkeyBytes, err := hex.DecodeString(pubkeyStr)
-	if err != nil {
-		return p, fmt.Errorf("invalid pubkey hex: %w", err)
-	}
-	if len(pubkeyBytes) != len(p.pubkey) {
-		return p, fmt.Errorf("pubkey must be %d bytes, got %d", len(p.pubkey), len(pubkeyBytes))
-	}
-	copy(p.pubkey[:], pubkeyBytes)
 
 	return p, nil
 }
