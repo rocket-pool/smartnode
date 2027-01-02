@@ -57,6 +57,10 @@ func UpdateConfig(serializedConfig map[string]map[string]string) error {
 	if err != nil {
 		return err
 	}
+	v1260, err := parseVersion("1.26.0")
+	if err != nil {
+		return err
+	}
 
 	// Create the collection of upgraders
 	upgraders := []ConfigUpgrader{
@@ -92,6 +96,10 @@ func UpdateConfig(serializedConfig map[string]map[string]string) error {
 		{
 			Version:     v1244,
 			UpgradeFunc: upgradeFromV1244,
+		},
+		{
+			Version:     v1260,
+			UpgradeFunc: upgradeFromV1260,
 		},
 	}
 
