@@ -2,16 +2,14 @@ package node
 
 import (
 	"fmt"
+	"math/big"
 	"time"
-
-	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/rocket-pool/smartnode/bindings/dao/trustednode"
 	"github.com/rocket-pool/smartnode/bindings/node"
 	"github.com/rocket-pool/smartnode/bindings/rewards"
 	"github.com/rocket-pool/smartnode/bindings/tokens"
 	"github.com/rocket-pool/smartnode/bindings/types"
-	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
 	"github.com/rocket-pool/smartnode/shared/units"
 
 	"github.com/urfave/cli/v3"
@@ -63,7 +61,6 @@ func getRewards(c *cli.Command) (*api.NodeRewardsResponse, error) {
 		return nil, err
 	}
 
-	var totalEffectiveStake units.Wei
 	var totalRplSupply units.Wei
 	var inflationInterval units.Wei
 	var odaoSize uint64
@@ -182,21 +179,6 @@ func getRewards(c *cli.Command) (*api.NodeRewardsResponse, error) {
 			response.TotalRplStake = stake.ToEth()
 		}
 		return err
-	})
-
-	// Get the total network effective stake
-	wg.Go(func() error {
-		multicallerAddress := common.HexToAddress(cfg.Smartnode.GetMulticallAddress())
-		balanceBatcherAddress := common.HexToAddress(cfg.Smartnode.GetBalanceBatcherAddress())
-		contracts, err := rpstate.NewNetworkContracts(rp, multicallerAddress, balanceBatcherAddress, nil)
-		if err != nil {
-			return fmt.Errorf("error creating network contract binding: %w", err)
-		}
-		totalEffectiveStake, err = rpstate.GetTotalEffectiveRplStake(rp, contracts)
-		if err != nil {
-			return fmt.Errorf("error getting total effective RPL stake: %w", err)
-		}
-		return nil
 	})
 
 	// Get the total RPL supply
@@ -319,10 +301,18 @@ func getRewards(c *cli.Command) (*api.NodeRewardsResponse, error) {
 		totalRplAtNextCheckpoint = units.Eth{}
 	}
 
-	if totalEffectiveStake.IsPositive() {
-		response.EstimatedRewards = response.EffectiveRplStake.Div(totalEffectiveStake.ToEth())
-		response.EstimatedRewards = response.EstimatedRewards.Mul(totalRplAtNextCheckpoint)
-		response.EstimatedRewards = response.EstimatedRewards.Mul(nodeOperatorRewardsPercent)
+	// Estimate this interval's RPL rewards from the node's RPIP-30 weight, as the node collector does
+	if exists {
+		response.EffectiveRplStake = units.NewWei(networkState.GetRewardsEligibleRplStake(nodeDetails)).ToEth()
+		nodeWeight := networkState.GetUnscaledNodeWeight(nodeDetails)
+		rewardIndex := networkState.NetworkDetails.RewardIndex
+		if nodeWeight.Sign() > 0 && rewardIndex > 0 {
+			previousInterval, err := rprewards.GetIntervalInfo(rp, cfg, nodeAccount.Address, rewardIndex-1, nil)
+			if err != nil {
+				return nil, fmt.Errorf("error getting the info for interval %d: %w", rewardIndex-1, err)
+			}
+			response.EstimatedRewards = estimateRplRewards(nodeWeight, previousInterval.TotalNodeWeight, totalRplAtNextCheckpoint.Mul(nodeOperatorRewardsPercent))
+		}
 	}
 
 	if response.Trusted {
@@ -420,4 +410,15 @@ func getRewards(c *cli.Command) (*api.NodeRewardsResponse, error) {
 func rewardsHandler(ctx snroute.Context) {
 	resp, err := getRewards(ctx.Command())
 	response.WriteResponse(ctx.Writer, resp, err)
+}
+
+// Estimates a node's RPL rewards for the current interval: its share of the node weight, taking the previous
+// interval's total node weight as the rest of the network, times the RPL minted for node operators
+func estimateRplRewards(nodeWeight *big.Int, previousTotalNodeWeight *big.Int, nodeOperatorRpl units.Eth) units.Eth {
+	if nodeWeight.Sign() <= 0 || previousTotalNodeWeight == nil || previousTotalNodeWeight.Sign() <= 0 {
+		return units.Eth{}
+	}
+	weight := units.NewWei(nodeWeight).ToEth()
+	total := weight.Add(units.NewWei(previousTotalNodeWeight).ToEth())
+	return weight.Div(total).Mul(nodeOperatorRpl)
 }
