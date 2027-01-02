@@ -1,0 +1,775 @@
+[
+  {
+    "inputs": [
+      {
+        "internalType": "contract RocketStorageInterface",
+        "name": "_rocketStorageAddress",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "constructor"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "_megapoolAddress",
+        "type": "address"
+      },
+      {
+        "internalType": "uint32",
+        "name": "_validatorId",
+        "type": "uint32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "_pubkey",
+        "type": "bytes"
+      }
+    ],
+    "name": "addValidator",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "contract RocketMegapoolDelegateInterface",
+            "name": "megapool",
+            "type": "address"
+          },
+          {
+            "internalType": "uint32[]",
+            "name": "validatorIds",
+            "type": "uint32[]"
+          }
+        ],
+        "internalType": "struct RocketMegapoolManagerInterface.ExitChallenge[]",
+        "name": "_challenges",
+        "type": "tuple[]"
+      }
+    ],
+    "name": "challengeExit",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract RocketMegapoolInterface",
+        "name": "_megapool",
+        "type": "address"
+      },
+      {
+        "internalType": "uint32",
+        "name": "_validatorId",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint40",
+            "name": "validatorIndex",
+            "type": "uint40"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes",
+                "name": "pubkey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "withdrawalCredentials",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "effectiveBalance",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bool",
+                "name": "slashed",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEligibilityEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "exitEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "withdrawableEpoch",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Validator",
+            "name": "validator",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct ValidatorProof",
+        "name": "_validatorProof",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "slot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct SlotProof",
+        "name": "_slotProof",
+        "type": "tuple"
+      }
+    ],
+    "name": "dissolve",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getLastChallenger",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getValidatorCount",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "_index",
+        "type": "uint256"
+      }
+    ],
+    "name": "getValidatorInfo",
+    "outputs": [
+      {
+        "internalType": "bytes",
+        "name": "pubkey",
+        "type": "bytes"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint32",
+            "name": "lastAssignmentTime",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "lastRequestedValue",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "lastRequestedBond",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "depositValue",
+            "type": "uint32"
+          },
+          {
+            "internalType": "bool",
+            "name": "staked",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "exited",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "inQueue",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "inPrestake",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "expressUsed",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "dissolved",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "exiting",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "locked",
+            "type": "bool"
+          },
+          {
+            "internalType": "uint64",
+            "name": "exitBalance",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "lockedTime",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct RocketMegapoolStorageLayout.ValidatorInfo",
+        "name": "validatorInfo",
+        "type": "tuple"
+      },
+      {
+        "internalType": "address",
+        "name": "megapool",
+        "type": "address"
+      },
+      {
+        "internalType": "uint32",
+        "name": "validatorId",
+        "type": "uint32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract RocketMegapoolInterface",
+        "name": "_megapool",
+        "type": "address"
+      },
+      {
+        "internalType": "uint32",
+        "name": "_validatorId",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint40",
+            "name": "validatorIndex",
+            "type": "uint40"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes",
+                "name": "pubkey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "withdrawalCredentials",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "effectiveBalance",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bool",
+                "name": "slashed",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEligibilityEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "exitEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "withdrawableEpoch",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Validator",
+            "name": "validator",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct ValidatorProof",
+        "name": "_validatorProof",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "slot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct SlotProof",
+        "name": "_slotProof",
+        "type": "tuple"
+      }
+    ],
+    "name": "notifyExit",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract RocketMegapoolInterface",
+        "name": "_megapool",
+        "type": "address"
+      },
+      {
+        "internalType": "uint32",
+        "name": "_validatorId",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "withdrawalSlot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint16",
+            "name": "withdrawalNum",
+            "type": "uint16"
+          },
+          {
+            "components": [
+              {
+                "internalType": "uint64",
+                "name": "index",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "validatorIndex",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bytes20",
+                "name": "withdrawalCredentials",
+                "type": "bytes20"
+              },
+              {
+                "internalType": "uint64",
+                "name": "amountInGwei",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Withdrawal",
+            "name": "withdrawal",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct WithdrawalProof",
+        "name": "_withdrawalProof",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint40",
+            "name": "validatorIndex",
+            "type": "uint40"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes",
+                "name": "pubkey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "withdrawalCredentials",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "effectiveBalance",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bool",
+                "name": "slashed",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEligibilityEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "exitEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "withdrawableEpoch",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Validator",
+            "name": "validator",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct ValidatorProof",
+        "name": "_validatorProof",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "slot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct SlotProof",
+        "name": "_slotProof",
+        "type": "tuple"
+      }
+    ],
+    "name": "notifyFinalBalance",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract RocketMegapoolInterface",
+        "name": "_megapool",
+        "type": "address"
+      },
+      {
+        "internalType": "uint32",
+        "name": "_validatorId",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint40",
+            "name": "validatorIndex",
+            "type": "uint40"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes",
+                "name": "pubkey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "withdrawalCredentials",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "effectiveBalance",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bool",
+                "name": "slashed",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEligibilityEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "exitEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "withdrawableEpoch",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Validator",
+            "name": "validator",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct ValidatorProof",
+        "name": "_validatorProof",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "slot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct SlotProof",
+        "name": "_slotProof",
+        "type": "tuple"
+      }
+    ],
+    "name": "notifyNotExit",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract RocketMegapoolInterface",
+        "name": "_megapool",
+        "type": "address"
+      },
+      {
+        "internalType": "uint32",
+        "name": "_validatorId",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint40",
+            "name": "validatorIndex",
+            "type": "uint40"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes",
+                "name": "pubkey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "withdrawalCredentials",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "effectiveBalance",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bool",
+                "name": "slashed",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEligibilityEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "exitEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "withdrawableEpoch",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Validator",
+            "name": "validator",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct ValidatorProof",
+        "name": "_validatorProof",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "slot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct SlotProof",
+        "name": "_slotProof",
+        "type": "tuple"
+      }
+    ],
+    "name": "stake",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "version",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  }
+]
