@@ -41,6 +41,10 @@ func (s *stubExecutionHeaderSource) HeaderByHash(_ context.Context, _ common.Has
 	return nil, ethereum.NotFound
 }
 
+func (s *stubExecutionHeaderSource) HeaderByNumber(_ context.Context, _ *big.Int) (*ethtypes.Header, error) {
+	return nil, ethereum.NotFound
+}
+
 // stubNodeGetter returns a fixed on-chain root for every proposal.
 type stubNodeGetter struct {
 	root types.VotingTreeNode
