@@ -6,3 +6,19 @@
 services:
   grafana:
     x-rp-comment: Add your customizations below this line
+    #
+    # Examples: remove the leading "# " from an example to use it, then restart with
+    # `rocketpool service start`. environment, volumes and ports entries are merged
+    # with the defaults; single values such as command replace them.
+    #
+    # Send alert emails through your SMTP provider:
+    # environment:
+    #   - GF_SMTP_ENABLED=true
+    #   - GF_SMTP_HOST=smtp.example.com:587
+    #   - GF_SMTP_USER=admin@example.com
+    #   - GF_SMTP_PASSWORD=password
+    #   - GF_SMTP_FROM_ADDRESS=admin@example.com
+    #
+    # Use your own grafana.ini (see "Configure Grafana" in the Grafana docs):
+    # volumes:
+    #   - "/path/to/grafana.ini:/etc/grafana/grafana.ini:ro"
