@@ -8,6 +8,12 @@ import (
 	"github.com/rivo/tview"
 )
 
+// The direction that a modal's buttons are laid out in
+const (
+	DirectionalModalHorizontal int = 0
+	DirectionalModalVertical   int = 1
+)
+
 // A layout container that mimics a modal display with a series of buttons and a description box
 type choiceModalLayout struct {
 	// The parent application that owns this modal (for focus changes on vertical layouts)
