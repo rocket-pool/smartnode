@@ -78,6 +78,7 @@ func TestMockIntervalDefaultsTreegenv11(tt *testing.T) {
 	history.SetWithdrawals(t.bc)
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name()+"-stateless",
 		state.NetworkDetails.RewardIndex,
@@ -876,6 +877,7 @@ func TestInsufficientEthForBonusesesV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -986,6 +988,7 @@ func TestMockNoRPLRewardsV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -1114,6 +1117,7 @@ func TestMockOptedOutAndThenBondReducedV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -1236,6 +1240,7 @@ func TestMockWithdrawableEpochV11(tt *testing.T) {
 	}
 
 	generatorv11 := newTreeGeneratorImpl_v11(
+		11,
 		&logger,
 		t.Name(),
 		state.NetworkDetails.RewardIndex,
@@ -1305,5 +1310,109 @@ func TestMockWithdrawableEpochV11(tt *testing.T) {
 	}
 	if perfTwo.GetConsensusIncome().Uint64() != 1000000000000000000 {
 		t.Fatalf("Node two minipool one consensus income does not match expected value: %s != %d", perfTwo.GetConsensusIncome().String(), 1000000000000000000)
+	}
+}
+
+// A megapool's validators that are still in the deposit queue count as active in the contract, but their bond is
+// not part of NodeBond yet, so from ruleset v12 on they must not dilute the bond used for the attestation score of
+// the staking ones. v11 keeps counting them so that its published intervals can still be reproduced.
+func TestMockMegapoolQueuedValidatorsV11(tt *testing.T) {
+
+	history := test.NewDefaultMockHistoryNoNodes()
+	newMegapoolNode := func() *test.MockNode {
+		return history.GetNewDefaultMockNode(&test.NewMockNodeParams{
+			SmoothingPool: true,
+			Megapool: &test.MegapoolParams{
+				Validators:  1,
+				EthBorrowed: big.NewInt(0).Mul(big.NewInt(1e18), big.NewInt(28)),
+				EthBonded:   big.NewInt(0).Mul(big.NewInt(1e18), big.NewInt(4)),
+			},
+		})
+	}
+	nodeOne := newMegapoolNode()
+	history.Nodes = append(history.Nodes, nodeOne)
+	// Same staking validator, plus one validator waiting in the deposit queue
+	nodeTwo := newMegapoolNode()
+	nodeTwo.MegapoolQueuedValidators = 1
+	history.Nodes = append(history.Nodes, nodeTwo)
+
+	// Add oDAO nodes
+	odaoNodes := history.GetDefaultMockODAONodes()
+	history.Nodes = append(history.Nodes, odaoNodes...)
+
+	state := history.GetEndNetworkState().ToIndexedNetworkState()
+
+	t := newRewardsTest(tt, state.NetworkDetails.RewardIndex)
+
+	t.bc.SetState(state)
+
+	consensusStartBlock := history.GetConsensusStartBlock()
+	executionStartBlock := history.GetExecutionStartBlock()
+	consensusEndBlock := history.GetConsensusEndBlock()
+	executionEndBlock := history.GetExecutionEndBlock()
+
+	logger := log.NewColorLogger(color.Faint)
+
+	t.rp.SetRewardSnapshotEvent(history.GetPreviousRewardSnapshotEvent())
+	t.bc.SetBeaconBlock(fmt.Sprint(consensusStartBlock-1), beacon.BeaconBlock{ExecutionBlockNumber: executionStartBlock - 1})
+	t.bc.SetBeaconBlock(fmt.Sprint(consensusStartBlock), beacon.BeaconBlock{ExecutionBlockNumber: executionStartBlock})
+	t.rp.SetHeaderByNumber(big.NewInt(int64(executionStartBlock)), &types.Header{Time: uint64(history.GetStartTime().Unix())})
+
+	for _, validator := range state.MinipoolValidatorDetails {
+		t.bc.SetMinipoolPerformance(validator.Index, make([]uint64, 0))
+	}
+	for _, validator := range state.MegapoolValidators {
+		details, exists := state.MegapoolValidatorDetails[rptypes.BytesToValidatorPubkey(validator.Pubkey)]
+		if !exists {
+			// Queued validators are not on the beacon chain
+			continue
+		}
+		t.bc.SetMinipoolPerformance(details.Index, make([]uint64, 0))
+	}
+
+	for _, ruleset := range []uint64{11, 12} {
+		generator := newTreeGeneratorImpl_v11(
+			ruleset,
+			&logger,
+			t.Name(),
+			state.NetworkDetails.RewardIndex,
+			&SnapshotEnd{
+				Slot:           consensusEndBlock,
+				ConsensusBlock: consensusEndBlock,
+				ExecutionBlock: executionEndBlock,
+			},
+			&types.Header{
+				Number: big.NewInt(int64(history.GetExecutionEndBlock())),
+				Time:   assets.Mainnet20ELHeaderTime,
+			},
+			/* intervalsPassed= */ 1,
+			true,
+		)
+
+		artifacts, err := generator.generateTree(
+			t.rp,
+			"mainnet",
+			make([]common.Address, 0),
+			t.bc,
+			state,
+		)
+		t.failIf(err)
+
+		if testing.Verbose() {
+			t.saveArtifacts(fmt.Sprintf("v%d", ruleset), artifacts)
+		}
+
+		rewardsFile := artifacts.RewardsFile
+		ethOne := rewardsFile.GetNodeSmoothingPoolEth(nodeOne.Address)
+		ethTwo := rewardsFile.GetNodeSmoothingPoolEth(nodeTwo.Address)
+		if ethOne.Sign() <= 0 {
+			t.Fatalf("v%d: node one should earn smoothing pool ETH, got %s", ruleset, ethOne.String())
+		}
+		if ruleset >= 12 && ethOne.Cmp(ethTwo) != 0 {
+			t.Fatalf("v%d: a queued validator changed the smoothing pool ETH of the staking one: %s (no queue) != %s (one queued)", ruleset, ethOne.String(), ethTwo.String())
+		}
+		if ruleset < 12 && ethOne.Cmp(ethTwo) <= 0 {
+			t.Fatalf("v%d must keep the published behaviour (queued validators dilute the bond): %s (no queue) <= %s (one queued)", ruleset, ethOne.String(), ethTwo.String())
+		}
 	}
 }

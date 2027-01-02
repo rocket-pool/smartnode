@@ -47,7 +47,7 @@ const (
 	// HoleskyV6Interval uint64 = 0
 	// HoleskyV7Interval uint64 = 0
 
-	LatestRulesetVersion uint64 = 11
+	LatestRulesetVersion uint64 = 12
 )
 
 func GetRulesetVersion(cfg *config.RocketPoolConfig, interval uint64) uint64 {
@@ -124,8 +124,11 @@ func NewTreeGenerator(logger *log.ColorLogger, logPrefix string, rp RewardsExecu
 		isEligibleInterval = t.index-4 < info.Rewards.ConsensusBonusCutoffInterval
 	}
 
+	// v12
+	v12_generator := newTreeGeneratorImpl_v11(12, t.logger, t.logPrefix, t.index, t.snapshotEnd, t.elSnapshotHeader, t.intervalsPassed, isEligibleInterval)
+
 	// v11
-	v11_generator := newTreeGeneratorImpl_v11(t.logger, t.logPrefix, t.index, t.snapshotEnd, t.elSnapshotHeader, t.intervalsPassed, isEligibleInterval)
+	v11_generator := newTreeGeneratorImpl_v11(11, t.logger, t.logPrefix, t.index, t.snapshotEnd, t.elSnapshotHeader, t.intervalsPassed, isEligibleInterval)
 
 	// v10
 	v10_generator := newTreeGeneratorImpl_v9_v10(10, t.logger, t.logPrefix, t.index, t.snapshotEnd, t.elSnapshotHeader, t.intervalsPassed)
@@ -135,6 +138,10 @@ func NewTreeGenerator(logger *log.ColorLogger, logPrefix string, rp RewardsExecu
 
 	// Create the interval wrappers
 	rewardsIntervalInfos := []rewardsIntervalInfo{
+		{
+			rewardsRulesetVersion: 12,
+			generator:             v12_generator,
+		},
 		{
 			rewardsRulesetVersion: 11,
 			generator:             v11_generator,

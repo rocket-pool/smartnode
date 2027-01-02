@@ -48,11 +48,14 @@ type NativeMegapoolDetails struct {
 
 // Get the normalized bond per 32 eth validator
 // This is used in treegen to calculate attestation scores
-func (m *NativeMegapoolDetails) GetMegapoolBondNormalized() units.Wei {
-	if m.ActiveValidatorCount == 0 {
+// NodeBond only holds the bond of validators that were assigned funds (the bond of queued validators is in
+// NodeQueuedBond), but ActiveValidatorCount also counts the validators still in the deposit queue, so those
+// must be excluded from the divisor
+func (m *NativeMegapoolDetails) GetMegapoolBondNormalized(queuedValidatorCount uint32) units.Wei {
+	if m.ActiveValidatorCount <= queuedValidatorCount {
 		return units.Wei{}
 	}
-	return m.NodeBond.Div(units.WeiFromUint64(uint64(m.ActiveValidatorCount)))
+	return m.NodeBond.Div(units.WeiFromUint64(uint64(m.ActiveValidatorCount - queuedValidatorCount)))
 }
 
 // Get all megapool validators using batched multicalls

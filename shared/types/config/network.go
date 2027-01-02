@@ -72,15 +72,6 @@ type RulesetStartInterval struct {
 	StartInterval uint64 `yaml:"startInterval"`
 }
 
-func (r NetworkRewards) StartInterval(version uint64) uint64 {
-	for _, s := range r.RulesetStartIntervals {
-		if s.Version == version {
-			return s.StartInterval
-		}
-	}
-	return 0
-}
-
 // NetworkAddresses is the Rocket Pool / helper contract set for a network.
 type NetworkAddresses struct {
 	Storage                  string   `yaml:"storage"`

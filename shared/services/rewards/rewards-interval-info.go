@@ -2,6 +2,7 @@ package rewards
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/rocket-pool/smartnode/shared/services/config"
 )
@@ -16,5 +17,15 @@ func (r *rewardsIntervalInfo) GetStartInterval(cfg *config.RocketPoolConfig) (ui
 	if info == nil {
 		return 0, fmt.Errorf("unknown network: %s", cfg.GetNetwork())
 	}
-	return info.Rewards.StartInterval(r.rewardsRulesetVersion), nil
+	// A ruleset missing from a network that lists its rulesets is not active there yet, so a networks file that
+	// predates a new ruleset (e.g. a stale ~/.rocketpool/networks-default.yml) can't switch every interval to it
+	for _, s := range info.Rewards.RulesetStartIntervals {
+		if s.Version == r.rewardsRulesetVersion {
+			return s.StartInterval, nil
+		}
+	}
+	if len(info.Rewards.RulesetStartIntervals) > 0 {
+		return math.MaxUint64, nil
+	}
+	return 0, nil
 }
