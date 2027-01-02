@@ -213,6 +213,28 @@ endif
 test:
 	go test -test.timeout 20m $$(go list ./... | grep -v bindings)
 
+# Copy/paste detection, using PMD's CPD. Generated files are skipped.
+# Duplicates are ordered largest first. Lower CPD_MIN_TOKENS to find smaller ones, e.g. `make cpd CPD_MIN_TOKENS=50`
+# CPD_FORMAT can be any format CPD supports, e.g. text, xml, csv
+# NO_DOCKER requires `pmd` in the PATH, ideally the version below
+pmd_version = 7.31.0
+CPD_MIN_TOKENS ?= 100
+CPD_FORMAT ?= text
+CPD_DIR = ${BUILD_DIR}/cpd
+CPD_REPORT = ${CPD_DIR}/report.${CPD_FORMAT}
+ifdef NO_DOCKER
+cpd_cmd = pmd cpd --relativize-paths-with $(shell pwd)
+else
+cpd_cmd = docker run --rm --user $(shell id -u):$(shell id -g) -v ./:/src:ro --workdir /src pmdcode/pmd:${pmd_version} cpd --relativize-paths-with /src
+endif
+.PHONY: cpd
+cpd:
+	@mkdir -p ${CPD_DIR}
+	@git grep --untracked -LE '^// Code generated .* DO NOT EDIT' -- '*.go' > ${CPD_DIR}/files.txt
+	${cpd_cmd} --language go --minimum-tokens ${CPD_MIN_TOKENS} --format ${CPD_FORMAT} \
+		--file-list ${CPD_DIR}/files.txt --no-fail-on-violation > ${CPD_REPORT}
+	@echo "Report written to ${CPD_REPORT}"
+
 .PHONY: clean
 clean:
 	rm -rf ${BUILD_DIR}
