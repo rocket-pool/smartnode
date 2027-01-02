@@ -6,3 +6,13 @@
 services:
   eth1:
     x-rp-comment: Add your customizations below this line
+#
+# Common examples (uncomment and adjust to use):
+#
+# Publish an additional port on the host:
+#    ports:
+#      - "127.0.0.1:8545:8545"
+#
+# Mount an extra host directory into the container:
+#    volumes:
+#      - /path/on/host:/path/in/container:ro

@@ -6,3 +6,13 @@
 services:
   grafana:
     x-rp-comment: Add your customizations below this line
+#
+# Common examples (uncomment and adjust to use):
+#
+# Mount a custom grafana.ini from the host:
+#    volumes:
+#      - /path/on/host/grafana.ini:/etc/grafana/grafana.ini:ro
+#
+# Set Grafana environment variables:
+#    environment:
+#      - GF_SERVER_ROOT_URL=https://grafana.example.com/
