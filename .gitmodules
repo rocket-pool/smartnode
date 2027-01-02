@@ -1,0 +1,3 @@
+[submodule "contracts/rocketpool"]
+	path = contracts/rocketpool
+	url = https://github.com/rocket-pool/rocketpool.git

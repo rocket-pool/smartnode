@@ -1,0 +1,439 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_left",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_right",
+          "type": "uint256"
+        }
+      ],
+      "name": "add",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "addItem",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_value",
+          "type": "address"
+        }
+      ],
+      "name": "echoAddress",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bool",
+          "name": "_value",
+          "type": "bool"
+        }
+      ],
+      "name": "echoFlag",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_value",
+          "type": "bytes32"
+        }
+      ],
+      "name": "echoHash",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_value",
+          "type": "uint256"
+        }
+      ],
+      "name": "echoNumber",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "int256",
+          "name": "_value",
+          "type": "int256"
+        }
+      ],
+      "name": "echoSigned",
+      "outputs": [
+        {
+          "internalType": "int256",
+          "name": "",
+          "type": "int256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint32",
+          "name": "_value",
+          "type": "uint32"
+        }
+      ],
+      "name": "echoSmall",
+      "outputs": [
+        {
+          "internalType": "uint32",
+          "name": "",
+          "type": "uint32"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "_value",
+          "type": "string"
+        }
+      ],
+      "name": "echoText",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getAmount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getData",
+      "outputs": [
+        {
+          "internalType": "bytes",
+          "name": "",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getFlag",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getHash",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_index",
+          "type": "uint256"
+        }
+      ],
+      "name": "getItemAt",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getItemCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getNoData",
+      "outputs": [
+        {
+          "internalType": "bytes",
+          "name": "",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getNumber",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getPoint",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint32",
+              "name": "x",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint64",
+              "name": "y",
+              "type": "uint64"
+            }
+          ],
+          "internalType": "struct ExampleValues.Point",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getSender",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getSigned",
+      "outputs": [
+        {
+          "internalType": "int256",
+          "name": "",
+          "type": "int256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getSmall",
+      "outputs": [
+        {
+          "internalType": "uint32",
+          "name": "",
+          "type": "uint32"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getStatus",
+      "outputs": [
+        {
+          "internalType": "enum ExampleValues.Status",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "getText",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "_type",
+          "type": "string"
+        }
+      ],
+      "name": "getType",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "pick",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "pick",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_value",
+          "type": "uint256"
+        }
+      ],
+      "name": "setNumber",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "bytecode": "0x6080604052602a60005534801561001557600080fd5b5061094b806100256000396000f3fe608060405234801561001057600080fd5b50600436106101a95760003560e01c8063771602f7116100f9578063be4bb94311610097578063d321fe2911610071578063d321fe2914610380578063e00fe2eb1461038e578063f2c9ecd8146103af578063f9633930146103b757600080fd5b8063be4bb9431461036f578063c37cbf86146102e4578063d13319c41461037957600080fd5b8063985ba97f116100d3578063985ba97f14610335578063a0eba25914610347578063ac0250d31461035b578063b392160d146102e457600080fd5b8063771602f71461030c5780637749cf231461031f57806382ac4d4f1461032757600080fd5b80634e69d560116101665780635bea9faa116101405780635bea9faa1461029e5780635cf27373146102e45780635e01eb5a146102f25780637701ea4a146102f857600080fd5b80634e69d5601461025a57806356be357014610269578063576ee4d41461027b57600080fd5b80632b907700146101ae578063376712b5146101b85780633bc5de30146101df5780633cacdb9c146101fe5780633fb5c1cb1461022957806344a378c01461023c575b600080fd5b6101b66103be565b005b6101c96101c6366004610497565b90565b6040516101d6919061058e565b60405180910390f35b60408051808201909152600381526201020360e81b60208201526101c9565b61021161020c3660046105a1565b61042f565b6040516001600160a01b0390911681526020016101d6565b6101b66102373660046105a1565b600055565b61024a6101c63660046105ba565b60405190151581526020016101d6565b60026040516101d691906105e3565b6004195b6040519081526020016101d6565b6102896101c636600461060b565b60405163ffffffff90911681526020016101d6565b604080518082018252600080825260209182015281518083018352600180825260029183019182528351908152905167ffffffffffffffff1691810191909152016101d6565b61026d6101c63660046105a1565b30610211565b61026d6103063660046105a1565b50600190565b61026d61031a366004610631565b61045f565b60015461026d565b6102116101c6366004610653565b61026d610343366004610497565b5190565b61026d610355366004610653565b50600290565b6040805160208101909152600081526101c9565b63ffffffff610289565b600761026d565b6714d1120d7b16000061026d565b60408051808201909152600581526468656c6c6f60d81b60208201526101c9565b60005461026d565b600161024a565b600180546103cc908261067c565b6040516103d890610474565b908152602001604051809103906000f0801580156103fa573d6000803e3d6000fd5b5081546001810183556000928352602090922090910180546001600160a01b0319166001600160a01b03909216919091179055565b6000600182815481106104445761044461069d565b6000918252602090912001546001600160a01b031692915050565b600061046b828461067c565b90505b92915050565b610262806106b483390190565b634e487b7160e01b600052604160045260246000fd5b6000602082840312156104a957600080fd5b813567ffffffffffffffff808211156104c157600080fd5b818401915084601f8301126104d557600080fd5b8135818111156104e7576104e7610481565b604051601f8201601f19908116603f0116810190838211818310171561050f5761050f610481565b8160405282815287602084870101111561052857600080fd5b826020860160208301376000928101602001929092525095945050505050565b6000815180845260005b8181101561056e57602081850181015186830182015201610552565b506000602082860101526020601f19601f83011685010191505092915050565b60208152600061046b6020830184610548565b6000602082840312156105b357600080fd5b5035919050565b6000602082840312156105cc57600080fd5b813580151581146105dc57600080fd5b9392505050565b602081016003831061060557634e487b7160e01b600052602160045260246000fd5b91905290565b60006020828403121561061d57600080fd5b813563ffffffff811681146105dc57600080fd5b6000806040838503121561064457600080fd5b50508035926020909101359150565b60006020828403121561066557600080fd5b81356001600160a01b03811681146105dc57600080fd5b8082018082111561046e57634e487b7160e01b600052601160045260246000fd5b634e487b7160e01b600052603260045260246000fdfe60a060405234801561001057600080fd5b5060405161026238038061026283398101604081905261002f91610037565b608052610050565b60006020828403121561004957600080fd5b5051919050565b6080516101e561007d60003960008181604801528181609c0152818160d0015261013601526101e56000f3fe608060405234801561001057600080fd5b50600436106100415760003560e01c8063ab9dbd0714610046578063cfb5a5f81461007a578063f8a6176c1461008d575b600080fd5b7f00000000000000000000000000000000000000000000000000000000000000005b60405190815260200160405180910390f35b610068610088366004610158565b610095565b6100686100c7565b60006100c17f000000000000000000000000000000000000000000000000000000000000000083610187565b92915050565b60006100f460027f000000000000000000000000000000000000000000000000000000000000000061019b565b156101335760405162461bcd60e51b815260206004820152600b60248201526a1b9bdd081cdc1958da585b60aa1b604482015260640160405180910390fd5b507f000000000000000000000000000000000000000000000000000000000000000090565b60006020828403121561016a57600080fd5b5035919050565b634e487b7160e01b600052601260045260246000fd5b60008261019657610196610171565b500490565b6000826101aa576101aa610171565b50069056fea264697066735822122073d21a01d88aaedc45b2e9889fc84ec85d3143c24de90ce807fea85429ad8c0c64736f6c63430008120033a264697066735822122041f5418339cce786ff6b8426ebbeeb3124a53e607997c3ac1c149887205c9d6864736f6c63430008120033"
+}

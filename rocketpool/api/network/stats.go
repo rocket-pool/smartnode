@@ -8,11 +8,8 @@ import (
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/rocket-pool/smartnode/bindings/deposit"
 	"github.com/rocket-pool/smartnode/bindings/minipool"
-	"github.com/rocket-pool/smartnode/bindings/network"
 	"github.com/rocket-pool/smartnode/bindings/node"
-	"github.com/rocket-pool/smartnode/bindings/tokens"
 	rpstate "github.com/rocket-pool/smartnode/bindings/utils/state"
 	"github.com/rocket-pool/smartnode/rocketpool/api/response"
 	"github.com/rocket-pool/smartnode/rocketpool/api/snroute"
@@ -39,49 +36,9 @@ func getStats(c *cli.Command) (*api.NetworkStatsResponse, error) {
 	// Sync
 	var wg errgroup.Group
 
-	// Get the deposit pool balance
+	// Get the fields that have evm tags
 	wg.Go(func() error {
-		balance, err := deposit.GetBalance(rp, nil)
-		if err == nil {
-			response.DepositPoolBalance = balance.ToEth()
-		}
-		return err
-	})
-
-	// Get the total minipool capacity
-	wg.Go(func() error {
-		minipoolQueueCapacity, err := minipool.GetQueueCapacity(rp, nil)
-		if err == nil {
-			response.MinipoolCapacity = minipoolQueueCapacity.Total.ToEth()
-		}
-		return err
-	})
-
-	// Get the ETH utilization rate
-	wg.Go(func() error {
-		stakerUtilization, err := network.GetETHUtilizationRate(rp, nil)
-		if err == nil {
-			response.StakerUtilization = stakerUtilization
-		}
-		return err
-	})
-
-	// Get node fee
-	wg.Go(func() error {
-		nodeFee, err := network.GetNodeFee(rp, nil)
-		if err == nil {
-			response.NodeFee = nodeFee
-		}
-		return err
-	})
-
-	// Get node count
-	wg.Go(func() error {
-		nodeCount, err := node.GetNodeCount(rp, nil)
-		if err == nil {
-			response.NodeCount = nodeCount
-		}
-		return err
+		return rp.Populate(&response, nil)
 	})
 
 	// Get minipool counts
@@ -96,58 +53,7 @@ func getStats(c *cli.Command) (*api.NetworkStatsResponse, error) {
 		response.WithdrawableMinipoolCount = minipoolCounts.Withdrawable.Uint64()
 		response.DissolvedMinipoolCount = minipoolCounts.Dissolved.Uint64()
 
-		finalizedCount, err := minipool.GetFinalisedMinipoolCount(rp, nil)
-		if err != nil {
-			return err
-		}
-		response.FinalizedMinipoolCount = finalizedCount
-
 		return nil
-	})
-
-	// Get RPL price
-	wg.Go(func() error {
-		rplPrice, err := network.GetRPLPrice(rp, nil)
-		if err == nil {
-			response.RplPrice = rplPrice.ToEth()
-		}
-		return err
-	})
-
-	// Get total RPL staked
-	wg.Go(func() error {
-		totalStaked, err := node.GetTotalStakedRPL(rp, nil)
-		if err == nil {
-			response.TotalRplStaked = totalStaked.ToEth()
-		}
-		return err
-	})
-
-	// Get RPL staked on megapools
-	wg.Go(func() error {
-		megapoolStaked, err := node.GetTotalMegapoolStakedRPL(rp, nil)
-		if err == nil {
-			response.TotalMegapoolRplStaked = megapoolStaked.ToEth()
-		}
-		return err
-	})
-
-	// Get legacy RPL staked
-	wg.Go(func() error {
-		legacyStaked, err := node.GetTotalLegacyStakedRPL(rp, nil)
-		if err == nil {
-			response.TotalLegacyRplStaked = legacyStaked.ToEth()
-		}
-		return err
-	})
-
-	// Get rETH price
-	wg.Go(func() error {
-		rethPrice, err := tokens.GetRETHExchangeRate(rp, nil)
-		if err == nil {
-			response.RethPrice = rethPrice
-		}
-		return err
 	})
 
 	// Get smoothing pool status

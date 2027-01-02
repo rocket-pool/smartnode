@@ -1,0 +1,248 @@
+[
+  {
+    "inputs": [
+      {
+        "internalType": "contract RocketStorageInterface",
+        "name": "_rocketStorageAddress",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_slotsPerHistoricalRoot",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint64[5]",
+        "name": "_forkSlots",
+        "type": "uint64[5]"
+      },
+      {
+        "internalType": "address",
+        "name": "_beaconRoots",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_genesisTime",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "_genesisValidatorRoot",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "constructor"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "slot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct SlotProof",
+        "name": "_proof",
+        "type": "tuple"
+      }
+    ],
+    "name": "verifySlot",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_slot",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint40",
+            "name": "validatorIndex",
+            "type": "uint40"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes",
+                "name": "pubkey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "withdrawalCredentials",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "effectiveBalance",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bool",
+                "name": "slashed",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEligibilityEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "activationEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "exitEpoch",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "withdrawableEpoch",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Validator",
+            "name": "validator",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct ValidatorProof",
+        "name": "_proof",
+        "type": "tuple"
+      }
+    ],
+    "name": "verifyValidator",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint64",
+        "name": "_slotTimestamp",
+        "type": "uint64"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_slot",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "withdrawalSlot",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint16",
+            "name": "withdrawalNum",
+            "type": "uint16"
+          },
+          {
+            "components": [
+              {
+                "internalType": "uint64",
+                "name": "index",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "validatorIndex",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bytes20",
+                "name": "withdrawalCredentials",
+                "type": "bytes20"
+              },
+              {
+                "internalType": "uint64",
+                "name": "amountInGwei",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct Withdrawal",
+            "name": "withdrawal",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes32[]",
+            "name": "witnesses",
+            "type": "bytes32[]"
+          }
+        ],
+        "internalType": "struct WithdrawalProof",
+        "name": "_proof",
+        "type": "tuple"
+      }
+    ],
+    "name": "verifyWithdrawal",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "version",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  }
+]

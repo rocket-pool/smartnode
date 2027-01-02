@@ -209,6 +209,21 @@ else
 	$(docker_go_cmd) $(units_result_check)
 endif
 
+# Regenerate bindingsgen from the checked-in ABIs and bindings.yml, and the code for structs with evm tags
+.PHONY: bindings
+bindings:
+	go generate ./...
+
+# Compile the contracts submodule, then refresh the checked-in ABIs and regenerate everything
+# Requires node and npm
+contracts_dir = contracts/rocketpool
+.PHONY: bindings-abi
+bindings-abi:
+	git submodule update --init ${contracts_dir}
+	cd ${contracts_dir} && npm ci --ignore-scripts --no-audit --no-fund && npx hardhat compile
+	go run ./shared/evm/evmgen -artifacts ${contracts_dir}/artifacts/contracts/contract
+	go generate ./...
+
 .PHONY: test
 test:
 	go test -test.timeout 20m $$(go list ./... | grep -v bindings)

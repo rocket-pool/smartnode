@@ -352,9 +352,13 @@ func getRocketPool(cfg *config.RocketPoolConfig, client rocketpool.ExecutionClie
 		return nil, err
 	}
 	err := initRocketPool.Do(func() error {
-		var err error
-		rocketPool, err = rocketpool.NewRocketPool(client, common.HexToAddress(cfg.Smartnode.GetStorageAddress()))
-		return err
+		rp, err := rocketpool.NewRocketPool(client, common.HexToAddress(cfg.Smartnode.GetStorageAddress()))
+		if err != nil {
+			return err
+		}
+		rp.MulticallAddress = common.HexToAddress(cfg.Smartnode.GetMulticallAddress())
+		rocketPool = rp
+		return nil
 	})
 	if err != nil {
 		return nil, err
