@@ -26,7 +26,7 @@ type Task struct {
 // Create dissolve timed out minipools task
 const dissolveTimedOutMinipoolsColor = color.FgMagenta
 
-var logger = log.NewColorLogger(dissolveTimedOutMinipoolsColor)
+var logger = log.NewTaskLogger(dissolveTimedOutMinipoolsColor, "dissolve-timed-out-minipools")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}

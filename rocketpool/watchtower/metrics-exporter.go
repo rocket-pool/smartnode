@@ -58,7 +58,7 @@ func runMetricsServer(c *cli.Command, logger log.ColorLogger, scrubCollector *co
             </html>`,
 		))
 		if err != nil {
-			logger.Printlnf("Error writing metrics exporter HTML: %v", err)
+			logger.Errorlnf("Error writing metrics exporter HTML: %v", err)
 		}
 	})
 	err = http.ListenAndServe(fmt.Sprintf("%s:%d", metricsAddress, metricsPort), nil)

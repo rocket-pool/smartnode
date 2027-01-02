@@ -108,7 +108,7 @@ func (t *Task) settleChallengeBonds(node common.Address, block uint64) error {
 			continue
 		}
 		if err := t.settleChallengeBond(bond.id, claim); err != nil {
-			logger.Printlnf("error settling challenge %s bond: %v", bond.id, err)
+			logger.Errorlnf("error settling challenge %s bond: %v", bond.id, err)
 		}
 	}
 	return nil

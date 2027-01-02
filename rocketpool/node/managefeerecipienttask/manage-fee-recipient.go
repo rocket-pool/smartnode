@@ -32,7 +32,7 @@ type Task struct {
 // Create manage fee recipient task
 const manageFeeRecipientColor = color.FgHiCyan
 
-var logger = log.NewColorLogger(manageFeeRecipientColor)
+var logger = log.NewTaskLogger(manageFeeRecipientColor, "manage-fee-recipient")
 
 func New(s *task.Services) task.Task {
 	m := &Task{Services: *s}
@@ -122,15 +122,15 @@ func (m *Task) Run(state *state.NetworkStateIndex) error {
 	}
 
 	if !fileExists || !correctAddress {
-		logger.Printlnf("WARNING: Fee recipient files did not contain the correct fee recipient of %s, regenerating...", correctFeeRecipient.Hex())
+		logger.Warnlnf("WARNING: Fee recipient files did not contain the correct fee recipient of %s, regenerating...", correctFeeRecipient.Hex())
 		// Regenerate the fee recipient files
 		err = rpsvc.UpdateGlobalFeeRecipientFile(correctFeeRecipient, m.Cfg)
 		if alertErr := alerting.AlertFeeRecipientChanged(m.Cfg, correctFeeRecipient, err == nil); alertErr != nil {
-			logger.Printlnf("error alerting fee recipient changed: %v", alertErr)
+			logger.Errorlnf("error alerting fee recipient changed: %v", alertErr)
 		}
 		if err != nil {
 			logger.Println("***ERROR***")
-			logger.Printlnf("Error updating fee recipient files: %s", err.Error())
+			logger.Errorlnf("Error updating fee recipient files: %s", err.Error())
 			logger.Println("Shutting down the validator client for safety to prevent you from being penalized...")
 
 			err = validator.StopValidator(m.Cfg, m.BC, &logger, m.Docker)

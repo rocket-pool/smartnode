@@ -36,14 +36,14 @@ type Task struct {
 // Create check solo migrations task
 const checkSoloMigrationsColor = color.FgCyan
 
-var logger = log.NewColorLogger(checkSoloMigrationsColor)
+var logger = log.NewTaskLogger(checkSoloMigrationsColor, "check-solo-migrations")
 
 // generationPrefix starts every log line about the task\'s work
 const generationPrefix = "[Solo Migration]"
 
 const errorColor = color.FgRed
 
-var errLogger = log.NewColorLogger(errorColor)
+var errLogger = log.NewTaskLogger(errorColor, "check-solo-migrations")
 
 func New(s *task.Services, collector *collectors.SoloMigrationCollector) task.Task {
 	return &Task{Services: *s, collector: collector}

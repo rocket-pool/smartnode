@@ -88,7 +88,7 @@ func runMetricsServer(ctx context.Context, s *task.Services, logger log.ColorLog
             </html>`,
 		))
 		if err != nil {
-			logger.Printlnf("Error writing metrics exporter HTML: %v", err)
+			logger.Errorlnf("Error writing metrics exporter HTML: %v", err)
 		}
 	})
 	srv := &http.Server{

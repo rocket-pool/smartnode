@@ -22,7 +22,7 @@ type Task struct {
 // Create respond to challenges task
 const respondChallengesColor = color.FgWhite
 
-var logger = log.NewColorLogger(respondChallengesColor)
+var logger = log.NewTaskLogger(respondChallengesColor, "respond-challenges")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}

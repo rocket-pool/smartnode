@@ -24,7 +24,7 @@ type Task struct {
 // Create dissolve timed out megapool validators task
 const dissolveTimedOutMegapoolValidatorsColor = color.FgMagenta
 
-var logger = log.NewColorLogger(dissolveTimedOutMegapoolValidatorsColor)
+var logger = log.NewTaskLogger(dissolveTimedOutMegapoolValidatorsColor, "dissolve-timed-out-megapool-validators")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}
@@ -58,7 +58,7 @@ func (t *Task) dissolveMegapoolValidators(state *state.NetworkStateIndex) error 
 				// dissolve
 				err := t.dissolveMegapoolValidator(validator)
 				if err != nil {
-					logger.Printlnf("error dissolving the validator: %v", err)
+					logger.Errorlnf("error dissolving the validator: %v", err)
 					continue
 				}
 			}
@@ -90,7 +90,7 @@ func (t *Task) dissolveMegapoolValidator(validator megapool.MegapoolValidatorInf
 	}
 
 	// Log
-	logger.Printlnf("Successfully dissolved megapool validator ID: %s from megapool %s.", validator.ValidatorId, validator.MegapoolAddress)
+	logger.Printlnf("Successfully dissolved megapool validator ID: %d from megapool %s.", validator.ValidatorId, validator.MegapoolAddress)
 
 	// Return
 	return nil

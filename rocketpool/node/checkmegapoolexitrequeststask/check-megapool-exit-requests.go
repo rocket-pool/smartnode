@@ -42,7 +42,7 @@ type Task struct {
 // Create check megapool exit requests task
 const checkMegapoolExitRequestsColor = color.FgCyan
 
-var logger = log.NewColorLogger(checkMegapoolExitRequestsColor)
+var logger = log.NewTaskLogger(checkMegapoolExitRequestsColor, "check-megapool-exit-requests")
 
 // New returns nil before Saturn 2.
 func New(s *task.Services) task.Task {
@@ -101,7 +101,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		status, err := t.BC.GetValidatorStatus(request.Pubkey, nil)
 		if err != nil {
-			logger.Printlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
+			logger.Errorlnf("Error getting the status of validator %s: %s", request.Pubkey.Hex(), err.Error())
 			continue
 		}
 		if !status.Exists {
@@ -111,7 +111,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		validatorIndex, err := strconv.ParseUint(status.Index, 10, 64)
 		if err != nil {
-			logger.Printlnf("Error parsing validator index %s: %s", status.Index, err.Error())
+			logger.Errorlnf("Error parsing validator index %s: %s", status.Index, err.Error())
 			continue
 		}
 
@@ -126,7 +126,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			logger.Printlnf("Megapool %s (validator %d) belongs to this node; submitting a voluntary exit", request.MegapoolAddress.Hex(), validatorIndex)
 			err := t.exitOwnMegapoolValidator(state, request, status)
 			if err != nil {
-				logger.Printlnf("Error exiting megapool %s validator %d: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+				logger.Errorlnf("Error exiting megapool %s validator %d: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
 			}
 			continue
 		}
@@ -139,13 +139,13 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		mp, err := megapool.NewMegapool(t.RP, request.MegapoolAddress, opts)
 		if err != nil {
-			logger.Printlnf("Error creating a binding for megapool %s: %s", request.MegapoolAddress.Hex(), err.Error())
+			logger.Errorlnf("Error creating a binding for megapool %s: %s", request.MegapoolAddress.Hex(), err.Error())
 			continue
 		}
 
 		validatorInfo, err := mp.GetValidatorInfo(request.ValidatorId, nil)
 		if err != nil {
-			logger.Printlnf("Error getting megapool %s validator %d: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+			logger.Errorlnf("Error getting megapool %s validator %d: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
 			continue
 		}
 		if !validatorInfo.Staked || validatorInfo.Exited || validatorInfo.Dissolved {
@@ -155,7 +155,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Use the current chain time and state when deciding whether to submit an exit.
 		header, err := t.RP.Client.HeaderByNumber(context.Background(), nil)
 		if err != nil {
-			logger.Printlnf("Error getting the latest execution block: %s", err.Error())
+			logger.Errorlnf("Error getting the latest execution block: %s", err.Error())
 			continue
 		}
 		now := time.Unix(int64(header.Time), 0)
@@ -172,7 +172,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Consensus ignores exit requests for validators that have not been active long enough.
 		head, err := t.BC.GetBeaconHead()
 		if err != nil {
-			logger.Printlnf("Error getting the beacon head: %s", err.Error())
+			logger.Errorlnf("Error getting the beacon head: %s", err.Error())
 			continue
 		}
 		if status.ActivationEpoch > head.Epoch || head.Epoch-status.ActivationEpoch < state.BeaconConfig.ShardCommitteePeriod {
@@ -190,7 +190,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 			}
 			lastSubmission, err := network.GetLatestMegapoolExitSubmission(t.RP, request.MegapoolAddress, request.ValidatorId, t.intervalSize, from, header.Number)
 			if err != nil {
-				logger.Printlnf("Error checking megapool %s validator %d exit submissions: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+				logger.Errorlnf("Error checking megapool %s validator %d exit submissions: %s", request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
 				continue
 			}
 			if !lastSubmission.IsZero() && now.Before(lastSubmission.Add(megapoolExitRetryInterval)) {
@@ -201,7 +201,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		}
 		logger.Printlnf("Megapool %s (validator %d) uses version %d; submitting %s", request.MegapoolAddress.Hex(), validatorIndex, mp.GetVersion(), action)
 		if err := t.submitMegapoolExit(request, validatorInfo.Exiting); err != nil {
-			logger.Printlnf("Error submitting %s for megapool %s validator %d: %s", action, request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
+			logger.Errorlnf("Error submitting %s for megapool %s validator %d: %s", action, request.MegapoolAddress.Hex(), request.ValidatorId, err.Error())
 			continue
 		}
 	}

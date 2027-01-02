@@ -76,11 +76,11 @@ type minipoolDetails struct {
 // Create submit scrub minipools task
 const submitScrubMinipoolsColor = color.FgHiGreen
 
-var logger = log.NewColorLogger(submitScrubMinipoolsColor)
+var logger = log.NewTaskLogger(submitScrubMinipoolsColor, "submit-scrub-minipools")
 
 const errorColor = color.FgRed
 
-var errLogger = log.NewColorLogger(errorColor)
+var errLogger = log.NewTaskLogger(errorColor, "submit-scrub-minipools")
 
 func New(s *task.Services, collector *collectors.ScrubCollector) task.Task {
 	return &Task{Services: *s, collector: collector}
@@ -190,7 +190,7 @@ func (t *Task) initializeMinipoolDetails(minipools []rpstate.NativeMinipoolDetai
 		// Create a minipool contract wrapper for the given address
 		mp, err := minipool.NewMinipoolFromVersion(t.RP, mpd.MinipoolAddress, mpd.Version, opts)
 		if err != nil {
-			logger.Printf("Error creating minipool wrapper for %s: %s", mpd.MinipoolAddress.Hex(), err.Error())
+			logger.Errorlnf("Error creating minipool wrapper for %s: %s", mpd.MinipoolAddress.Hex(), err.Error())
 			continue
 		}
 
@@ -293,7 +293,7 @@ func (t *Task) verifyPrestakeEvents() {
 		// Get the MinipoolPrestaked event
 		prestakeData, err := minipool.GetPrestakeEvent(t.it.eventLogInterval, nil)
 		if err != nil {
-			logger.Printlnf("Error getting prestake event for minipool %s: %s", minipool.GetAddress().Hex(), err.Error())
+			logger.Errorlnf("Error getting prestake event for minipool %s: %s", minipool.GetAddress().Hex(), err.Error())
 			continue
 		}
 
@@ -422,7 +422,7 @@ func (t *Task) checkSafetyScrub(state *state.NetworkStateIndex) {
 	// Warn if there are any remaining minipools - this should never happen
 	remainingMinipools := len(t.it.minipools)
 	if remainingMinipools > 0 {
-		logger.Printlnf("WARNING: %d minipools did not have deposit information", remainingMinipools)
+		logger.Warnlnf("WARNING: %d minipools did not have deposit information", remainingMinipools)
 	} else {
 		return
 	}
@@ -442,7 +442,7 @@ func (t *Task) checkSafetyScrub(state *state.NetworkStateIndex) {
 
 		// Verify this is actually a prelaunch minipool
 		if mpd.Status != types.Prelaunch {
-			logger.Printlnf("\tMinipool %s is under review but is in %d status?", minipool.GetAddress().Hex(), types.MinipoolDepositTypes[mpd.Status])
+			logger.Printlnf("\tMinipool %s is under review but is in %s status?", minipool.GetAddress().Hex(), types.MinipoolDepositTypes[mpd.Status])
 			continue
 		}
 

@@ -32,7 +32,7 @@ type Task struct {
 // Create notify validator exit task
 const notifyValidatorExitColor = color.FgHiYellow
 
-var logger = log.NewColorLogger(notifyValidatorExitColor)
+var logger = log.NewTaskLogger(notifyValidatorExitColor, "notify-validator-exit")
 
 func New(s *task.Services) task.Task {
 	t := &Task{Services: *s}
@@ -110,12 +110,12 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		// Check the exit is visible on the selected state before proof generation
 		validatorIndexStr, err := t.BC.GetValidatorIndex(pubkey)
 		if err != nil {
-			logger.Printlnf("Error getting beacon index for validator id %d: %v", validatorId, err)
+			logger.Errorlnf("Error getting beacon index for validator id %d: %v", validatorId, err)
 			continue
 		}
 		validatorIndex, err := strconv.ParseUint(validatorIndexStr, 10, 64)
 		if err != nil {
-			logger.Printlnf("Error parsing beacon index for validator id %d: %v", validatorId, err)
+			logger.Errorlnf("Error parsing beacon index for validator id %d: %v", validatorId, err)
 			continue
 		}
 		if validatorIndex >= uint64(len(proofValidators)) {
@@ -131,7 +131,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		err = t.createExitProof(t.RP, beaconState, slotTimestamp, mp, validatorId, pubkey)
 		// dont return if there was an error, just log it so we can continue with the next validator
 		if err != nil {
-			logger.Printlnf("Error creating exit proof for validator %d: %v", validatorId, err)
+			logger.Errorlnf("Error creating exit proof for validator %d: %v", validatorId, err)
 		}
 	}
 	// Return

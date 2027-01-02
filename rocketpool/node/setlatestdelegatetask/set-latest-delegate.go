@@ -30,7 +30,7 @@ type Task struct {
 // Create distribute minipools task
 const setUseLatestDelegateColor = color.FgBlue
 
-var logger = log.NewColorLogger(setUseLatestDelegateColor)
+var logger = log.NewTaskLogger(setUseLatestDelegateColor, "set-latest-delegate")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s, startTime: time.Now()}
@@ -61,7 +61,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		logger.Println("Alerting user they have minipools that can have the 'use latest delegate' flag set...")
 		err := alerting.AlertMinipoolUseLatestDelegateSet(t.Cfg)
 		if err != nil {
-			logger.Printlnf("error alerting user they have minipools that can have the 'use latest delegate' flag set: %v", err)
+			logger.Errorlnf("error alerting user they have minipools that can have the 'use latest delegate' flag set: %v", err)
 		}
 		return nil
 	}

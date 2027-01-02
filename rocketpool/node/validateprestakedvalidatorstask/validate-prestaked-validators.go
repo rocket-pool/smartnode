@@ -55,7 +55,7 @@ type Task struct {
 // Create validate prestaked validators task
 const validatePrestakedValidatorsColor = color.FgWhite
 
-var logger = log.NewColorLogger(validatePrestakedValidatorsColor)
+var logger = log.NewTaskLogger(validatePrestakedValidatorsColor, "validate-prestaked-validators")
 
 // New returns nil before Saturn 2, or when the enforcer role is off.
 func New(s *task.Services) task.Task {
@@ -153,7 +153,7 @@ func (t *Task) challengeInvalid(invalid []megapool.ValidatorPrestakeInfo) error 
 		}
 		sent, err := t.challenge(info)
 		if err != nil {
-			logger.Printlnf("Error challenging megapool %s validator %d: %v", info.MegapoolAddress.Hex(), info.ValidatorId, err)
+			logger.Errorlnf("Error challenging megapool %s validator %d: %v", info.MegapoolAddress.Hex(), info.ValidatorId, err)
 			continue
 		}
 		if !sent {
@@ -219,7 +219,7 @@ func (t *Task) dissolveWrongCredentialDeposits(prestaked []megapool.ValidatorPre
 	for i, match := range batch {
 		sent, err := t.dissolvePendingDeposit(match.info, proofs[i], slotProof, slotTimestamp)
 		if err != nil {
-			logger.Printlnf("Error dissolving megapool %s validator %d: %v", match.info.MegapoolAddress.Hex(), match.info.ValidatorId, err)
+			logger.Errorlnf("Error dissolving megapool %s validator %d: %v", match.info.MegapoolAddress.Hex(), match.info.ValidatorId, err)
 			continue
 		}
 		if !sent {
@@ -252,7 +252,7 @@ func (t *Task) readPrestaked(indices []uint64, opts *bind.CallOpts, depositDomai
 	for _, index := range indices {
 		info, err := megapool.GetValidatorPrestakeInfo(t.RP, new(big.Int).SetUint64(index), opts)
 		if err != nil {
-			logger.Printlnf("Error reading prestake info for global index %d: %v", index, err)
+			logger.Errorlnf("Error reading prestake info for global index %d: %v", index, err)
 			continue
 		}
 		if !info.ValidatorInfo.InPrestake {
@@ -277,7 +277,7 @@ func (t *Task) upgradeExpiredMegapools(failed []uint64, opts *bind.CallOpts) {
 	for _, index := range failed {
 		address, err := megapoolForValidatorIndex(t.RP, index, opts)
 		if err != nil {
-			logger.Printlnf("Error reading megapool for global index %d: %v", index, err)
+			logger.Errorlnf("Error reading megapool for global index %d: %v", index, err)
 			continue
 		}
 		if _, ok := seen[address]; ok {
@@ -286,7 +286,7 @@ func (t *Task) upgradeExpiredMegapools(failed []uint64, opts *bind.CallOpts) {
 		seen[address] = struct{}{}
 		ready, err := t.upgradeExpiredDelegate(address)
 		if err != nil {
-			logger.Printlnf("Error upgrading megapool %s delegate: %v", address.Hex(), err)
+			logger.Errorlnf("Error upgrading megapool %s delegate: %v", address.Hex(), err)
 			continue
 		}
 		if !ready {

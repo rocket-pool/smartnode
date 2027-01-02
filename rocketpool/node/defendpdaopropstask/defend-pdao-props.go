@@ -45,7 +45,7 @@ const (
 	defaultMaxRescanDuration   = 5 * time.Minute
 )
 
-var logger = log.NewColorLogger(defendPdaoPropsColor)
+var logger = log.NewTaskLogger(defendPdaoPropsColor, "defend-pdao-props")
 
 type defendableProposal struct {
 	challengeEvent *protocol.ChallengeSubmitted
@@ -326,7 +326,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 		latestBlock, err := backend.BlockNumber(context.Background())
 		if err != nil {
-			logger.Printlnf("Warning: could not fetch latest block to check for follow-up challenges: %v", err)
+			logger.Warnlnf("Warning: could not fetch latest block to check for follow-up challenges: %v", err)
 			return nil
 		}
 		if latestBlock <= endBlock.Uint64() {
@@ -844,7 +844,7 @@ func findReceiptForPending(ctx context.Context, backend defenseBackend, p *pendi
 			return receipt, h, true
 		}
 		if err != nil && !errors.Is(err, ethereum.NotFound) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-			logger.Printlnf("Warning: transient error checking receipt for %s: %v", h.Hex(), err)
+			logger.Warnlnf("Warning: transient error checking receipt for %s: %v", h.Hex(), err)
 		}
 	}
 	return nil, common.Hash{}, false
@@ -860,7 +860,7 @@ func (t *Task) replacePendingBatch(backend defenseBackend, baseOpts *bind.Transa
 	ok, err := t.Gas.Apply(&freshOpts, remLimits, &logger)
 	if err != nil || !ok {
 		if err != nil {
-			logger.Printlnf("Warning: could not refresh gas price for replacement transactions: %v", err)
+			logger.Warnlnf("Warning: could not refresh gas price for replacement transactions: %v", err)
 		}
 		return
 	}
@@ -887,7 +887,7 @@ func (t *Task) replacePendingBatch(backend defenseBackend, baseOpts *bind.Transa
 		if manualMaxFeeWei != nil && newFeeCap != nil && newFeeCap.Cmp(manualMaxFeeWei) > 0 {
 			if p.gasFeeCap != nil && p.gasFeeCap.Cmp(manualMaxFeeWei) >= 0 {
 				if !warnedManualCap {
-					logger.Printlnf("Warning: pending challenge response(s) are already at the configured manual max fee (%s gwei); skipping fee bump.",
+					logger.Warnlnf("Warning: pending challenge response(s) are already at the configured manual max fee (%s gwei); skipping fee bump.",
 						units.NewWei(manualMaxFeeWei).ToGwei())
 					warnedManualCap = true
 				}
@@ -911,7 +911,7 @@ func (t *Task) replacePendingBatch(backend defenseBackend, baseOpts *bind.Transa
 
 		newHash, err := backend.SubmitRoot(propID, idx, p.item.pollard, &rbfOpts)
 		if err != nil {
-			logger.Printlnf("Warning: could not submit replacement transaction for proposal %d, index %d (nonce %d): %v", propID, idx, p.nonce, err)
+			logger.Warnlnf("Warning: could not submit replacement transaction for proposal %d, index %d (nonce %d): %v", propID, idx, p.nonce, err)
 			continue
 		}
 

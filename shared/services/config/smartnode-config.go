@@ -125,6 +125,12 @@ type SmartnodeConfig struct {
 
 	// Comma-separated NTP servers used to measure the local clock offset
 	ClockDiffEndpoints config.Parameter `yaml:"clockDiffEndpoints,omitempty"`
+
+	// Output format of the node and watchtower daemon logs
+	LogFormat config.Parameter `yaml:"logFormat,omitempty"`
+
+	// Minimum level of the node and watchtower daemon logs
+	LogLevel config.Parameter `yaml:"logLevel,omitempty"`
 }
 
 // Default NTP servers used to measure clock drift
@@ -141,6 +147,18 @@ func (cfg *SmartnodeConfig) GetClockDiffEndpoints() []string {
 		}
 	}
 	return endpoints
+}
+
+// Returns the configured daemon log format ("text" or "json")
+func (cfg *SmartnodeConfig) GetLogFormat() string {
+	value, _ := cfg.LogFormat.Value.(string)
+	return value
+}
+
+// Returns the configured minimum daemon log level ("info", "warn" or "error")
+func (cfg *SmartnodeConfig) GetLogLevel() string {
+	value, _ := cfg.LogLevel.Value.(string)
+	return value
 }
 
 // Generates a newSmart Node configuration
@@ -342,6 +360,50 @@ func NewSmartnodeConfig(cfg *RocketPoolConfig) *SmartnodeConfig {
 			OverwriteOnUpgrade: false,
 		},
 
+		LogFormat: config.Parameter{
+			ID:                 "logFormat",
+			Name:               "Log Format",
+			Description:        "The format of the node and watchtower daemon logs (`rocketpool service logs node watchtower`).\n\nText is the plain, colored output. JSON writes one JSON object per line (`time`, `level`, `msg`, and `task` for messages from a task), which is easier for log collectors such as Loki or Elasticsearch to parse and alert on.",
+			Type:               config.ParameterType_Choice,
+			Default:            map[config.Network]interface{}{config.Network_All: "text"},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_Node, config.ContainerID_Watchtower},
+			CanBeBlank:         false,
+			OverwriteOnUpgrade: false,
+			Options: []config.ParameterOption{{
+				Name:        "Text",
+				Description: "Plain, colored log lines.",
+				Value:       "text",
+			}, {
+				Name:        "JSON",
+				Description: "One JSON object per line, without color codes.",
+				Value:       "json",
+			}},
+		},
+
+		LogLevel: config.Parameter{
+			ID:                 "logLevel",
+			Name:               "Log Level",
+			Description:        "The lowest level of message the node and watchtower daemons will log. Info logs everything, Warn logs only warnings and errors, Error logs only errors.",
+			Type:               config.ParameterType_Choice,
+			Default:            map[config.Network]interface{}{config.Network_All: "info"},
+			AffectsContainers:  []config.ContainerID{config.ContainerID_Node, config.ContainerID_Watchtower},
+			CanBeBlank:         false,
+			OverwriteOnUpgrade: false,
+			Options: []config.ParameterOption{{
+				Name:        "Info",
+				Description: "Log everything.",
+				Value:       "info",
+			}, {
+				Name:        "Warn",
+				Description: "Log warnings and errors.",
+				Value:       "warn",
+			}, {
+				Name:        "Error",
+				Description: "Log errors only.",
+				Value:       "error",
+			}},
+		},
+
 		WatchtowerMaxFeeOverride: config.Parameter{
 			ID:                 "watchtowerMaxFeeOverride",
 			Name:               "Watchtower Max Fee Override",
@@ -387,6 +449,8 @@ func (cfg *SmartnodeConfig) GetParameters() []*config.Parameter {
 		&cfg.RewardsTreeCustomUrl,
 		&cfg.ArchiveECUrl,
 		&cfg.ClockDiffEndpoints,
+		&cfg.LogFormat,
+		&cfg.LogLevel,
 		&cfg.WatchtowerMaxFeeOverride,
 		&cfg.WatchtowerPrioFeeOverride,
 	}

@@ -287,11 +287,11 @@ type Task struct {
 // Create submit RPL price task
 const submitRplPriceColor = color.FgYellow
 
-var logger = log.NewColorLogger(submitRplPriceColor)
+var logger = log.NewTaskLogger(submitRplPriceColor, "submit-rpl-price")
 
 const errorColor = color.FgRed
 
-var errLogger = log.NewColorLogger(errorColor)
+var errLogger = log.NewTaskLogger(errorColor, "submit-rpl-price")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s}
@@ -307,7 +307,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 	for _, m := range t.l2Messengers() {
 		if err := t.submitL2Price(m); err != nil {
 			// Not fatal for this task, so log it and carry on
-			logger.Printlnf("Error submitting %s price: %s", m.name, err)
+			logger.Errorlnf("Error submitting %s price: %s", m.name, err)
 		}
 	}
 
@@ -333,7 +333,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 		var lastSubmissionEvent network.PriceUpdatedEvent
 		eventFound, lastSubmissionEvent, err = network.GetPriceUpdatedEvent(t.RP, lastSubmissionBlock, nil)
 		if err != nil {
-			logger.Printlnf("Error getting price submission event for block %d", lastSubmissionBlock)
+			logger.Errorlnf("Error getting price submission event for block %d", lastSubmissionBlock)
 			return err
 		}
 		if !eventFound {
@@ -343,7 +343,7 @@ func (t *Task) Run(state *state.NetworkStateIndex) error {
 
 			hasSubmittedPastBlock, err = t.hasSubmittedSpecificBlockPrices(t.NodeAddress, lastSubmissionBlock, lastSubmissionSlotTimestamp, state.NetworkDetails.RplPrice.BigInt())
 			if err != nil {
-				logger.Printlnf("Error checking if node has submitted prices for block %d: %s", lastSubmissionBlock, err.Error())
+				logger.Errorlnf("Error checking if node has submitted prices for block %d: %s", lastSubmissionBlock, err.Error())
 				return err
 			}
 		}

@@ -151,11 +151,11 @@ type megapoolBalanceDetail struct {
 // Create submit network balances task
 const submitNetworkBalancesColor = color.FgYellow
 
-var logger = log.NewColorLogger(submitNetworkBalancesColor)
+var logger = log.NewTaskLogger(submitNetworkBalancesColor, "submit-network-balances")
 
 const errorColor = color.FgRed
 
-var errLogger = log.NewColorLogger(errorColor)
+var errLogger = log.NewTaskLogger(errorColor, "submit-network-balances")
 
 func New(s *task.Services) task.Task {
 	return &Task{Services: *s, storage: s.RP.RocketStorage}
