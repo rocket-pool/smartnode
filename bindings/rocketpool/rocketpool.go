@@ -44,6 +44,10 @@ type RocketPool struct {
 	addressesLock         sync.RWMutex
 	abisLock              sync.RWMutex
 	contractsLock         sync.RWMutex
+
+	// Used by Contracts and Populate
+	MulticallAddress common.Address
+	networkContracts contractCache
 }
 
 // Create new contract manager
